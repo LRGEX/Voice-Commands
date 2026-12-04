@@ -1,0 +1,134 @@
+"""
+The tray icon: pystray in DETACHED mode, so the main thread stays free for Tk.
+
+Measured in the installed pystray 0.19.5
+(%APPDATA%\\Python\\Python312\\site-packages\\pystray):
+  * `Icon.run()` "must be called from the main thread" (_base.py:191-194), so it
+    cannot be used once v0-05 puts the window on the main thread.
+  * `run_detached()` starts pystray's own NON-daemon thread (_win32.py:130-131):
+    a missed `stop()` keeps the process alive forever.
+  * `stop()` posts WM_STOP and is safe from another thread (_win32.py:133-134;
+    measured: returns in ~0 s). But it is a silent no-op until the loop is ready
+    (`if self._running`, _base.py:249; `_mark_ready` runs at _base.py:308), so
+    readiness is recorded in the setup callback -- pystray calls it on its setup
+    thread after `_mark_ready` (_base.py:390-403) -- and `stop()` waits for it.
+  * `icon.icon` / `icon.title` setters call Shell_NotifyIcon on the CALLING
+    thread (_base.py:127-138 and 146-153 -> _win32.py:64-90), so the dispatcher
+    may set them (measured cross-thread: no error).
+  * `NOTIFYICONDATAW.szTip` is `WCHAR * 128` (_util/win32.py:160), and pystray
+    pipes `title` straight into it (_win32.py:71-85): 129 chars raises ValueError
+    inside the setter on a visible icon (measured), so the title is capped.
+  * The menu handle is rebuilt on the calling thread (_win32.py:99-112) while the
+    loop thread uses it in TrackPopupMenuEx, so this file never calls
+    `menu`/`update_menu`. It is not needed: every click is wrapped by `_handler`,
+    which re-runs `update_menu()` on the loop thread in a `finally`
+    (_win32.py:283, _base.py:314-332), re-evaluating `checked` for free.
+
+Pillow (icons are drawn in code, no image files):
+  Image.new -- https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.new
+  ImageDraw.Draw / ellipse -- https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html
+"""
+
+import threading
+
+from PIL import Image, ImageDraw
+import pystray
+
+from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
+
+ICON_SIZE = 64
+TITLE_MAX = 120          # szTip is 128 wide; leave room, never raise in the setter
+READY_TIMEOUT = 2.0      # the stop budget when the loop has not come up yet
+COLOURS = {
+    STATE_LISTENING: (46, 160, 67, 255),    # green: listening
+    STATE_PAUSED: (140, 140, 140, 255),     # grey: paused
+    STATE_ERROR: (200, 40, 40, 255),        # red: error / no command left
+}
+
+
+def icon_image(colour):
+    """A plain filled circle on a transparent 64x64 canvas."""
+    image = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (0, 0, 0, 0))
+    ImageDraw.Draw(image).ellipse((4, 4, ICON_SIZE - 5, ICON_SIZE - 5), fill=colour)
+    return image
+
+
+IMAGES = {state: icon_image(colour) for state, colour in COLOURS.items()}
+
+
+class TrayIcon:
+    """The tray icon for one AppController. `run()` returns immediately."""
+
+    def __init__(self, controller, on_exit=None, name="voice-commands"):
+        self.controller = controller
+        self._on_exit = on_exit
+        self._ready = threading.Event()
+        self._started = False
+        self._stopped = False
+        self._image = None
+        self._title = None
+        self.icon = pystray.Icon(
+            name,
+            icon=IMAGES[STATE_PAUSED],
+            title=self._cap(controller.tooltip),
+            menu=self._menu())
+        controller.subscribe(self.refresh)
+
+    def run(self):
+        """Start pystray's own loop thread; the main thread is NOT taken."""
+        self._started = True
+        self.icon.run_detached(setup=self._setup)
+
+    def stop(self):
+        """Stop the loop; waits for readiness so an instant Exit cannot leak it."""
+        if self._stopped:
+            return
+        self._stopped = True
+        if not self._started:
+            return
+        self._ready.wait(timeout=READY_TIMEOUT)
+        self.icon.stop()
+
+    def refresh(self):
+        """Show the controller's state. Safe from the dispatcher thread (measured)."""
+        if self._stopped:
+            return
+        image = IMAGES.get(self.controller.state, IMAGES[STATE_PAUSED])
+        if image is not self._image:
+            self._image = image
+            self.icon.icon = image
+        title = self._cap(self.controller.tooltip)
+        if title != self._title:
+            self._title = title
+            self.icon.title = title
+
+    def _menu(self):
+        return pystray.Menu(
+            pystray.MenuItem(lambda item: self.controller.status_text, None,
+                             enabled=False),
+            pystray.MenuItem("Listening", self._toggle,
+                             checked=lambda item: self.controller.listening),
+            pystray.MenuItem("Exit", self._exit))
+
+    def _setup(self, icon):
+        """pystray calls this on its setup thread once the loop is ready."""
+        try:
+            self.refresh()
+            icon.visible = True
+        finally:
+            # Even a failed refresh must not hide the loop from stop().
+            self._ready.set()
+
+    def _toggle(self, icon, item):
+        self.controller.toggle()
+
+    def _exit(self, icon, item):
+        self.controller.exit()
+        if self._on_exit is not None:
+            self._on_exit()
+        else:
+            self.stop()
+
+    @staticmethod
+    def _cap(text):
+        return text[:TITLE_MAX]
