@@ -105,6 +105,12 @@ class AppController:
         with self._toggle_lock:
             if self._closed:
                 return False
+            previous = self._listener_thread
+            if previous is not None and previous.is_alive():
+                # stop_listener could not join it in time: a second listener
+                # would press the same hotkey twice (two Discord clips).
+                self.errors.append("the previous listener has not stopped yet")
+                return False
             config, errors = settings.load(self.settings_path)
             self.errors = list(errors)
             self.warnings = []
@@ -143,7 +149,16 @@ class AppController:
             listener.stop_event.set()
             if thread is not None and thread is not threading.current_thread():
                 thread.join(timeout=JOIN_TIMEOUT)
-            return thread is None or not thread.is_alive()
+            if thread is None:
+                return True
+            with self._run_lock:
+                if thread.is_alive():
+                    # Out of budget: keep it as the current run, so the next
+                    # start refuses instead of adding a second listener.
+                    self._listener = listener
+                    self._listener_thread = thread
+                    return False
+            return True
 
     def toggle(self):
         """Pause or resume the listener; returns the new `listening` value."""

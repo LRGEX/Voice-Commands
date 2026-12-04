@@ -9,6 +9,7 @@ so a tree without them fails these tests as assertions, not load errors.
 
 import itertools
 import json
+import threading
 
 import pytest
 
@@ -172,3 +173,43 @@ def test_exit_from_the_dispatcher_never_joins_itself(controller):
     assert app_helpers.wait_until(lambda: app_helpers.dispatcher_threads() == [], timeout=3)
     assert app_helpers.listener_threads() == []
     assert controller.toggle() is False
+
+
+class _StuckListener:
+    """A run that ignores stop_event: only `release` ends it."""
+
+    def __init__(self, stop_event, release):
+        self.stop_event = stop_event
+        self.release = release
+
+    def run(self):
+        self.release.wait()
+
+
+def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path):
+    """Two live listeners press Alt+C twice: a late stop must block the next start."""
+    release = threading.Event()
+    controller_module = app_helpers.tray_module("controller")
+
+    def factory(config, events, stop_event):
+        return _StuckListener(stop_event, release)
+
+    controller = controller_module.AppController(tmp_path / "settings.json",
+                                                 listener_factory=factory)
+    try:
+        assert controller.start_listener() is True
+        assert len(app_helpers.listener_threads()) == 1
+
+        assert controller.stop_listener() is False      # JOIN_TIMEOUT ran out
+        assert len(app_helpers.listener_threads()) == 1  # the SAME run is still alive
+        assert controller.listening is False
+
+        assert controller.start_listener() is False     # refuses instead of doubling
+        assert len(app_helpers.listener_threads()) == 1
+        assert "has not stopped" in controller.tooltip
+    finally:
+        release.set()
+        controller.exit()
+
+    assert app_helpers.listener_threads() == []
+    assert app_helpers.dispatcher_threads() == []
