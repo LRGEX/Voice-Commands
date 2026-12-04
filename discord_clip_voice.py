@@ -2,9 +2,9 @@
 Voice trigger for Discord clips.
 Say the trigger phrase -> presses Alt+C.
 
-Uses Vosk (offline speech recognition). Anything that isn't the exact
-trigger phrase is matched to "[unk]" (unknown) and ignored, so Arabic
-speech won't fire it.
+Console wrapper around listener.Listener: the recognition loop runs on a worker
+thread and this file only prints the events and turns Ctrl+C into a clean stop.
+The loop, the settings and the seams live in listener.py.
 
 Setup (once):
   pip install vosk sounddevice keyboard
@@ -15,56 +15,36 @@ Run:
   python discord_clip_voice.py
 """
 
-import json
 import queue
-import time
+import threading
 
-import keyboard
-import sounddevice as sd
-from vosk import Model, KaldiRecognizer, SetLogLevel
-
-# ---- Settings ----
-PHRASE = "discord clip that"          # trigger phrase (lowercase English words)
-HOTKEY = "alt+c"                       # Discord clip shortcut
-MIN_CONFIDENCE = 0.90                  # raise if it still false-triggers, lower if it misses you
-COOLDOWN_SEC = 3                       # ignore repeats within this many seconds
-MODEL_PATH = "vosk-model-small-en-us-0.15"
-MIC_DEVICE = None                      # None = Windows default mic; or set an index from sd.query_devices()
-# ------------------
-
-SetLogLevel(-1)
-audio = queue.Queue()
-
-
-def on_audio(indata, frames, time_info, status):
-    audio.put(bytes(indata))
+from listener import PHRASE, Listener
 
 
 def main():
-    model = Model(MODEL_PATH)
-    # Only two possible results: the phrase, or "[unk]" for everything else.
-    rec = KaldiRecognizer(model, 16000, json.dumps([PHRASE, "[unk]"]))
-    rec.SetWords(True)
-    last_fire = 0.0
-
-    with sd.RawInputStream(samplerate=16000, blocksize=8000, dtype="int16",
-                           channels=1, device=MIC_DEVICE, callback=on_audio):
-        print(f'Listening for "{PHRASE}"... (Ctrl+C to quit)')
+    listener = Listener()
+    worker = threading.Thread(target=listener.run, daemon=True)
+    worker.start()
+    try:
         while True:
-            if not rec.AcceptWaveform(audio.get()):
+            try:
+                event = listener.events.get(timeout=0.25)
+            except queue.Empty:
                 continue
-            result = json.loads(rec.Result())
-            words = result.get("result", [])
-            if result.get("text") != PHRASE or not words:
-                continue
-            conf = min(w["conf"] for w in words)
-            now = time.time()
-            if conf >= MIN_CONFIDENCE and now - last_fire > COOLDOWN_SEC:
-                keyboard.press_and_release(HOTKEY)
-                last_fire = now
-                print(f"Clipped! (confidence {conf:.2f})")
-            else:
-                print(f"Heard it but ignored (confidence {conf:.2f})")
+            kind = event["type"]
+            if kind == "listening":
+                print(f'Listening for "{PHRASE}"... (Ctrl+C to quit)')
+            elif kind == "triggered":
+                print(f"Clipped! (confidence {event['confidence']:.2f})")
+            elif kind == "ignored":
+                print(f"Heard it but ignored (confidence {event['confidence']:.2f})")
+            elif kind == "error":
+                print(f"Error: {event['message']}")
+            elif kind == "stopped":
+                break
+    finally:
+        listener.stop_event.set()
+        worker.join(timeout=2)
 
 
 if __name__ == "__main__":

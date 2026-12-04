@@ -8,7 +8,8 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - Status: tested by the user and it works "flawlessly". Don't change the recognition logic unless he asks.
 
 ## Files
-- `discord_clip_voice.py`: the listener. Settings at the top: PHRASE, HOTKEY, MIN_CONFIDENCE, COOLDOWN_SEC, MODEL_PATH, MIC_DEVICE.
+- `listener.py`: the listener (recognition loop). Settings at the top: PHRASE, HOTKEY, MIN_CONFIDENCE, COOLDOWN_SEC, MODEL_PATH, MIC_DEVICE. Runs on a worker thread, reports events on a `queue.Queue`, stops via a `threading.Event`.
+- `discord_clip_voice.py`: thin console wrapper — runs `listener.py` on a thread and prints its events. This is what Start.bat launches.
 - `Start.bat`: finds Python (`py -3`, installs 3.12 via winget if missing), downloads the model if missing, pip-installs `vosk sounddevice keyboard`, runs the listener.
 - `Enable-Startup.bat` / `Disable-Startup.bat`: add or remove `DiscordClipVoice.vbs` in the user's Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`). That file runs Start.bat minimized at login.
 - Never run two listeners at once (e.g. autostart plus a manual Start.bat). Each presses Alt+C, giving double clips.
