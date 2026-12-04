@@ -25,30 +25,17 @@ import re
 
 import keyboard
 
+# Command (one phrase -> one hotkey) and the default command live in
+# listener.py, which recognises them; they are re-exported here, where the
+# settings file is read and written.
 from listener import (COOLDOWN_SEC, HOTKEY, MIC_DEVICE, MIN_CONFIDENCE,
-                      MODEL_PATH, PHRASE)
+                      MODEL_PATH, PHRASE, Command, default_commands)
 
 DEFAULT_VERSION = 1
 SETTINGS_FOLDER = "VoiceCommands"
 SETTINGS_FILE = "settings.json"
 # lowercase letters, single spaces, apostrophes; anchored by fullmatch below.
 PHRASE_RE = re.compile(r"[a-z']+(?: [a-z']+)*")
-
-
-@dataclasses.dataclass(frozen=True)
-class Command:
-    """One trigger phrase and the hotkey it presses."""
-
-    phrase: str
-    hotkey: str
-    min_confidence: float
-    cooldown_sec: float
-
-
-def default_commands():
-    """Today's command, read from listener.py's constants (not copied)."""
-    return [Command(phrase=PHRASE, hotkey=HOTKEY, min_confidence=MIN_CONFIDENCE,
-                    cooldown_sec=COOLDOWN_SEC)]
 
 
 @dataclasses.dataclass

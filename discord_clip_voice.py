@@ -23,11 +23,9 @@ from listener import Listener
 
 
 def build_listener(config, **kwargs):
-    """The Listener for commands[0]; construction loads no model and opens no mic."""
-    command = config.commands[0]
-    return Listener(phrase=command.phrase, hotkey=command.hotkey,
-                    min_confidence=command.min_confidence,
-                    cooldown_sec=command.cooldown_sec,
+    """The Listener for every configured command; construction loads no model and
+    opens no mic (run() does the vocabulary check and the recognition)."""
+    return Listener(commands=config.commands,
                     mic_device=config.mic_device,
                     model_path=config.model_path,
                     **kwargs)
@@ -38,7 +36,6 @@ def main(settings_path=None):
     for error in errors:
         print(f"Settings: {error}")
     listener = build_listener(config)
-    phrase = config.commands[0].phrase
     worker = threading.Thread(target=listener.run, daemon=True)
     worker.start()
     try:
@@ -49,11 +46,18 @@ def main(settings_path=None):
                 continue
             kind = event["type"]
             if kind == "listening":
-                print(f'Listening for "{phrase}"... (Ctrl+C to quit)')
+                # The post-vocabulary-check list: exactly what can fire now.
+                listing = "; ".join(f'"{command["phrase"]}" -> {command["hotkey"]}'
+                                    for command in event["commands"])
+                print(f"Listening for {listing}... (Ctrl+C to quit)")
+            elif kind == "warning":
+                print(f'Skipped "{event["phrase"]}": {event["message"]}')
             elif kind == "triggered":
-                print(f"Clipped! (confidence {event['confidence']:.2f})")
+                print(f'Clipped! "{event["phrase"]}" -> {event["hotkey"]} '
+                      f"(confidence {event['confidence']:.2f})")
             elif kind == "ignored":
-                print(f"Heard it but ignored (confidence {event['confidence']:.2f})")
+                print(f'Heard "{event["phrase"]}" but ignored: {event["reason"]} '
+                      f"(confidence {event['confidence']:.2f})")
             elif kind == "error":
                 print(f"Error: {event['message']}")
             elif kind == "stopped":

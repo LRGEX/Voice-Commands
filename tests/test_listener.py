@@ -16,7 +16,7 @@ import time
 import wave
 from pathlib import Path
 
-from listener import Listener
+from listener import COOLDOWN_SEC, HOTKEY, PHRASE, Command, Listener
 
 FIXTURES = Path(__file__).parent / "fixtures"
 BLOCK = 16000  # bytes per chunk: what the mic callback delivers (8000 frames, int16 mono)
@@ -105,7 +105,9 @@ def test_low_confidence_ignored(model):
     The model gives the TTS phrase confidence 1.0, so the raised threshold must be
     above 1.0 -- a value like 0.95 would pass and prove nothing.
     """
-    sender, events = run_listener(wav_chunks("phrase.wav"), model, min_confidence=1.01)
+    sender, events = run_listener(
+        wav_chunks("phrase.wav"), model,
+        commands=[Command(PHRASE, HOTKEY, 1.01, COOLDOWN_SEC)])
 
     assert [event for event in events if event["type"] == "triggered"] == []
     ignored = [event for event in events if event["type"] == "ignored"]

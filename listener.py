@@ -6,9 +6,9 @@ The loop lives here so a UI can run it on a worker thread, watch what happens
 as plain-data events on a queue.Queue, and stop it with a threading.Event.
 `run()` is the whole loop; nothing happens at import time.
 
-Uses Vosk (offline speech recognition). Anything that isn't the exact
-trigger phrase is matched to "[unk]" (unknown) and ignored, so Arabic
-speech won't fire it.
+Uses Vosk (offline speech recognition). The grammar holds every active command
+phrase plus "[unk]": anything else is matched to "[unk]" (unknown) and ignored,
+so Arabic speech won't fire a command.
 
 Setup (once):
   pip install vosk sounddevice keyboard
@@ -18,10 +18,15 @@ Setup (once):
 Run:
   python discord_clip_voice.py      (console wrapper, Ctrl+C to quit)
 
-vosk API used here (Model, KaldiRecognizer, SetWords, AcceptWaveform, Result)
-is the installed package: %APPDATA%\\Python\\Python312\\site-packages\\vosk\\__init__.py
+vosk API used here (Model, KaldiRecognizer, SetWords, AcceptWaveform, Result and
+Model.vosk_model_find_word) is the installed package:
+%APPDATA%\\Python\\Python312\\site-packages\\vosk\\__init__.py
+vosk_model_find_word (:62) returns the model's word id, or -1 when the model does
+not know the word -- Vosk then silently drops it from the grammar, so a phrase
+with such a word could never match; run() checks every word and warns instead.
 """
 
+import dataclasses
 import json
 import queue
 import threading
@@ -49,17 +54,37 @@ MIC_BLOCKSIZE = 8000                   # frames per mic callback (16000 int16 by
 END_OF_AUDIO = object()                # sentinel: the injected source is exhausted
 
 
+@dataclasses.dataclass(frozen=True)
+class Command:
+    """One trigger phrase and the hotkey it presses."""
+
+    phrase: str
+    hotkey: str
+    min_confidence: float
+    cooldown_sec: float
+
+
+def default_commands():
+    """Today's single command, read from this module's constants."""
+    return [Command(phrase=PHRASE, hotkey=HOTKEY, min_confidence=MIN_CONFIDENCE,
+                    cooldown_sec=COOLDOWN_SEC)]
+
+
 class Listener:
     """The recognition loop, with injectable key sender / audio source / events.
 
     events: queue.Queue of plain dicts:
-      {"type": "listening"}
-      {"type": "triggered", "phrase": str, "confidence": float}
-      {"type": "ignored", "phrase": str, "confidence": float,
+      {"type": "listening", "commands": [{"phrase": str, "hotkey": str}, ...]}
+      {"type": "triggered", "phrase": str, "hotkey": str, "confidence": float}
+      {"type": "ignored", "phrase": str, "hotkey": str, "confidence": float,
        "reason": "low-confidence" | "cooldown"}
+      {"type": "warning", "phrase": str, "message": str}   (phrase with a word
+       this model does not know: left out of the grammar)
       {"type": "error", "message": str}
       {"type": "stopped"}                (always the last event of a run)
 
+    commands: the voice commands (settings.Command is this class). None means
+    today's single default command.
     audio_source: iterable of bytes chunks (the tests), or None for the real
     microphone. send_key: called with the hotkey string.
     mic_device / model_path: the real microphone and the model directory
@@ -67,18 +92,14 @@ class Listener:
     """
 
     def __init__(self, events=None, stop_event=None, send_key=None,
-                 audio_source=None, model=None, phrase=PHRASE, hotkey=HOTKEY,
-                 min_confidence=MIN_CONFIDENCE, cooldown_sec=COOLDOWN_SEC,
+                 audio_source=None, model=None, commands=None,
                  mic_device=MIC_DEVICE, model_path=MODEL_PATH):
         self.events = events if events is not None else queue.Queue()
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self._send_key = send_key if send_key is not None else keyboard.press_and_release
         self.audio_source = audio_source
         self.model = model
-        self.phrase = phrase
-        self.hotkey = hotkey
-        self.min_confidence = min_confidence
-        self.cooldown_sec = cooldown_sec
+        self.commands = list(default_commands() if commands is None else commands)
         self.mic_device = mic_device
         self.model_path = model_path
 
@@ -88,13 +109,25 @@ class Listener:
         source_done = threading.Event()
         try:
             model = self.model if self.model is not None else Model(self.model_path)
-            # Only two possible results: the phrase, or "[unk]" for everything else.
-            rec = KaldiRecognizer(model, 16000, json.dumps([self.phrase, "[unk]"]))
+            active = self._known_commands(model)
+            if not active:
+                self.events.put({"type": "error",
+                                 "message": "no command left: every phrase has a word "
+                                            "this model does not know"})
+                return
+            # Only two possible results: one command phrase, or "[unk]" for
+            # everything else -- so other speech (Arabic included) never matches.
+            rec = KaldiRecognizer(model, 16000,
+                                  json.dumps([*(c.phrase for c in active), "[unk]"]))
             rec.SetWords(True)
-            last_fire = 0.0
+            by_phrase = {command.phrase: command for command in active}
+            last_fire = {command.phrase: 0.0 for command in active}
 
             with self._open_source(audio, source_done):
-                self.events.put({"type": "listening"})
+                self.events.put({"type": "listening",
+                                 "commands": [{"phrase": command.phrase,
+                                               "hotkey": command.hotkey}
+                                              for command in active]})
                 while True:
                     if self.stop_event.is_set():
                         break
@@ -108,28 +141,50 @@ class Listener:
                         continue
                     result = json.loads(rec.Result())
                     words = result.get("result", [])
-                    if result.get("text") != self.phrase or not words:
+                    # Exact text equality with one command phrase: a result holding
+                    # two phrases or extra words fires nothing (load-bearing).
+                    command = by_phrase.get(result.get("text"))
+                    if command is None or not words:
                         continue
                     conf = min(w["conf"] for w in words)
-                    if conf < self.min_confidence:
-                        self._ignore(conf, "low-confidence")
+                    if conf < command.min_confidence:
+                        self._ignore(command, conf, "low-confidence")
                         continue
                     now = time.time()
-                    if now - last_fire <= self.cooldown_sec:
-                        self._ignore(conf, "cooldown")
+                    if now - last_fire[command.phrase] <= command.cooldown_sec:
+                        self._ignore(command, conf, "cooldown")
                         continue
-                    self._send_key(self.hotkey)
-                    last_fire = now
-                    self.events.put({"type": "triggered", "phrase": result.get("text"),
-                                     "confidence": conf})
+                    self._send_key(command.hotkey)
+                    last_fire[command.phrase] = now
+                    self.events.put({"type": "triggered", "phrase": command.phrase,
+                                     "hotkey": command.hotkey, "confidence": conf})
         except Exception as exc:                      # noqa: BLE001 - reported as an event
             self.events.put({"type": "error", "message": str(exc)})
         finally:
             self.events.put({"type": "stopped"})
 
-    def _ignore(self, conf, reason):
-        self.events.put({"type": "ignored", "phrase": self.phrase,
-                         "confidence": conf, "reason": reason})
+    def _known_commands(self, model):
+        """The commands whose every word this model knows; one warning each other.
+
+        Vosk drops grammar words that are missing from its vocabulary without a
+        sound (SetLogLevel(-1) mutes its log), so such a phrase could never match.
+        """
+        active = []
+        for command in self.commands:
+            unknown = [word for word in command.phrase.split(" ")
+                       if model.vosk_model_find_word(word) < 0]
+            if unknown:
+                self.events.put({"type": "warning", "phrase": command.phrase,
+                                 "message": "ignoring this command, the model does not "
+                                            "know: " + ", ".join(unknown)})
+                continue
+            active.append(command)
+        return active
+
+    def _ignore(self, command, conf, reason):
+        self.events.put({"type": "ignored", "phrase": command.phrase,
+                         "hotkey": command.hotkey, "confidence": conf,
+                         "reason": reason})
 
     def _open_source(self, audio, source_done):
         if self.audio_source is None:

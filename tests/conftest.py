@@ -1,9 +1,11 @@
-"""Test-wide guard rails: the suite must never press a real key or open the mic.
+"""Test-wide guard rails: the suite must never press a real key, open the mic or
+resolve the real settings file.
 
 Every test injects its own key sender and audio source (see tests/test_listener.py).
-The two real entry points are replaced here and the test FAILS if one is reached,
-so a test that forgets to inject can never fire Alt+C on the desktop (a real
-listener may be running on this PC) and never opens a microphone.
+The real entry points are replaced here and the test FAILS if one is reached, so a
+test that forgets to inject can never fire Alt+C on the desktop (a real listener
+may be running on this PC) and never opens a microphone. The settings guard lives
+here too, so it protects every test module, not just the one that defined it.
 """
 
 import keyboard
@@ -11,6 +13,7 @@ import pytest
 import sounddevice as sd
 from vosk import Model
 
+import settings
 from listener import MODEL_PATH
 
 
@@ -26,6 +29,17 @@ def no_real_io(monkeypatch):
     monkeypatch.setattr(sd, "RawInputStream", forbidden)
     yield
     assert touched == [], f"real keyboard/microphone used: {touched}"
+
+
+@pytest.fixture(autouse=True)
+def no_real_appdata(monkeypatch):
+    """Any path-less settings call must fail loudly, never touch the real file."""
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError(
+            "a test resolved the real APPDATA settings path; pass an explicit path")
+
+    monkeypatch.setattr(settings, "default_path", forbidden)
 
 
 @pytest.fixture(scope="session")

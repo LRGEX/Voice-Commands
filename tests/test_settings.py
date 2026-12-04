@@ -2,9 +2,9 @@
 
 Everything runs on real files under tmp_path and the real
 keyboard.parse_hotkey. tests/conftest.py already forbids the real keyboard and
-mic; the autouse fixture below adds the settings-side guard: any code that
-resolves %APPDATA%\\VoiceCommands instead of using the path it was given FAILS,
-so no test can read or write the real file.
+mic and the real APPDATA settings path: any code that resolves
+%APPDATA%\\VoiceCommands instead of using the path it was given FAILS, so no test
+can read or write the real file.
 """
 
 import json
@@ -16,17 +16,6 @@ import pytest
 import discord_clip_voice
 import listener
 import settings
-
-
-@pytest.fixture(autouse=True)
-def no_real_appdata(monkeypatch):
-    """Any path-less settings call must fail loudly, never touch the real file."""
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError(
-            "a test resolved the real APPDATA settings path; pass an explicit path")
-
-    monkeypatch.setattr(settings, "default_path", forbidden)
 
 
 def command_dict(**overrides):
@@ -279,20 +268,20 @@ def test_wrapper_main_without_a_path_is_guarded():
         discord_clip_voice.main()
 
 
-def test_build_listener_maps_commands_first_entry(tmp_path):
-    """The wrapper builds the real Listener from commands[0]; no model, no mic."""
+def test_build_listener_passes_every_command(tmp_path):
+    """The wrapper hands ALL commands to the real Listener; no model, no mic."""
     config = settings.Settings(
         commands=[settings.Command(phrase="clip that now", hotkey="ctrl+shift+k",
-                                   min_confidence=0.8, cooldown_sec=1.5)],
+                                   min_confidence=0.8, cooldown_sec=1.5),
+                  settings.Command(phrase="play some music", hotkey="ctrl+f1",
+                                   min_confidence=0.9, cooldown_sec=3)],
         mic_device=2, model_path="another-model")
 
     built = discord_clip_voice.build_listener(config)
 
     assert isinstance(built, listener.Listener)
-    assert built.phrase == "clip that now"
-    assert built.hotkey == "ctrl+shift+k"
-    assert built.min_confidence == 0.8
-    assert built.cooldown_sec == 1.5
+    assert built.commands == config.commands
+    assert [command.hotkey for command in built.commands] == ["ctrl+shift+k", "ctrl+f1"]
     assert built.mic_device == 2
     assert built.model_path == "another-model"
 
