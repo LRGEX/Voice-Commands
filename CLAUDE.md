@@ -1,0 +1,25 @@
+# Discord Clip Voice Trigger — handoff
+
+## What this is
+An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Discord's clip shortcut (saves the last ~30 s of gameplay). It replaced VoiceAttack, which kept false-triggering on Arabic speech.
+
+- Engine: **Vosk** with `vosk-model-small-en-us-0.15` (in this folder), offline, ~40 MB.
+- Accuracy trick: the recognizer grammar is only `["discord clip that", "[unk]"]`, so any other speech (including Arabic) becomes `[unk]` and is ignored. There's also a confidence cutoff of 0.90 and a 3 s cooldown.
+- Status: tested by the user and it works "flawlessly". Don't change the recognition logic unless he asks.
+
+## Files
+- `discord_clip_voice.py`: the listener. Settings at the top: PHRASE, HOTKEY, MIN_CONFIDENCE, COOLDOWN_SEC, MODEL_PATH, MIC_DEVICE.
+- `Start.bat`: finds Python (`py -3`, installs 3.12 via winget if missing), downloads the model if missing, pip-installs `vosk sounddevice keyboard`, runs the listener.
+- `Enable-Startup.bat` / `Disable-Startup.bat`: add or remove `DiscordClipVoice.vbs` in the user's Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`). That file runs Start.bat minimized at login.
+- Never run two listeners at once (e.g. autostart plus a manual Start.bat). Each presses Alt+C, giving double clips.
+
+## How the user wants you to work
+- Do the work yourself; don't hand him steps.
+- Before each action, say very briefly what you're about to do and ask permission.
+- Keep replies short. Push back if something's a bad idea.
+
+## Pending tasks
+1. **Uninstall VoiceAttack** (installed at `C:\Program Files\VoiceAttack`, website version not Steam). Try `winget uninstall VoiceAttack` or its uninstaller (`unins000.exe` in that folder, `/SILENT`). Needs admin, so the user approves the UAC prompt.
+2. **Uninstall the speech engines that only VoiceAttack used** (the Vosk trigger doesn't need them): "Microsoft Speech Platform - Runtime (Version 11)" (64-bit) and the "Microsoft Speech Platform - Server Runtime Languages (en-US)" / en-US TELE recognizer. Find exact names with `Get-Package *Speech*` or `winget list speech`, then uninstall. Confirm with the user before removing anything not clearly from that pair.
+3. **Check resource use** of the running listener (it's a `python`/`py` process): `Get-Process python* | Select Name,Id,CPU,WS`. Expected roughly 150–300 MB RAM and a few % of one core. Report whether it's light enough to leave running while gaming (he plays WoW with Discord open).
+4. Optional, only if he wants it: package it as a tray app or windowless (`pythonw`) so no console window stays open.
