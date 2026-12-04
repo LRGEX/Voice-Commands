@@ -38,3 +38,7 @@ Speak-Fixture "phrase.wav" "discord clip that$BREAK"
 Speak-Fixture "other.wav" "the weather is nice today$BREAK"
 # (c) the phrase twice, separated by silence -- both inside the 3 s cooldown
 Speak-Fixture "phrase_twice.wav" "discord clip that$BREAK discord clip that$BREAK"
+# (d) a second command phrase of ordinary English words
+Speak-Fixture "phrase_b.wav" "play some music$BREAK"
+# (e) command A then command B, separated by silence -- inside A's 3 s cooldown
+Speak-Fixture "phrase_then_b.wav" "discord clip that$BREAK play some music$BREAK"
