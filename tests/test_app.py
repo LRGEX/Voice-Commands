@@ -9,7 +9,6 @@ them the test fails as an assertion ("not built yet"), never as a load error.
 import threading
 
 import app_helpers
-import instance_lock
 
 
 def test_toggle_10_cycles_ITEM04_REG_one_listener_thread(tmp_path, model):
@@ -71,6 +70,6 @@ def test_paused_mode_brings_up_a_tray_with_no_listener(
     assert app_helpers.dispatcher_threads() == []
     assert not settings_path.exists(), "--paused must not even load the settings"
 
-    probe = instance_lock.InstanceLock(unique_lock_name)
+    probe = app_helpers.tray_module("instance_lock").InstanceLock(unique_lock_name)
     assert probe.acquire() is True, "Exit must release the single-instance lock"
     probe.release()
