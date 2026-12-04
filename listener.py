@@ -62,11 +62,14 @@ class Listener:
 
     audio_source: iterable of bytes chunks (the tests), or None for the real
     microphone. send_key: called with the hotkey string.
+    mic_device / model_path: the real microphone and the model directory
+    (settings.py supplies them per run; the defaults are today's values).
     """
 
     def __init__(self, events=None, stop_event=None, send_key=None,
                  audio_source=None, model=None, phrase=PHRASE, hotkey=HOTKEY,
-                 min_confidence=MIN_CONFIDENCE, cooldown_sec=COOLDOWN_SEC):
+                 min_confidence=MIN_CONFIDENCE, cooldown_sec=COOLDOWN_SEC,
+                 mic_device=MIC_DEVICE, model_path=MODEL_PATH):
         self.events = events if events is not None else queue.Queue()
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self._send_key = send_key if send_key is not None else keyboard.press_and_release
@@ -76,13 +79,15 @@ class Listener:
         self.hotkey = hotkey
         self.min_confidence = min_confidence
         self.cooldown_sec = cooldown_sec
+        self.mic_device = mic_device
+        self.model_path = model_path
 
     def run(self):
         """Run the loop until the stop event is set, the source ends, or an error."""
         audio = queue.Queue()
         source_done = threading.Event()
         try:
-            model = self.model if self.model is not None else Model(MODEL_PATH)
+            model = self.model if self.model is not None else Model(self.model_path)
             # Only two possible results: the phrase, or "[unk]" for everything else.
             rec = KaldiRecognizer(model, 16000, json.dumps([self.phrase, "[unk]"]))
             rec.SetWords(True)
@@ -129,7 +134,7 @@ class Listener:
     def _open_source(self, audio, source_done):
         if self.audio_source is None:
             return sd.RawInputStream(samplerate=16000, blocksize=MIC_BLOCKSIZE,
-                                     dtype="int16", channels=1, device=MIC_DEVICE,
+                                     dtype="int16", channels=1, device=self.mic_device,
                                      callback=lambda indata, frames, time_info, status:
                                      audio.put(bytes(indata)))
         return _IterableSource(self.audio_source, audio, source_done)

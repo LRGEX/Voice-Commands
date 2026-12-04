@@ -1,0 +1,216 @@
+"""
+Voice-command settings for the Discord clip voice trigger.
+
+The commands (phrase -> hotkey), the confidence and cooldown, the microphone and
+the model path live in a JSON file -- %APPDATA%\\VoiceCommands\\settings.json by
+default -- so the app can load and save them. Today's single command is the
+default, built from the constants in listener.py so the numbers exist once.
+
+Every function takes an optional path; the tests pass a tmp_path, so the real
+file is never read or written.
+
+External API used here (both real, no fallback):
+  keyboard.parse_hotkey -- installed package 0.13.5,
+  %APPDATA%\\Python\\Python312\\site-packages\\keyboard\\__init__.py:328
+  (it calls key_to_scan_codes at :298, which raises ValueError for an unknown
+  key name, so an unknown hotkey is rejected by the REAL parser).
+  os.replace -- https://docs.python.org/3/library/os.html#os.replace
+  (a failed replace leaves the target untouched; the swap is atomic).
+"""
+
+import dataclasses
+import json
+import os
+import re
+
+import keyboard
+
+from listener import (COOLDOWN_SEC, HOTKEY, MIC_DEVICE, MIN_CONFIDENCE,
+                      MODEL_PATH, PHRASE)
+
+DEFAULT_VERSION = 1
+SETTINGS_FOLDER = "VoiceCommands"
+SETTINGS_FILE = "settings.json"
+# lowercase letters, single spaces, apostrophes; anchored by fullmatch below.
+PHRASE_RE = re.compile(r"[a-z']+(?: [a-z']+)*")
+
+
+@dataclasses.dataclass(frozen=True)
+class Command:
+    """One trigger phrase and the hotkey it presses."""
+
+    phrase: str
+    hotkey: str
+    min_confidence: float
+    cooldown_sec: float
+
+
+def default_commands():
+    """Today's command, read from listener.py's constants (not copied)."""
+    return [Command(phrase=PHRASE, hotkey=HOTKEY, min_confidence=MIN_CONFIDENCE,
+                    cooldown_sec=COOLDOWN_SEC)]
+
+
+@dataclasses.dataclass
+class Settings:
+    """Everything a run needs. `commands` first: a default field may not follow
+    a required one (dataclass rule), and a list needs default_factory."""
+
+    commands: list[Command] = dataclasses.field(default_factory=default_commands)
+    version: int = DEFAULT_VERSION
+    mic_device: int | None = MIC_DEVICE
+    model_path: str = MODEL_PATH
+
+
+def default_path():
+    """%APPDATA%\\VoiceCommands\\settings.json -- the only place APPDATA is read."""
+    return os.path.join(os.environ["APPDATA"], SETTINGS_FOLDER, SETTINGS_FILE)
+
+
+def _is_number(value):
+    # True is an int in Python, so bools are rejected on purpose.
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _phrase_problem(phrase):
+    if not isinstance(phrase, str):
+        return "must be text"
+    if phrase != phrase.strip():
+        return "must not start or end with a space"
+    if "  " in phrase:
+        # Vosk returns single-spaced text, so a double space can never match.
+        return "must use single spaces"
+    if PHRASE_RE.fullmatch(phrase) is None:
+        return "may only use lowercase letters, spaces and apostrophes"
+    if len(phrase.split(" ")) < 2:
+        return "must be at least two words"
+    return None
+
+
+def _hotkey_problem(hotkey):
+    if not isinstance(hotkey, str):
+        return "must be text"
+    try:
+        keyboard.parse_hotkey(hotkey)
+    except ValueError:
+        return f"{hotkey!r} is not a keyboard shortcut"
+    return None
+
+
+def _confidence_problem(value):
+    if not _is_number(value) or not 0 <= value <= 1:
+        return "must be a number between 0 and 1"
+    return None
+
+
+def _cooldown_problem(value):
+    if not _is_number(value) or value < 0:
+        return "must be a number 0 or more"
+    return None
+
+
+def _parse_command(index, entry):
+    """(Command, None) or (None, 'commands[i]: <reason>') for one entry."""
+    if not isinstance(entry, dict):
+        return None, f"commands[{index}]: must be a JSON object"
+    checks = (("phrase", _phrase_problem), ("hotkey", _hotkey_problem),
+              ("min_confidence", _confidence_problem),
+              ("cooldown_sec", _cooldown_problem))
+    for name, problem in checks:
+        reason = problem(entry.get(name))
+        if reason is not None:
+            return None, f"commands[{index}]: {name} {reason}"
+    return Command(phrase=entry["phrase"], hotkey=entry["hotkey"],
+                   min_confidence=entry["min_confidence"],
+                   cooldown_sec=entry["cooldown_sec"]), None
+
+
+def load(path=None):
+    """Return (Settings, list[str] errors). Never raises for a bad file, never
+    rewrites an existing one: a broken file is left exactly as it is."""
+    target = os.fspath(default_path() if path is None else path)
+    errors = []
+    if not os.path.exists(target):
+        settings = Settings()
+        try:
+            save(settings, target)
+        except OSError as exc:
+            errors.append(f"{target}: could not be created ({exc})")
+        return settings, errors
+
+    try:
+        with open(target, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        return Settings(), [f"{target}: {exc}"]
+
+    if not isinstance(data, dict):
+        return Settings(), [f"{target}: the file must contain a JSON object"]
+
+    entries = data.get("commands")
+    if not isinstance(entries, list):
+        return Settings(), [f"{target}: 'commands' must be a JSON list"]
+
+    commands = []
+    first_index = {}
+    for index, entry in enumerate(entries):
+        command, problem = _parse_command(index, entry)
+        if problem is not None:
+            errors.append(problem)
+            continue
+        if command.phrase in first_index:
+            errors.append(f"commands[{index}]: duplicate phrase {command.phrase!r} "
+                          f"(first at index {first_index[command.phrase]})")
+            continue
+        first_index[command.phrase] = index
+        commands.append(command)
+    if not commands:
+        errors.append("commands: no usable command left, using the default")
+        commands = default_commands()
+
+    settings = Settings(commands=commands,
+                        # unknown keys are ignored; version is kept as stored.
+                        version=data.get("version", DEFAULT_VERSION),
+                        mic_device=data.get("mic_device", MIC_DEVICE),
+                        model_path=data.get("model_path", MODEL_PATH))
+    if not (settings.mic_device is None
+            or (isinstance(settings.mic_device, int)
+                and not isinstance(settings.mic_device, bool))):
+        errors.append("mic_device must be an integer device index or null, "
+                      "using the default")
+        settings.mic_device = MIC_DEVICE
+    if not isinstance(settings.model_path, str) or not settings.model_path:
+        errors.append("model_path must be a non-empty string, using the default")
+        settings.model_path = MODEL_PATH
+    return settings, errors
+
+
+def save(settings, path=None):
+    """Write atomically: a temp file next to the target, then os.replace."""
+    target = os.fspath(default_path() if path is None else path)
+    folder = os.path.dirname(target)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    temp = target + ".tmp"
+    try:
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(_as_dict(settings), handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, target)
+    finally:
+        if os.path.exists(temp):
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+
+
+def _as_dict(settings):
+    return {
+        "version": settings.version,
+        "mic_device": settings.mic_device,
+        "model_path": settings.model_path,
+        "commands": [dataclasses.asdict(command) for command in settings.commands],
+    }

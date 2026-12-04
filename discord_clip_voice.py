@@ -4,7 +4,7 @@ Say the trigger phrase -> presses Alt+C.
 
 Console wrapper around listener.Listener: the recognition loop runs on a worker
 thread and this file only prints the events and turns Ctrl+C into a clean stop.
-The loop, the settings and the seams live in listener.py.
+The loop and its seams live in listener.py; the commands live in settings.py.
 
 Setup (once):
   pip install vosk sounddevice keyboard
@@ -18,11 +18,27 @@ Run:
 import queue
 import threading
 
-from listener import PHRASE, Listener
+import settings
+from listener import Listener
 
 
-def main():
-    listener = Listener()
+def build_listener(config, **kwargs):
+    """The Listener for commands[0]; construction loads no model and opens no mic."""
+    command = config.commands[0]
+    return Listener(phrase=command.phrase, hotkey=command.hotkey,
+                    min_confidence=command.min_confidence,
+                    cooldown_sec=command.cooldown_sec,
+                    mic_device=config.mic_device,
+                    model_path=config.model_path,
+                    **kwargs)
+
+
+def main(settings_path=None):
+    config, errors = settings.load(settings_path)
+    for error in errors:
+        print(f"Settings: {error}")
+    listener = build_listener(config)
+    phrase = config.commands[0].phrase
     worker = threading.Thread(target=listener.run, daemon=True)
     worker.start()
     try:
@@ -33,7 +49,7 @@ def main():
                 continue
             kind = event["type"]
             if kind == "listening":
-                print(f'Listening for "{PHRASE}"... (Ctrl+C to quit)')
+                print(f'Listening for "{phrase}"... (Ctrl+C to quit)')
             elif kind == "triggered":
                 print(f"Clipped! (confidence {event['confidence']:.2f})")
             elif kind == "ignored":
