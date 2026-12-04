@@ -1,0 +1,101 @@
+{
+  "state": "accepted",
+  "tier": 0,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-04T21:20:27.831Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-04T21:20:27.836Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-04T21:20:27.913Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator df82a2cbc68419b9c14a26f8bb5801b8c50aa0e9"
+    },
+    {
+      "ts": "2026-12-04T21:20:27.920Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T21:20:27.922Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 2b8373422cc509ad2f7579bee4409bdb5f07da8ca41d80f1e568f024d4dd2a6d"
+    },
+    {
+      "ts": "2026-12-04T21:25:23.793Z",
+      "from": "investigating",
+      "to": "building",
+      "why": "tier 0: no gates, straight to builder"
+    },
+    {
+      "ts": "2026-12-04T21:25:23.824Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder df82a2cbc68419b9c14a26f8bb5801b8c50aa0e9"
+    },
+    {
+      "ts": "2026-12-04T21:25:23.859Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 02-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T21:25:23.861Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 2b8373422cc509ad2f7579bee4409bdb5f07da8ca41d80f1e568f024d4dd2a6d"
+    },
+    {
+      "ts": "2026-12-04T21:27:55.149Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built df82a2cbc68419b9c14a26f8bb5801b8c50aa0e9..c6a7e81ec7483814befc50e2d5b550867e9f1e93 (fail-before ok (NEW-CODE: before did not build: ModuleNotFoundError))"
+    },
+    {
+      "ts": "2026-12-04T21:27:55.331Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor c6a7e81ec7483814befc50e2d5b550867e9f1e93"
+    },
+    {
+      "ts": "2026-12-04T21:27:55.337Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 04-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T21:27:55.339Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 2b8373422cc509ad2f7579bee4409bdb5f07da8ca41d80f1e568f024d4dd2a6d"
+    },
+    {
+      "ts": "2026-12-04T21:29:28.663Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (05, 1 command)"
+    },
+    {
+      "ts": "2026-12-04T21:29:28.694Z",
+      "from": "auditing",
+      "to": "accepted",
+      "why": "tier 0 audit ACCEPT"
+    }
+  ]
+}
