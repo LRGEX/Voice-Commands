@@ -1,0 +1,77 @@
+{
+  "state": "escalated",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-04T20:42:16.165Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-04T20:42:16.170Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-04T20:42:16.281Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 13c8d43772b6f57a055f642c925aacf76cbfc697"
+    },
+    {
+      "ts": "2026-12-04T20:42:16.289Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T20:42:16.296Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline dcfa81447b52712d00bda55566e8e9df3d3858eb0690da89ae8fccc837a5bb89"
+    },
+    {
+      "ts": "2026-12-04T20:44:34.224Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-04T20:45:23.097Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-04T20:45:23.175Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 13c8d43772b6f57a055f642c925aacf76cbfc697"
+    },
+    {
+      "ts": "2026-12-04T20:45:23.212Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T20:45:23.215Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline dcfa81447b52712d00bda55566e8e9df3d3858eb0690da89ae8fccc837a5bb89"
+    },
+    {
+      "ts": "2026-12-04T20:48:51.487Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "builder diff touches forbidden path: CLAUDE.md"
+    }
+  ]
+}
