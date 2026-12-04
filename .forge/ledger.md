@@ -8,8 +8,9 @@
 - Gates: `gate.mode: claude` = Opus one-shots (`claude -p`, Claude Code default model). The Architect writes items, handles ASK_USER, escalations, spot checks.
 - Roles: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`): all roles at pi's `defaultThinkingLevel: high` (~/.pi/agent/settings.json). User wants investigator high / builder medium / auditor high (2026-12-04), but the `:<level>` model suffix HANGS pi with this provider (measured: `…-1017:medium` and `:high` >90 s no output; plain id 3 s; `--thinking medium` 1 s) and Forge passes no `--thinking` flag, so per-role levels are blocked until Forge supports them. GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token; a medium test task ran >8 min).
 - Measured 2026-12-04 (DeepSeek, medium task, no level suffix): 65 s wall, 56 s reasoning, 11.9k tokens, ~184 tok/s, $0.006. Intermittent stalls seen on the Morph host (2 calls hung >120 s, not reproduced).
-- Recognition logic in `discord_clip_voice.py` (grammar, MIN_CONFIDENCE, cooldown) is frozen unless the user asks. New UI code goes in new files.
-- Never run two listeners at once (double Alt+C clips).
+- Recognition logic (grammar trick, confidence cutoff, cooldown) is frozen except as the locked roadmap changes it (v0.3 multi-command, user I4). v0.1 moves it AS-IS. New UI code goes in new files.
+- Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
+- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0 installed --user 2026-12-04. Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
@@ -19,34 +20,37 @@
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
 - I2 2026-12-04 user wants it "small, beautiful, doesn't take time" — verdict: accept; CustomTkinter + pystray (RAM-light, pure Python).
 - I3 2026-12-04 user: "add the window in v0" — verdict: accept; v0 = tray + status window (status, recent clips); settings editing stays v1.
+- I4 2026-12-04 user: "add other phrases and hotkeys … make it a general app" — verdict: accept; settings = list of commands, grammar = all phrases + [unk], vocabulary check; non-hotkey actions → backlog.
+- I5 2026-12-04 user: "Locked" — the v0/v1 roadmap above is the locked spec; later changes need the user's OK.
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
 - 2026-12-04 · Architecture (user "approved"): app.py (entry) · tray.py · window.py · settings.py (settings.json) · listener.py (current loop moved AS-IS into a worker thread, events on a queue). Tk on the main thread; listener + tray in own threads; queue only, no cross-thread calls. Single-instance lock. Startup via pythonw app.py.
 
 ## Roadmap
-### v0 — tray app + status window, no console (minimal useful version)
+### v0 — general voice-commands app: tray + status window, no console (minimal useful version)
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
-| v0.1 | item | v0-01-listener-module | | | pytest scaffold; loop moved AS-IS to listener.py (queue events); equivalence test on REAL vosk with a Windows-TTS wav of the phrase + a non-phrase wav. Tier 1. |
-| v0.2 | item | v0-02-settings | v0.1 | | settings.py + settings.json; defaults = today's constants; invalid file → defaults + error event. Tier 1. |
-| v0.3 | item | v0-03-tray-app | v0.1, v0.2 | | app.py + tray.py: listener thread, on/off, status (icon colour + tooltip), exit; single-instance lock. Tier 2, risk: high (threads). |
-| v0.4 | item | v0-04-window-status | v0.3 | | window.py (CustomTkinter): status + recent clips list, opened from the tray. Tier 2, risk: high (Tk main thread + queue). |
-| v0.5 | item | v0-05-startup | v0.4 | | Start.bat / Enable-Startup run `pythonw app.py`; deps customtkinter pystray pillow. Tier 1. |
-| v0.CP | checkpoint | | v0.5 | open | USER tests in WoW: one listener, no console, window + tray work, clip works, RAM ~200 MB. |
+| v0.1 | item | v0-01-listener-module | | | pytest scaffold; loop moved AS-IS to listener.py (queue events, injectable key sender); equivalence test on REAL vosk with a Windows-TTS wav of the phrase + a non-phrase wav. Tier 1. |
+| v0.2 | item | v0-02-settings | v0.1 | | settings.py + settings.json = a LIST of commands {phrase, hotkey, min_confidence, cooldown_sec}; today's command = entry 1; invalid file → defaults + error event. Tier 1. |
+| v0.3 | item | v0-03-multi-command | v0.2 | | grammar = all phrases + "[unk]"; phrase → its hotkey; per-command confidence + cooldown; vocabulary check against the model (warn on unknown words). Tier 1. |
+| v0.4 | item | v0-04-tray-app | v0.3 | | app.py + tray.py: listener thread, on/off, status (icon colour + tooltip), exit; single-instance lock. Tier 2, risk: high (threads). |
+| v0.5 | item | v0-05-window-status | v0.4 | | window.py (CustomTkinter): status, command list (read-only), recent triggers; opened from the tray. Tier 2, risk: high (Tk main thread + queue). |
+| v0.6 | item | v0-06-startup | v0.5 | | Start.bat / Enable-Startup run `pythonw app.py`; deps customtkinter pystray pillow. Tier 1. |
+| v0.CP | checkpoint | | v0.6 | open | USER tests in WoW: one listener, no console, window + tray work, clip works, RAM ~200 MB. |
 
-### v1 — settings in the window
+### v1 — edit commands in the window
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
-| v1.1 | item | v1-01-window-settings | v0.CP | | edit phrase, hotkey, confidence, cooldown, mic picker; apply = restart listener thread. Tier 1, risk: high. |
+| v1.1 | item | v1-01-window-settings | v0.CP | | add / edit / delete commands (phrase, hotkey, confidence, cooldown) + mic picker; vocabulary warning live; apply = restart listener thread. Tier 1, risk: high. |
 | v1.2 | item | v1-02-exe | v1.1 | | OPTIONAL. PyInstaller one-folder build; only if the user wants it. Tier 1. |
 
 ## Backlog
-- (item ideas + rough scope, one line each)
+- Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
+- Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. USER: lock the spec (roadmap v0/v1 as written). Release: the user says "locked".
-2. Architect: write v0-01-listener-module item.md, then run `forge v0-01-listener-module`.
+1. Architect: run v0-01-listener-module to accept (gates = Opus one-shots), then continue v0 in roadmap order (user: full auto).
 
 ## Metrics
 - (per accepted item: date · suite pass/fail · gate costs)
