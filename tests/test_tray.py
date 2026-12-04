@@ -91,6 +91,29 @@ def test_title_is_capped_below_the_128_char_tip(tray):
     assert TrayIcon._cap("short") == "short"
 
 
+def test_tray_follows_a_listener_that_ends_on_its_own(tmp_path, model):
+    """EOF: the icon turns grey and the title matches the controller (no stale icon)."""
+    controller = app_helpers.make_controller(
+        tmp_path / "settings.json", model,
+        chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
+    tray = TrayIcon(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "listening")
+        assert app_helpers.wait_until(lambda: controller.last_trigger is not None, timeout=5)
+        assert app_helpers.wait_until(lambda: controller.state == "paused", timeout=5)
+
+        agreed = app_helpers.wait_until(
+            lambda: tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX])
+        assert agreed, f"the tray still shows {tray.icon.title!r}"
+        assert tray.icon.icon is IMAGES["paused"]
+        assert tray._image is IMAGES["paused"]
+        assert "paused (listener ended)" in tray.icon.title
+    finally:
+        tray.stop()
+        controller.exit()
+
+
 def test_stop_without_run_is_safe(controller):
     """Never started: stop() does not block and cannot leak a tray thread."""
     tray = TrayIcon(controller)

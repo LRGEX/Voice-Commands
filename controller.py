@@ -96,7 +96,13 @@ class AppController:
         return " \u2014 ".join(parts)
 
     def subscribe(self, callback):
-        """Call `callback()` on the dispatcher thread after every state change."""
+        """Call `callback()` after every state change.
+
+        Usually on the dispatcher thread, but also on the caller of a refused
+        start_listener and on the listener thread when a run ends on its own:
+        a subscriber must be safe from those (tray.refresh is; v0-05's window
+        must hand the call to Tk's thread).
+        """
         self._subscribers.append(callback)
 
     # ---- listening on/off -------------------------------------------------
@@ -213,6 +219,11 @@ class AppController:
             if self.state == STATE_LISTENING:
                 self.state = STATE_PAUSED
                 self.message = ENDED_MESSAGE
+        # The run's last event ("stopped") was dispatched while the state was
+        # still "listening", so nothing else carries this change to the UI:
+        # without it the tray shows listening forever. Outside _run_lock, so a
+        # subscriber may call back into the controller.
+        self._notify()
 
     # ---- the one event reader --------------------------------------------
     def _dispatch(self):
@@ -244,7 +255,8 @@ class AppController:
         elif kind == "warning":
             self.warnings.append(f'{event["phrase"]}: {event["message"]}')
         # "ignored" and "stopped" change nothing here: a paused run is already
-        # recorded by stop_listener / _note_end, which the UI can read at once.
+        # recorded by stop_listener / _note_end, which notify the subscribers
+        # themselves (this event arrives before that change is made).
 
     def _notify(self):
         for callback in list(self._subscribers):

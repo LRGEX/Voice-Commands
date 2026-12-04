@@ -85,10 +85,16 @@ def test_listener_ending_alone_pauses_but_keeps_an_error(tmp_path, model):
     """WAV EOF is not a stop request: paused + "listener ended", never a crash."""
     controller = app_helpers.make_controller(
         tmp_path / "settings.json", model, chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
+    notified = threading.Event()
     try:
+        # The run's own "stopped" event is dispatched BEFORE _note_end pauses the
+        # controller, so only _note_end's own notify can carry the pause to the UI.
+        controller.subscribe(
+            lambda: notified.set() if controller.state == "paused" else None)
         controller.start_listener()
         assert app_helpers.wait_until(lambda: controller.state == "listening")
         assert app_helpers.wait_until(lambda: controller.state == "paused", timeout=5)
+        assert notified.wait(2.0), "the pause was never shown to a subscriber"
         assert controller.listening is False
         assert controller.message == "listener ended"
         assert "paused (listener ended)" in controller.tooltip
