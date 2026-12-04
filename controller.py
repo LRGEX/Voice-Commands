@@ -106,6 +106,15 @@ class AppController:
         False once exited, and while a run that missed its stop budget is still
         alive: a second listener would press the same hotkey twice.
         """
+        started = self._start_listener()
+        if not started and not self._closed:
+            # A refusal changes the tooltip and no listener event will carry it
+            # to the tray, so notify here (after the lock: a subscriber may
+            # call back into the controller).
+            self._notify()
+        return started
+
+    def _start_listener(self):
         with self._toggle_lock:
             if self._closed:
                 return False
@@ -168,7 +177,9 @@ class AppController:
 
     def toggle(self):
         """Pause or resume the listener; returns the new `listening` value."""
-        if self.listening:
+        with self._run_lock:              # every write of `listening` holds this
+            listening = self.listening
+        if listening:
             self.stop_listener()
         else:
             self.start_listener()

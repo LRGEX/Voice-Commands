@@ -172,7 +172,75 @@ def test_exit_from_the_dispatcher_never_joins_itself(controller):
     assert app_helpers.wait_until(lambda: controller.listening is False)
     assert app_helpers.wait_until(lambda: app_helpers.dispatcher_threads() == [], timeout=3)
     assert app_helpers.listener_threads() == []
+    # The guard is load-bearing: without it the join of the current thread raises
+    # and _notify records it as a subscriber error instead of letting it pass.
+    assert controller.errors == []
     assert controller.toggle() is False
+
+
+class _FakeRun:
+    """A listener whose run() is a plain function: the controller's edge ordering."""
+
+    def __init__(self, stop_event, body):
+        self.stop_event = stop_event
+        self.body = body
+
+    def run(self):
+        self.body()
+
+
+def test_a_run_that_ends_after_an_error_keeps_the_error(tmp_path):
+    """Gate note 1: the run ending must not turn a shown error into "paused"."""
+    shown = threading.Event()
+    controller_module = app_helpers.tray_module("controller")
+
+    def factory(config, events, stop_event):
+        def body():
+            events.put({"type": "error", "message": "audio device lost"})
+            shown.wait(2.0)          # the dispatcher shows it before the run ends
+        return _FakeRun(stop_event, body)
+
+    controller = controller_module.AppController(tmp_path / "settings.json",
+                                                 listener_factory=factory)
+    try:
+        controller.subscribe(lambda: shown.set() if controller.state == "error" else None)
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "error")
+        assert shown.wait(2.0)
+        assert app_helpers.wait_until(lambda: app_helpers.listener_threads() == [], timeout=3)
+        assert controller.state == "error"
+        assert controller.status_text == "error: audio device lost"
+        assert controller.listening is False
+    finally:
+        controller.exit()
+
+
+def test_stopping_a_run_that_reported_an_error_keeps_the_error(tmp_path):
+    """Gate note 1: toggle OFF while the state is "error" must keep the error."""
+    shown = threading.Event()
+    controller_module = app_helpers.tray_module("controller")
+
+    def factory(config, events, stop_event):
+        def body():
+            events.put({"type": "error", "message": "audio device lost"})
+            stop_event.wait(5.0)     # stays up until the test pauses it
+        return _FakeRun(stop_event, body)
+
+    controller = controller_module.AppController(tmp_path / "settings.json",
+                                                 listener_factory=factory)
+    try:
+        controller.subscribe(lambda: shown.set() if controller.state == "error" else None)
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "error")
+        assert shown.wait(2.0)
+
+        assert controller.stop_listener() is True
+        assert app_helpers.listener_threads() == []
+        assert controller.state == "error"
+        assert controller.status_text == "error: audio device lost"
+        assert controller.listening is False
+    finally:
+        controller.exit()
 
 
 class _StuckListener:
@@ -204,9 +272,13 @@ def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path):
         assert len(app_helpers.listener_threads()) == 1  # the SAME run is still alive
         assert controller.listening is False
 
+        seen = []
+        controller.subscribe(lambda: seen.append(controller.tooltip))
         assert controller.start_listener() is False     # refuses instead of doubling
         assert len(app_helpers.listener_threads()) == 1
         assert "has not stopped" in controller.tooltip
+        assert any("has not stopped" in text for text in seen), \
+            "a refusal must repaint the tray: no listener event will carry it"
     finally:
         release.set()
         controller.exit()
