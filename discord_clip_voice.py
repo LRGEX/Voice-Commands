@@ -16,8 +16,10 @@ Run:
 """
 
 import queue
+import sys
 import threading
 
+import instance_lock
 import settings
 from listener import Listener
 
@@ -31,44 +33,58 @@ def build_listener(config, **kwargs):
                     **kwargs)
 
 
-def main(settings_path=None):
-    config, errors = settings.load(settings_path)
-    for error in errors:
-        print(f"Settings: {error}")
-    listener = build_listener(config)
-    worker = threading.Thread(target=listener.run, daemon=True)
-    worker.start()
+def main(settings_path=None, lock_name=None):
+    """Run the console listener until Ctrl+C; returns the process exit code.
+
+    The single-instance lock comes FIRST and is the same one the tray app
+    (app.py) takes: a second start must not even load -- let alone create --
+    settings.json, and two listeners would press the hotkey twice.
+    """
+    lock = instance_lock.InstanceLock(lock_name)
+    if not lock.acquire():
+        print("Voice Commands: already running")
+        return 0
     try:
-        while True:
-            try:
-                event = listener.events.get(timeout=0.25)
-            except queue.Empty:
-                continue
-            kind = event["type"]
-            if kind == "listening":
-                # The post-vocabulary-check list: exactly what can fire now.
-                listing = "; ".join(f'"{command["phrase"]}" -> {command["hotkey"]}'
-                                    for command in event["commands"])
-                print(f"Listening for {listing}... (Ctrl+C to quit)")
-            elif kind == "warning":
-                print(f'Skipped "{event["phrase"]}": {event["message"]}')
-            elif kind == "triggered":
-                print(f'Clipped! "{event["phrase"]}" -> {event["hotkey"]} '
-                      f"(confidence {event['confidence']:.2f})")
-            elif kind == "ignored":
-                print(f'Heard "{event["phrase"]}" but ignored: {event["reason"]} '
-                      f"(confidence {event['confidence']:.2f})")
-            elif kind == "error":
-                print(f"Error: {event['message']}")
-            elif kind == "stopped":
-                break
+        config, errors = settings.load(settings_path)
+        for error in errors:
+            print(f"Settings: {error}")
+        listener = build_listener(config)
+        worker = threading.Thread(target=listener.run, daemon=True)
+        worker.start()
+        try:
+            while True:
+                try:
+                    event = listener.events.get(timeout=0.25)
+                except queue.Empty:
+                    continue
+                kind = event["type"]
+                if kind == "listening":
+                    # The post-vocabulary-check list: exactly what can fire now.
+                    listing = "; ".join(f'"{command["phrase"]}" -> {command["hotkey"]}'
+                                        for command in event["commands"])
+                    print(f"Listening for {listing}... (Ctrl+C to quit)")
+                elif kind == "warning":
+                    print(f'Skipped "{event["phrase"]}": {event["message"]}')
+                elif kind == "triggered":
+                    print(f'Clipped! "{event["phrase"]}" -> {event["hotkey"]} '
+                          f"(confidence {event['confidence']:.2f})")
+                elif kind == "ignored":
+                    print(f'Heard "{event["phrase"]}" but ignored: {event["reason"]} '
+                          f"(confidence {event['confidence']:.2f})")
+                elif kind == "error":
+                    print(f"Error: {event['message']}")
+                elif kind == "stopped":
+                    break
+        finally:
+            listener.stop_event.set()
+            worker.join(timeout=2)
+        return 0
     finally:
-        listener.stop_event.set()
-        worker.join(timeout=2)
+        lock.release()
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
         pass
