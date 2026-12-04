@@ -31,7 +31,8 @@ def main(start_listening=True, lock_name=None):
     if not lock.acquire():
         print("Voice Commands: already running")
         return 0
-    controller = AppController()
+    controller = None
+    tray = None
     quit_event = threading.Event()
 
     def quit_app():
@@ -41,9 +42,10 @@ def main(start_listening=True, lock_name=None):
         lock.release()
         quit_event.set()
 
-    tray = TrayIcon(controller, on_exit=quit_app)
-    tray.run()
     try:
+        controller = AppController()
+        tray = TrayIcon(controller, on_exit=quit_app)
+        tray.run()
         if start_listening:
             controller.start_listener()
         while not quit_event.wait(POLL_SEC):
@@ -52,8 +54,12 @@ def main(start_listening=True, lock_name=None):
         print("Voice Commands: exiting")
     finally:
         # Both idempotent: Exit may have done this already on the tray thread.
-        controller.exit()
-        tray.stop()
+        # In the finally too, so a setup error never keeps the lock or the
+        # dispatcher alive.
+        if controller is not None:
+            controller.exit()
+        if tray is not None:
+            tray.stop()
         lock.release()
     return 0
 

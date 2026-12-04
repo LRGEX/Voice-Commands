@@ -77,3 +77,20 @@ def test_tray_main_exits_0_without_a_listener_when_the_lock_is_held(
     assert code == 0
     assert "already running" in capsys.readouterr().out
     assert not path.exists()
+
+
+def test_tray_main_releases_the_lock_when_setup_fails(unique_lock_name, monkeypatch):
+    """A failure after acquire() still releases the lock (app.main's finally)."""
+    app = app_helpers.tray_module("app")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("tray setup failed")
+
+    monkeypatch.setattr(app, "TrayIcon", boom)
+
+    with pytest.raises(RuntimeError, match="tray setup failed"):
+        app.main(start_listening=False, lock_name=unique_lock_name)
+
+    probe = instance_lock.InstanceLock(unique_lock_name)
+    assert probe.acquire() is True, "the lock outlived a failed startup"
+    probe.release()
