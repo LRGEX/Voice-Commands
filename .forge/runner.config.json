@@ -10,7 +10,8 @@
     "loadErrorPatterns": [
       "ModuleNotFoundError",
       "ImportError",
-      "SyntaxError"
+      "SyntaxError",
+      "Failed to create a model"
     ]
   },
   "protect": [

@@ -9,9 +9,10 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 
 ## Files
 - `listener.py`: the listener (recognition loop). Settings at the top: PHRASE, HOTKEY, MIN_CONFIDENCE, COOLDOWN_SEC, MODEL_PATH, MIC_DEVICE. Runs on a worker thread, reports events on a `queue.Queue`, stops via a `threading.Event`.
+  Grammar = every active command phrase + `[unk]`; a result fires only when its text EQUALS a phrase exactly; confidence and cooldown are per command; events carry the hotkey. At start a vocabulary check (`Model.vosk_model_find_word`, -1 = unknown) leaves out any phrase with an unknown word and emits a `warning`. `Command` lives here; settings.py re-exports it.
 - `settings.py`: the voice commands (phrase → hotkey, confidence, cooldown) plus mic and model, stored in `%APPDATA%\VoiceCommands\settings.json`. `listener.py`'s top constants are only the defaults. A broken file is never overwritten; errors print at startup.
 - `discord_clip_voice.py`: thin console wrapper — runs `listener.py` on a thread and prints its events. This is what Start.bat launches.
-- `tests/`: pytest on the real Vosk model with Windows-TTS fixtures (`tests/fixtures/make_fixtures.ps1`). Run `py -3 -m pytest -q`. Tests never send real keys or open the mic.
+- `tests/`: pytest on the real Vosk model (suite-wide guards in `tests/conftest.py`) with Windows-TTS fixtures (`tests/fixtures/make_fixtures.ps1`). Run `py -3 -m pytest -q`. Tests never send real keys or open the mic.
 - `Start.bat`: finds Python (`py -3`, installs 3.12 via winget if missing), downloads the model if missing, pip-installs `vosk sounddevice keyboard`, runs the listener.
 - `Enable-Startup.bat` / `Disable-Startup.bat`: add or remove `DiscordClipVoice.vbs` in the user's Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`). That file runs Start.bat minimized at login.
 - Never run two listeners at once (e.g. autostart plus a manual Start.bat). Each presses Alt+C, giving double clips.

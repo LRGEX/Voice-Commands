@@ -19,3 +19,13 @@
   module protects only that module. (v0-02 auditor)
 - L9 Python traps measured here: `tmp_path` is a Path (`os.fspath()` before string concat); a dataclass list field
   needs `field(default_factory=list)`. (v0-02)
+- L10 Vosk silently drops grammar words the model does not know (log: `Ignoring word missing in vocabulary`); the
+  phrase then decodes as `[unk] …` and never fires. `Model.vosk_model_find_word(word)` returns -1 for an unknown word.
+  (v0-03)
+- L11 `settings.load` rejects min_confidence > 1, so a low-confidence test builds `Command(...)` in code (threshold
+  1.01, L1); the JSON validator stays the only gate for user files. (v0-03)
+- L12 Cooldown is wall-clock, but WAV fixtures are fed faster than real time: pin cooldown semantics with events
+  ("B fires", "A twice → one ignored(cooldown)"), never with a claimed real-time gap. (v0-03 auditor)
+- L13 Fail-before runs in a worktree WITHOUT the gitignored Vosk model: a model test there dies in the `model` fixture
+  ("Failed to create a model"), which is NOT proof the test catches the bug. Fixed by v0-03b (model resolved from the
+  main repo) + `failBefore.loadErrorPatterns`. (v0-03 auditor)

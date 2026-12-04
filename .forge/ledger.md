@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-04: v0-02-settings ACCEPTED (f0410d8): settings.py + %APPDATA%\VoiceCommands\settings.json (list of commands), wrapper reads it; 44/44 tests green. Next: v0-03-multi-command.
+- 2026-12-04: v0-03-multi-command ACCEPTED (a4e690e): N phrases → N hotkeys, per-command confidence + cooldown, vocab check; 53/53 green; Architect reviewed the listener diff by hand (fail-before was vacuous, L13). Next: v0-03b-model-in-worktree (tier 0), then v0-04-tray-app.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -33,10 +33,11 @@
 ### v0 — general voice-commands app: tray + status window, no console (minimal useful version)
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
-| v0.1 | item | v0-01-listener-module | | | pytest scaffold; loop moved AS-IS to listener.py (queue events, injectable key sender); equivalence test on REAL vosk with a Windows-TTS wav of the phrase + a non-phrase wav. Tier 1. |
+| v0.1 | item | v0-01-listener-module > v0-01-listener-module-r | | | pytest scaffold; loop moved AS-IS to listener.py (queue events, injectable key sender); equivalence test on REAL vosk with a Windows-TTS wav of the phrase + a non-phrase wav. Tier 1. |
 | v0.2 | item | v0-02-settings | v0.1 | | settings.py + settings.json = a LIST of commands {phrase, hotkey, min_confidence, cooldown_sec}; today's command = entry 1; invalid file → defaults + error event. Tier 1. |
 | v0.3 | item | v0-03-multi-command | v0.2 | | grammar = all phrases + "[unk]"; phrase → its hotkey; per-command confidence + cooldown; vocabulary check against the model (warn on unknown words). Tier 1. |
-| v0.4 | item | v0-04-tray-app | v0.3 | | app.py + tray.py: listener thread, on/off, status (icon colour + tooltip), exit; single-instance lock. Tier 2, risk: high (threads). |
+| v0.3b | item | v0-03b-model-in-worktree | v0.3 | | Test infra (Architect, not a spec change): the `model` fixture finds the Vosk model through the main repo, so fail-before is real (L13). Tier 0. |
+| v0.4 | item | v0-04-tray-app | v0.3b | | app.py + tray.py: listener thread, on/off, status (icon colour + tooltip), exit; single-instance lock. Tier 2, risk: high (threads). |
 | v0.5 | item | v0-05-window-status | v0.4 | | window.py (CustomTkinter): status, command list (read-only), recent triggers; opened from the tray. Tier 2, risk: high (Tk main thread + queue). |
 | v0.6 | item | v0-06-startup | v0.5 | | Start.bat / Enable-Startup run `pythonw app.py`; deps customtkinter pystray pillow. Tier 1. |
 | v0.CP | checkpoint | | v0.6 | open | USER tests in WoW: one listener, no console, window + tray work, clip works, RAM ~200 MB. |
@@ -52,8 +53,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: write + run v0-03-multi-command, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
+1. Architect: run v0-03b-model-in-worktree, then v0-04-tray-app, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
 - 2026-12-04 · v0-02-settings · 44/44 pass · ~10 min wall · gates Opus G1 $0.43 (26 s) + G2 $0.53 (17 s) · first-pass accept.
+- 2026-12-04 · v0-03-multi-command · 53/53 pass · ~9 min wall · gates Opus G1 $0.57 (20 s) + G2 $0.54 (19 s) · first-pass accept; fail-before vacuous (L13).
