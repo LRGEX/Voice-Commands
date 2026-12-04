@@ -1,9 +1,28 @@
 {
-  "gate": { "mode": "claude" },
+  "gate": {
+    "mode": "claude"
+  },
   "branch": "dev",
-  "tests": ["py -3 -m pytest -q"],
-  "failBefore": { "loadErrorPatterns": ["ModuleNotFoundError", "ImportError", "SyntaxError"] },
-  "protect": ["vosk-model-small-en-us-0.15/**"],
-  "spotCheck": { "every": 5 },
-  "decider": "off"
+  "tests": [
+    "py -3 -m pytest -q"
+  ],
+  "failBefore": {
+    "loadErrorPatterns": [
+      "ModuleNotFoundError",
+      "ImportError",
+      "SyntaxError"
+    ]
+  },
+  "protect": [
+    "vosk-model-small-en-us-0.15/**"
+  ],
+  "spotCheck": {
+    "every": 5
+  },
+  "decider": "off",
+  "models": {
+    "investigator": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017",
+    "builder": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017",
+    "auditor": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017"
+  }
 }
