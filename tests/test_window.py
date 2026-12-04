@@ -347,7 +347,8 @@ def test_the_switch_click_returns_at_once_and_follows_the_state(controller, wind
         controller.exit()
 
 
-def test_worker_thread_requests_never_touch_tk_REG(tmp_path, model, windows):
+def test_worker_thread_requests_never_touch_tk_ITEM05_REG(tmp_path, model,
+                                                          windows):
     """REGRESSION: ITEM05_REG - the tray and the dispatcher only queue; Tk stays on main.
 
     A worker thread runs the tray's "Open window" handler and a real controller
