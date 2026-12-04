@@ -29,3 +29,8 @@
 - L13 Fail-before runs in a worktree WITHOUT the gitignored Vosk model: a model test there dies in the `model` fixture
   ("Failed to create a model"), which is NOT proof the test catches the bug. Fixed by v0-03b (model resolved from the
   main repo) + `failBefore.loadErrorPatterns`. (v0-03 auditor)
+- L14 `git rev-parse --git-common-dir` prints the MAIN `.git` (absolute) from a linked worktree but `.git` (relative)
+  in the main checkout; resolve it against the cwd. `model_locator.py` checks the local model folder FIRST. (v0-03b)
+- L15 Fail-before copies only test-named paths into the before tree: a NEW top-level helper imported by
+  `tests/conftest.py` is missing there and the run dies at collection (ModuleNotFoundError = load error, graded
+  indeterminate). Keep test-only helpers under `tests/`. (v0-03b auditor)

@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-04: v0-03-multi-command ACCEPTED (a4e690e): N phrases → N hotkeys, per-command confidence + cooldown, vocab check; 53/53 green; Architect reviewed the listener diff by hand (fail-before was vacuous, L13). Next: v0-03b-model-in-worktree (tier 0), then v0-04-tray-app.
+- 2026-12-04: v0-03b-model-in-worktree ACCEPTED (9b6cb5e): model_locator.py, fail-before now real for model tests (hand proof: worktree w/o model → 56 passed). 56/56 green. pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user. Next: v0-04-tray-app (5th accept → spot check).
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -12,7 +12,7 @@
 - Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
 - Items must state: the builder never edits `CLAUDE.md` or `.forge/**` (runner-forbidden), even if a gate note allows it; docs go in the result as DOCS FOR ARCHITECT.
 - The user's running listener (Start.bat, started 22:02) still runs the OLD in-memory code until he restarts it.
-- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0 installed --user 2026-12-04. Windows TTS voice: Microsoft Zira Desktop (en-US).
+- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04 (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
@@ -53,9 +53,10 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: run v0-03b-model-in-worktree, then v0-04-tray-app, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
+1. Architect: run v0-04-tray-app, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
 - 2026-12-04 · v0-02-settings · 44/44 pass · ~10 min wall · gates Opus G1 $0.43 (26 s) + G2 $0.53 (17 s) · first-pass accept.
 - 2026-12-04 · v0-03-multi-command · 53/53 pass · ~9 min wall · gates Opus G1 $0.57 (20 s) + G2 $0.54 (19 s) · first-pass accept; fail-before vacuous (L13).
+- 2026-12-04 · v0-03b-model-in-worktree · 56/56 pass · ~9 min wall · tier 0 (no gates) · first-pass accept.
