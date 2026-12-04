@@ -1,31 +1,36 @@
 """
-The tray app: a tray icon, one controller, and a main thread left free for Tk.
+The tray app: a tray icon, one controller, and the window on the main thread.
 
 Run:
   py -3 app.py             start listening (the tray icon appears)
   py -3 app.py --paused    tray only, no listener, no microphone stream
+  py -3 app.py --show      open the status window at startup
 
 One instance only: this app takes the same Windows mutex as the console wrapper
 (discord_clip_voice.py), so the two can never run together -- two listeners would
 press Alt+C twice. A second start prints "already running" and exits 0.
 
-The tray does NOT own the main thread (pystray runs detached, see tray.py): this
-file's main thread just waits on an event, which v0-05 replaces with the
-CustomTkinter window. Exit works from the tray menu or from Ctrl+C.
+Tk is created HERE, on the main thread, and `mainloop()` owns that thread: the
+tray runs detached (tray.py) and the listener and dispatcher live in the
+controller, so neither of them may touch a widget. Their clicks only put a
+request into the window's queue (window.request); `StatusWindow.drain()` runs on
+the main thread, reads `controller.snapshot()` and repaints. Exit is the same:
+the tray asks, and this thread stops the listener, destroys the root, stops the
+icon and releases the lock (a Ctrl+C handler asks too -- measured: an
+interrupted `mainloop()` prints the KeyboardInterrupt and keeps running).
 """
 
 import argparse
+import signal
 import sys
-import threading
 
 import instance_lock
 from controller import AppController
 from tray import TrayIcon
+from window import StatusWindow
 
-POLL_SEC = 0.5  # the main thread wakes up regularly so Ctrl+C still works
 
-
-def main(start_listening=True, lock_name=None):
+def main(start_listening=True, lock_name=None, show=False):
     """Run the tray app until Exit; returns the process exit code."""
     lock = instance_lock.InstanceLock(lock_name)
     if not lock.acquire():
@@ -33,33 +38,46 @@ def main(start_listening=True, lock_name=None):
         return 0
     controller = None
     tray = None
-    quit_event = threading.Event()
+    window = None
 
-    def quit_app():
-        """The tray's Exit: stop the listener, the dispatcher, the icon and the lock."""
-        controller.exit()
+    def request_exit():
+        """Any thread (tray, a signal): queue the exit, never do it here."""
+        window.request("exit")
+
+    def shutdown():
+        """The main thread's exit path, run from StatusWindow.drain()."""
+        controller.exit()          # stops and joins the listener + dispatcher
+        window.close()             # Tk quit + destroy, CTk's after jobs cancelled
         tray.stop()
         lock.release()
-        quit_event.set()
 
+    previous_sigint = None
     try:
         controller = AppController()
-        tray = TrayIcon(controller, on_exit=quit_app)
+        window = StatusWindow(controller, on_exit=shutdown)
+        tray = TrayIcon(controller, on_exit=request_exit,
+                        on_open=lambda: window.request("open"))
         tray.run()
         if start_listening:
             controller.start_listener()
-        while not quit_event.wait(POLL_SEC):
-            pass
+        previous_sigint = signal.signal(
+            signal.SIGINT, lambda number, frame: request_exit())
+        window.start(show=show)
+        window.root.mainloop()
     except KeyboardInterrupt:
         print("Voice Commands: exiting")
     finally:
-        # Both idempotent: Exit may have done this already on the tray thread.
+        # Both idempotent: Exit may have done this already on the main thread.
         # In the finally too, so a setup error never keeps the lock or the
         # dispatcher alive.
+        if previous_sigint is not None:
+            signal.signal(signal.SIGINT, previous_sigint)
         if controller is not None:
             controller.exit()
         if tray is not None:
             tray.stop()
+        if window is not None:
+            window.close()
         lock.release()
     return 0
 
@@ -68,8 +86,11 @@ def _parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Voice commands tray app.")
     parser.add_argument("--paused", action="store_true",
                         help="start with the listener off (tray only)")
+    parser.add_argument("--show", action="store_true",
+                        help="open the status window at startup")
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
-    sys.exit(main(start_listening=not _parse_args().paused))
+    options = _parse_args()
+    sys.exit(main(start_listening=not options.paused, show=options.show))

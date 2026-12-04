@@ -46,9 +46,10 @@ def test_paused_mode_brings_up_a_tray_with_no_listener(
     class RecordingTray:
         """Stand-in for the real icon: run() must not put one in the user's tray."""
 
-        def __init__(self, controller, on_exit=None):
+        def __init__(self, controller, on_exit=None, on_open=None):
             self.controller = controller
             self.on_exit = on_exit
+            self.on_open = on_open
             self.stopped = False
 
         def run(self):

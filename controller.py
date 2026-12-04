@@ -2,8 +2,8 @@
 The app's state owner: one listener thread, one event dispatcher, no UI.
 
 `AppController` is the only thing that starts or stops the recognition loop. The
-tray (tray.py) and, from v0-05, the window call its methods and read `state` /
-`tooltip`; they never touch `listener.Listener` or its thread.
+tray (tray.py) and the window (window.py) call its methods and read `state` /
+`tooltip` / `snapshot()`; they never touch `listener.Listener` or its thread.
 
 Threads (the MAIN thread is reserved for Tk in v0-05, which is why pystray runs
 detached and the listener lives here):
@@ -15,8 +15,10 @@ An events queue is shared by every run (the Listener is handed the same queue
 each start), so turning the listener off and on never re-points a reader.
 """
 
+import collections
 import queue
 import threading
+import time
 
 import settings
 from listener import Listener
@@ -25,6 +27,7 @@ POLL_TIMEOUT = 0.25   # dispatcher read wait; a timeout only re-checks the stop 
 JOIN_TIMEOUT = 2.0    # the stop budget for a listener or dispatcher thread
 LISTENER_THREAD = "vcv-listener"
 DISPATCH_THREAD = "vcv-dispatch"
+HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
 STATE_PAUSED = "paused"
@@ -60,6 +63,10 @@ class AppController:
         self.message = None          # the error text, or "listener ended"
         self.errors = []
         self.warnings = []
+        # The window's read-only view (v0-05): the last loaded commands and the
+        # newest events, both written under _run_lock and copied by snapshot().
+        self.commands = ()
+        self.history = collections.deque(maxlen=HISTORY_SIZE)
         self._subscribers = []
         self._toggle_lock = threading.Lock()   # one start/stop at a time
         self._run_lock = threading.Lock()      # guards _listener / listening
@@ -144,6 +151,12 @@ class AppController:
                 self.listening = True
                 self.command_count = len(config.commands)
                 self.state = STATE_LISTENING
+                # Kept after a stop too: the window still lists them when paused.
+                self.commands = tuple(
+                    {"phrase": command.phrase, "hotkey": command.hotkey,
+                     "min_confidence": command.min_confidence,
+                     "cooldown_sec": command.cooldown_sec}
+                    for command in config.commands)
             thread.start()
             return True
 
@@ -249,14 +262,48 @@ class AppController:
         elif kind == "triggered":
             self.last_trigger = {"phrase": event["phrase"],
                                  "confidence": event["confidence"]}
+            self._remember(event["phrase"], event.get("hotkey"),
+                           event["confidence"], "fired")
+        elif kind == "ignored":
+            # The reason and the confidence come from the listener's event; the
+            # window shows "-" when a run does not carry a confidence (v0-05).
+            self._remember(event["phrase"], event.get("hotkey"),
+                           event.get("confidence"),
+                           f'ignored: {event.get("reason")}')
         elif kind == "error":
             self.state = STATE_ERROR
             self.message = event["message"]
         elif kind == "warning":
             self.warnings.append(f'{event["phrase"]}: {event["message"]}')
-        # "ignored" and "stopped" change nothing here: a paused run is already
-        # recorded by stop_listener / _note_end, which notify the subscribers
-        # themselves (this event arrives before that change is made).
+        # "stopped" changes nothing here: a paused run is already recorded by
+        # stop_listener / _note_end, which notify the subscribers themselves
+        # (this event arrives before that change is made). "ignored" only adds a
+        # history row (v0-05); the run keeps listening.
+
+    def _remember(self, phrase, hotkey, confidence, outcome):
+        """One bounded history row, under the lock snapshot() reads with."""
+        entry = {"time": time.time(), "phrase": phrase, "hotkey": hotkey,
+                 "confidence": confidence, "outcome": outcome}
+        with self._run_lock:
+            self.history.append(entry)
+
+    def snapshot(self):
+        """A consistent COPY of everything the window shows; safe from any thread.
+
+        Read under _run_lock (the same lock the writes use). _run_lock is released
+        before stop_listener joins the listener, which is why the UI thread may
+        read while a stop is in flight.
+        """
+        with self._run_lock:
+            return {"state": self.state,
+                    "status_text": self.status_text,
+                    "listening": self.listening,
+                    "command_count": self.command_count,
+                    "commands": self.commands,
+                    "history": tuple(self.history),
+                    "warnings": tuple(self.warnings),
+                    "errors": tuple(self.errors),
+                    "message": self.message}
 
     def _notify(self):
         for callback in list(self._subscribers):

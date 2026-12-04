@@ -23,6 +23,14 @@ Measured in the installed pystray 0.19.5
     `menu`/`update_menu`. It is not needed: every click is wrapped by `_handler`,
     which re-runs `update_menu()` on the loop thread in a `finally`
     (_win32.py:283, _base.py:314-332), re-evaluating `checked` for free.
+  * `MenuItem("Open window", ..., default=True)` is what a LEFT click on the icon
+    runs: the left-button branch calls `self()` (_win32.py:203-204), and
+    `Menu.__call__` runs the item whose `default` is true (_base.py:630-637).
+
+Callbacks injected here (`on_open`, `on_exit`) run on pystray's own thread, so
+v0-05 hands them window/controller REQUESTS that only put something into a queue
+(`window.request`): no Tk call, no join, nothing that can wait for the main
+thread is done from this thread.
 
 Pillow (icons are drawn in code, no image files):
   Image.new -- https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.new
@@ -59,9 +67,10 @@ IMAGES = {state: icon_image(colour) for state, colour in COLOURS.items()}
 class TrayIcon:
     """The tray icon for one AppController. `run()` returns immediately."""
 
-    def __init__(self, controller, on_exit=None, name="voice-commands"):
+    def __init__(self, controller, on_exit=None, on_open=None, name="voice-commands"):
         self.controller = controller
         self._on_exit = on_exit
+        self._on_open = on_open
         self._ready = threading.Event()
         self._started = False
         self._stopped = False
@@ -108,6 +117,7 @@ class TrayIcon:
                              enabled=False),
             pystray.MenuItem("Listening", self._toggle,
                              checked=lambda item: self.controller.listening),
+            pystray.MenuItem("Open window", self._open, default=True),
             pystray.MenuItem("Exit", self._exit))
 
     def _setup(self, icon):
@@ -122,12 +132,19 @@ class TrayIcon:
     def _toggle(self, icon, item):
         self.controller.toggle()
 
+    def _open(self, icon, item):
+        """A left click (the default item) or the menu line: ask for the window."""
+        if self._on_open is not None:
+            self._on_open()
+
     def _exit(self, icon, item):
-        self.controller.exit()
         if self._on_exit is not None:
+            # Queue only: the main thread stops the listener, Tk, this icon and
+            # the lock, so nothing here waits for a thread Tk is driving.
             self._on_exit()
-        else:
-            self.stop()
+            return
+        self.controller.exit()
+        self.stop()
 
     @staticmethod
     def _cap(text):

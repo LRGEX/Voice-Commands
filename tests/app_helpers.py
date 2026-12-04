@@ -15,6 +15,7 @@ audio is a plain bytes iterator, so no microphone is opened.
 import importlib
 import threading
 import time
+import uuid
 import wave
 from pathlib import Path
 
@@ -37,6 +38,53 @@ def tray_module(name):
         return importlib.import_module(name)
     except Exception:                      # noqa: BLE001 - absent module = not built
         raise pytest.fail.Exception(f"{name}.py is not built yet") from None
+
+
+def tk_root():
+    """One CustomTkinter root for the whole test session.
+
+    Fewer Tcl interpreter creations to begin with (tests/conftest.py retries the
+    measured flake); the app itself lives with exactly one root.
+    """
+    import customtkinter
+    return customtkinter.CTk()
+
+
+def make_window(controller, root=None, **kwargs):
+    """A real StatusWindow; `root=None` gives it its own (fresh) CTk root."""
+    window_module = tray_module("window")
+    return window_module.StatusWindow(controller, root=root, **kwargs)
+
+
+def make_tray(controller, **kwargs):
+    """A real TrayIcon with a name no other test uses.
+
+    Measured (pystray 0.19.5, _win32.py:384): the Win32 window class is
+    `'%s%dSystemTrayIcon' % (name, id(self))`, and a class is only unregistered
+    inside `run()` (_win32.py:173). A test never runs the icon, so it leaks that
+    class; a later icon that reuses the object address AND the name then dies in
+    RegisterClassEx with `OSError: [WinError 1410] Class already exists`. A unique
+    name per icon keeps the suite free of that collision.
+    """
+    tray = tray_module("tray")
+    return tray.TrayIcon(controller, name=f"vcv-test-{uuid.uuid4().hex}", **kwargs)
+
+
+def discard_window(window, root):
+    """Tear down a window built on the shared root WITHOUT destroying that root.
+
+    StatusWindow.close() is the production path (it destroys its own root); the
+    shared root must outlive the test, so its children and pending jobs go only.
+    """
+    window._closed = True
+    window._running = False
+    for child in list(root.winfo_children()):
+        child.destroy()
+    for job in root.tk.splitlist(root.tk.call("after", "info")):
+        try:
+            root.after_cancel(job)
+        except Exception:                        # noqa: BLE001 - already ran
+            pass
 
 
 class Sender:
