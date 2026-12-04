@@ -101,7 +101,11 @@ class AppController:
 
     # ---- listening on/off -------------------------------------------------
     def start_listener(self):
-        """Load the settings and run ONE new Listener; False once exited."""
+        """Load the settings and run ONE new Listener.
+
+        False once exited, and while a run that missed its stop budget is still
+        alive: a second listener would press the same hotkey twice.
+        """
         with self._toggle_lock:
             if self._closed:
                 return False
@@ -131,6 +135,8 @@ class AppController:
     def stop_listener(self):
         """Stop the listener and join its thread (<= 2 s); True when it is gone.
 
+        False means the run outlived JOIN_TIMEOUT and is still the controller's
+        current run, so the next start refuses instead of adding a second one.
         Runs under the toggle lock, so a start can never interleave with it: at
         most one listener thread exists at any time.
         """
