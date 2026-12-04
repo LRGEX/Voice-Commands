@@ -1,0 +1,122 @@
+"""The tray icon: state images, a 3-entry menu and a checked Listening item.
+
+Real pystray objects (no mocks) and real Pillow images, but `run()` /
+`run_detached()` is NEVER called: the tests must not put an icon into the user's
+tray. pystray only talks to the shell once the icon is visible, and every test
+here keeps it hidden, so nothing reaches Explorer.
+"""
+
+import pytest
+
+import app_helpers
+import tray as tray_module
+
+TrayIcon = tray_module.TrayIcon
+IMAGES = tray_module.IMAGES
+
+
+@pytest.fixture
+def controller(tmp_path, model):
+    made = app_helpers.make_controller(tmp_path / "settings.json", model)
+    yield made
+    made.exit()
+
+
+@pytest.fixture
+def tray(controller):
+    made = TrayIcon(controller)
+    yield made
+    made.stop()
+
+
+def test_images_are_64_square_and_differ_per_state():
+    """Green, grey and red at the centre -- the icon says which state it is in."""
+    centres = {}
+    for state in ("listening", "paused", "error"):
+        image = IMAGES[state]
+        assert image.size == (tray_module.ICON_SIZE, tray_module.ICON_SIZE)
+        assert image.mode == "RGBA"
+        centres[state] = image.getpixel((tray_module.ICON_SIZE // 2,
+                                         tray_module.ICON_SIZE // 2))
+
+    assert len(set(centres.values())) == 3
+    assert centres["listening"][1] > centres["listening"][0]      # green dominates
+    assert centres["error"][0] > centres["error"][1]              # red dominates
+
+
+def test_menu_has_status_listening_and_exit(tray, controller):
+    """Exactly three entries: a disabled status line, the toggle and Exit."""
+    items = list(tray.icon.menu)
+
+    assert [item.text for item in items] == ["paused", "Listening", "Exit"]
+    assert [item.enabled for item in items] == [False, True, True]
+
+
+def test_checked_follows_the_controller(tray, controller):
+    """The checked state tracks `listening` without anyone rebuilding the menu."""
+    items = list(tray.icon.menu)
+    assert items[1].checked is False
+
+    items[1](tray.icon)                          # the menu's own action: toggle on
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    assert items[1].checked is True
+    assert items[0].text == "listening (1 command)"
+
+    items[1](tray.icon)                          # and off again
+    assert app_helpers.wait_until(lambda: controller.listening is False)
+    assert items[1].checked is False
+
+
+def test_refresh_maps_the_error_state_to_the_red_image(controller, tray, tmp_path):
+    """A real error event repaints the icon red; the title stays within szTip."""
+    path = tmp_path / "error.json"
+    path.write_text('{"commands": [{"phrase": "zorbulon clip that", '
+                    '"hotkey": "alt+c", "min_confidence": 0.9, "cooldown_sec": 3}]}',
+                    encoding="utf-8")
+    controller.settings_path = path
+    controller.start_listener()
+
+    assert app_helpers.wait_until(lambda: tray._image is IMAGES["error"], timeout=5)
+    assert controller.state == "error"
+    assert tray.icon.icon is IMAGES["error"]
+    # The tooltip follows the state; the tray title is its szTip-safe prefix.
+    assert tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX]
+    assert len(tray.icon.title) <= tray_module.TITLE_MAX
+
+
+def test_title_is_capped_below_the_128_char_tip(tray):
+    """szTip is WCHAR*128; 129 chars raise inside pystray's title setter."""
+    assert tray_module.TITLE_MAX < 128
+    assert len(TrayIcon._cap("t" * 200)) == tray_module.TITLE_MAX
+    assert TrayIcon._cap("short") == "short"
+
+
+def test_tray_follows_a_listener_that_ends_on_its_own(tmp_path, model):
+    """EOF: the icon turns grey and the title matches the controller (no stale icon)."""
+    controller = app_helpers.make_controller(
+        tmp_path / "settings.json", model,
+        chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
+    tray = TrayIcon(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "listening")
+        assert app_helpers.wait_until(lambda: controller.last_trigger is not None, timeout=5)
+        assert app_helpers.wait_until(lambda: controller.state == "paused", timeout=5)
+
+        agreed = app_helpers.wait_until(
+            lambda: tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX])
+        assert agreed, f"the tray still shows {tray.icon.title!r}"
+        assert tray.icon.icon is IMAGES["paused"]
+        assert tray._image is IMAGES["paused"]
+        assert "paused (listener ended)" in tray.icon.title
+    finally:
+        tray.stop()
+        controller.exit()
+
+
+def test_stop_without_run_is_safe(controller):
+    """Never started: stop() does not block and cannot leak a tray thread."""
+    tray = TrayIcon(controller)
+    tray.stop()
+    tray.stop()
+    assert tray._stopped is True

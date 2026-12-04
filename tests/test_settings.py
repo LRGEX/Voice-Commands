@@ -262,10 +262,14 @@ def test_guard_real_appdata_path_is_forbidden():
         settings.load()
 
 
-def test_wrapper_main_without_a_path_is_guarded():
-    """main() with no path still goes through default_path, so the guard covers it."""
+def test_wrapper_main_without_a_path_is_guarded(unique_lock_name):
+    """main() with no path still goes through default_path, so the guard covers it.
+
+    The mutex name is test-unique: the real lock would refuse to start while the
+    user's own listener runs, and this test must reach settings.load.
+    """
     with pytest.raises(AssertionError, match="real APPDATA"):
-        discord_clip_voice.main()
+        discord_clip_voice.main(lock_name=unique_lock_name)
 
 
 def test_build_listener_passes_every_command(tmp_path):

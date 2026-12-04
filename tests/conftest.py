@@ -8,6 +8,9 @@ may be running on this PC) and never opens a microphone. The settings guard live
 here too, so it protects every test module, not just the one that defined it.
 """
 
+import os
+import uuid
+
 import keyboard
 import pytest
 import sounddevice as sd
@@ -41,6 +44,12 @@ def no_real_appdata(monkeypatch):
             "a test resolved the real APPDATA settings path; pass an explicit path")
 
     monkeypatch.setattr(settings, "default_path", forbidden)
+
+
+@pytest.fixture
+def unique_lock_name():
+    """A per-test mutex name: never the app's real lock (a listener may be running)."""
+    return f"Local\\VoiceCommands.Test.{os.getpid()}.{uuid.uuid4().hex}"
 
 
 @pytest.fixture(scope="session")
