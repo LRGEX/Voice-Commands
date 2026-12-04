@@ -11,6 +11,7 @@ here too, so it protects every test module, not just the one that defined it.
 import keyboard
 import pytest
 import sounddevice as sd
+from model_locator import model_path
 from vosk import Model
 
 import settings
@@ -44,5 +45,9 @@ def no_real_appdata(monkeypatch):
 
 @pytest.fixture(scope="session")
 def model():
-    """The real Vosk model, loaded once (~0.5 s) for the whole session."""
-    return Model(MODEL_PATH)
+    """The real Vosk model, loaded once (~0.5 s) for the whole session.
+
+    model_locator finds it in a git worktree too (the model folder is
+    gitignored, so a worktree has none of its own: the main checkout is used).
+    """
+    return Model(str(model_path(MODEL_PATH)))
