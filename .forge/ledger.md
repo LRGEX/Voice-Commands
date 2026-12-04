@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-04: v0-01-listener-module-r ACCEPTED (12d13dc): listener.py + thin wrapper + 6 pytest tests on real Vosk, all green. First run escalated (builder edited CLAUDE.md on a gate-1 note); re-run clean. Next: v0-02-settings.
+- 2026-12-04: v0-02-settings ACCEPTED (f0410d8): settings.py + %APPDATA%\VoiceCommands\settings.json (list of commands), wrapper reads it; 44/44 tests green. Next: v0-03-multi-command.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -52,7 +52,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: write + run v0-02-settings, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
+1. Architect: write + run v0-03-multi-command, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
+- 2026-12-04 · v0-02-settings · 44/44 pass · ~10 min wall · gates Opus G1 $0.43 (26 s) + G2 $0.53 (17 s) · first-pass accept.

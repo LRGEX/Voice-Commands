@@ -9,6 +9,7 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 
 ## Files
 - `listener.py`: the listener (recognition loop). Settings at the top: PHRASE, HOTKEY, MIN_CONFIDENCE, COOLDOWN_SEC, MODEL_PATH, MIC_DEVICE. Runs on a worker thread, reports events on a `queue.Queue`, stops via a `threading.Event`.
+- `settings.py`: the voice commands (phrase → hotkey, confidence, cooldown) plus mic and model, stored in `%APPDATA%\VoiceCommands\settings.json`. `listener.py`'s top constants are only the defaults. A broken file is never overwritten; errors print at startup.
 - `discord_clip_voice.py`: thin console wrapper — runs `listener.py` on a thread and prints its events. This is what Start.bat launches.
 - `tests/`: pytest on the real Vosk model with Windows-TTS fixtures (`tests/fixtures/make_fixtures.ps1`). Run `py -3 -m pytest -q`. Tests never send real keys or open the mic.
 - `Start.bat`: finds Python (`py -3`, installs 3.12 via winget if missing), downloads the model if missing, pip-installs `vosk sounddevice keyboard`, runs the listener.
