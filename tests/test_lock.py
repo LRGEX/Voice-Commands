@@ -8,11 +8,12 @@ running", not a Python flag.
 
 import pytest
 
+import app_helpers
 import discord_clip_voice
 import instance_lock
 
 
-def test_second_acquire_reports_already_running_then_reacquire(tmp_path, unique_lock_name, capsys):
+def test_second_acquire_reports_already_running_then_reacquire(unique_lock_name, capsys):
     """First acquire wins, the second reports False, release frees it again."""
     first = instance_lock.InstanceLock(unique_lock_name)
     second = instance_lock.InstanceLock(unique_lock_name)
@@ -64,8 +65,6 @@ def test_wrapper_exits_0_without_a_listener_when_the_lock_is_held(
 def test_tray_main_exits_0_without_a_listener_when_the_lock_is_held(
         tmp_path, unique_lock_name, capsys):
     """app.main (the tray) takes the same lock first, so no icon, no listener."""
-    import app_helpers
-
     app = app_helpers.tray_module("app")
     holder = instance_lock.InstanceLock(unique_lock_name)
     assert holder.acquire() is True
