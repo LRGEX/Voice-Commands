@@ -34,3 +34,19 @@
 - L15 Fail-before copies only test-named paths into the before tree: a NEW top-level helper imported by
   `tests/conftest.py` is missing there and the run dies at collection (ModuleNotFoundError = load error, graded
   indeterminate). Keep test-only helpers under `tests/`. (v0-03b auditor)
+- L16 pystray 0.19.5: `run_detached()` starts a NON-daemon thread (`_win32.py:131`); `stop()` before the loop is ready
+  is a silent no-op (`_base.py:249`). Tooltip `szTip` holds 128 chars: a longer `icon.title` raises ValueError — cap it.
+  No Windows API used here can see the icon; "icon appears" is checked by eye. (v0-04)
+- L17 Win32 single instance: a second `CreateMutexW` returns a valid handle with GetLastError 183; with
+  `bInitialOwner=False`, `ReleaseMutex` fails (288), so `CloseHandle` is the release. (v0-04)
+- L18 A listener join that times out is a STATE: keep the unjoined run registered and refuse a new start, or the next
+  start doubles the hotkey. A toggle test that waits for zero threads before each start cannot catch a missing join;
+  pin it with a run that refuses to stop. (v0-04 auditors)
+- L19 Any state change made outside the dispatcher (the listener's own `finally`, `stop_listener`) must call the
+  subscribers' notify itself: the run's `stopped` event is dispatched BEFORE that change. Pin `tray.icon.title ==
+  controller.tooltip` after every terminal state (EOF, error, toggle). Wait for the event that sets a value before
+  asserting it. (v0-04 auditors)
+- L20 A test guard that a deleted check must break: assert the guard's side effect (e.g. `controller.errors == []`),
+  because subscriber `except` blocks swallow failures. Test helpers that turn a missing module into `pytest.fail` must
+  log the swallowed exception. (v0-04 auditors)
+- L21 Undo a hand-applied mutation with a fresh edit, never `git checkout -- <file>` (it also drops the uncommitted fix).

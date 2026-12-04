@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-04: v0-03b-model-in-worktree ACCEPTED (9b6cb5e): model_locator.py, fail-before now real for model tests (hand proof: worktree w/o model → 56 passed). 56/56 green. pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user. Next: v0-04-tray-app (5th accept → spot check).
+- 2026-12-04: v0-04-tray-app ACCEPTED (e3b5a1b, merged from forge/v0-04-tray-app): tray + controller + single-instance mutex; 83/83 green after 2 audit REJECT rounds (real defects). Spot check v0-03b done: no leak. Next: v0-05-window-status.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -11,7 +11,7 @@
 - Recognition logic (grammar trick, confidence cutoff, cooldown) is frozen except as the locked roadmap changes it (v0.3 multi-command, user I4). v0.1 moves it AS-IS. New UI code goes in new files.
 - Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
 - Items must state: the builder never edits `CLAUDE.md` or `.forge/**` (runner-forbidden), even if a gate note allows it; docs go in the result as DOCS FOR ARCHITECT.
-- The user's running listener (Start.bat, started 22:02) still runs the OLD in-memory code until he restarts it.
+- The user's running listener (Start.bat, started 22:02, PID 51088) runs the OLD code and does NOT hold the single-instance mutex: never start app.py beside it (double Alt+C). Roles must not start app.py with listening ON.
 - Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04 (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
@@ -53,10 +53,11 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: run v0-04-tray-app, then continue v0 in roadmap order to v0.CP (user: full auto). Spot check due at the 5th accepted item.
+1. Architect: run v0-05-window-status, then v0-06-startup (Start.bat pip line must add pystray pillow customtkinter), then continue v0 in roadmap order to v0.CP (user: full auto). Next spot check: the runner names it.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
 - 2026-12-04 · v0-02-settings · 44/44 pass · ~10 min wall · gates Opus G1 $0.43 (26 s) + G2 $0.53 (17 s) · first-pass accept.
 - 2026-12-04 · v0-03-multi-command · 53/53 pass · ~9 min wall · gates Opus G1 $0.57 (20 s) + G2 $0.54 (19 s) · first-pass accept; fail-before vacuous (L13).
 - 2026-12-04 · v0-03b-model-in-worktree · 56/56 pass · ~9 min wall · tier 0 (no gates) · first-pass accept.
+- 2026-12-04 · v0-04-tray-app · 83/83 pass · ~88 min wall · gates Opus G1 $0.56 + G2 $0.48 · 2 correction rounds (untested guards; stale tray after self-ended run).
