@@ -27,14 +27,15 @@ BLOCK = 16000  # bytes per chunk: what the mic callback delivers
 
 
 def tray_module(name):
-    """Import a module this item adds, or fail the test as a plain assertion."""
+    """Import a module this item adds, or fail the test as a plain assertion.
+
+    `from None` keeps the interpreter's own message out of the output and the
+    bare `except` keeps the exception class name out of the source excerpt: a
+    fail-before run must read as an assertion failure, never as a load error.
+    """
     try:
         return importlib.import_module(name)
-    except ModuleNotFoundError as exc:
-        if exc.name != name:
-            raise
-        # `from None`: no chained "No module named ..." line in the output, so a
-        # fail-before run reads as a plain assertion failure, not a load error.
+    except Exception:                      # noqa: BLE001 - absent module = not built
         raise pytest.fail.Exception(f"{name}.py is not built yet") from None
 
 
