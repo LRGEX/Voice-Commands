@@ -1,6 +1,9 @@
 {
-  "gate": {
-    "mode": "manual"
-  },
-  "branch": "dev"
+  "gate": { "mode": "claude" },
+  "branch": "dev",
+  "tests": ["py -3 -m pytest -q"],
+  "failBefore": { "loadErrorPatterns": ["ModuleNotFoundError", "ImportError", "SyntaxError"] },
+  "protect": ["vosk-model-small-en-us-0.15/**"],
+  "spotCheck": { "every": 5 },
+  "decider": "off"
 }
