@@ -6,31 +6,20 @@
   Event. The 2 s stop test with a silent source pins this. (v0-01)
 - L3 `pytest -k` matches the test NAME, not its docstring: put the `…_REG` token in the function name, or `-k` selects
   nothing (exit 5). (v0-01)
-- L4 TTS fixtures: `SetOutputToWaveFile` writes a 46-byte header with an extra chunk before `data`. Put silence in the
-  SSML (`<break time='1500ms'/>`) and read WAVs with the `wave` module, never by byte offset.
-  `tests/fixtures/make_fixtures.ps1` re-creates the committed WAVs byte-for-byte. (v0-01)
-- L5 Re-running an escalated item: `git diff dev escalated/<id>` lists newer `.forge/` files as deleted. Re-apply only the
-  product paths, path by path; never merge or check out the escalated branch. (v0-01-r)
 - L6 `keyboard.parse_hotkey` accepts non-strings (`5`, `True` → raw scan codes; lists pass). A hotkey validator rejects
   non-`str` BEFORE calling it. `""`, `"alt+"`, `"alt+nope"` raise ValueError. (v0-02)
 - L7 Phrases must be single-spaced: Vosk's result text is single-spaced, so `"a  b"` would never match. The phrase
   validator rejects runs of spaces. (v0-02)
 - L8 Suite-wide guards (no real APPDATA, no real keys, no mic) belong in `tests/conftest.py`; a guard inside one test
   module protects only that module. (v0-02 auditor)
-- L9 Python traps measured here: `tmp_path` is a Path (`os.fspath()` before string concat); a dataclass list field
-  needs `field(default_factory=list)`. (v0-02)
 - L10 Vosk silently drops grammar words the model does not know (log: `Ignoring word missing in vocabulary`); the
   phrase then decodes as `[unk] …` and never fires. `Model.vosk_model_find_word(word)` returns -1 for an unknown word.
   (v0-03)
-- L11 `settings.load` rejects min_confidence > 1, so a low-confidence test builds `Command(...)` in code (threshold
-  1.01, L1); the JSON validator stays the only gate for user files. (v0-03)
 - L12 Cooldown is wall-clock, but WAV fixtures are fed faster than real time: pin cooldown semantics with events
   ("B fires", "A twice → one ignored(cooldown)"), never with a claimed real-time gap. (v0-03 auditor)
 - L13 Fail-before runs in a worktree WITHOUT the gitignored Vosk model: a model test there dies in the `model` fixture
   ("Failed to create a model"), which is NOT proof the test catches the bug. Fixed by v0-03b (model resolved from the
   main repo) + `failBefore.loadErrorPatterns`. (v0-03 auditor)
-- L14 `git rev-parse --git-common-dir` prints the MAIN `.git` (absolute) from a linked worktree but `.git` (relative)
-  in the main checkout; resolve it against the cwd. `model_locator.py` checks the local model folder FIRST. (v0-03b)
 - L15 Fail-before copies only test-named paths into the before tree: a NEW top-level helper imported by
   `tests/conftest.py` is missing there and the run dies at collection (ModuleNotFoundError = load error, graded
   indeterminate). Keep test-only helpers under `tests/`. (v0-03b auditor)
@@ -49,4 +38,3 @@
 - L20 A test guard that a deleted check must break: assert the guard's side effect (e.g. `controller.errors == []`),
   because subscriber `except` blocks swallow failures. Test helpers that turn a missing module into `pytest.fail` must
   log the swallowed exception. (v0-04 auditors)
-- L21 Undo a hand-applied mutation with a fresh edit, never `git checkout -- <file>` (it also drops the uncommitted fix).
