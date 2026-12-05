@@ -1,0 +1,131 @@
+{
+  "state": "accepted",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-05T20:44:09.629Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-05T20:44:09.634Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-05T20:44:09.744Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator fbabc99c0f74e4783891a03c8d008797f1637f10"
+    },
+    {
+      "ts": "2026-12-05T20:44:09.756Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T20:44:09.763Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 6386ce3980483376b85fde72f5d24a083d78730488596e78305adf254c57f796"
+    },
+    {
+      "ts": "2026-12-05T20:47:35.265Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-05T20:48:08.833Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-05T20:48:08.868Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder fbabc99c0f74e4783891a03c8d008797f1637f10"
+    },
+    {
+      "ts": "2026-12-05T20:48:08.895Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T20:48:08.897Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 6386ce3980483376b85fde72f5d24a083d78730488596e78305adf254c57f796"
+    },
+    {
+      "ts": "2026-12-05T21:01:10.646Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built fbabc99c0f74e4783891a03c8d008797f1637f10..2f55ddae1263b12464190f62de1a2e5c0b97535c (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-05T21:01:10.848Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 2f55ddae1263b12464190f62de1a2e5c0b97535c"
+    },
+    {
+      "ts": "2026-12-05T21:01:10.855Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T21:01:10.858Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 6386ce3980483376b85fde72f5d24a083d78730488596e78305adf254c57f796"
+    },
+    {
+      "ts": "2026-12-05T21:05:22.226Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 2f55ddae1263b12464190f62de1a2e5c0b97535c"
+    },
+    {
+      "ts": "2026-12-05T21:05:22.235Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T21:05:22.237Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 6386ce3980483376b85fde72f5d24a083d78730488596e78305adf254c57f796"
+    },
+    {
+      "ts": "2026-12-05T21:14:56.671Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (07, 1 command)"
+    },
+    {
+      "ts": "2026-12-05T21:14:56.674Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-05T21:15:18.925Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 08]"
+    }
+  ]
+}
