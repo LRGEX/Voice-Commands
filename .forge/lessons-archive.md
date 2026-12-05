@@ -103,3 +103,9 @@
 - L40 PyInstaller 6 onedir: `--add-data` lands in `_internal/`, never beside the .exe (the model is copied post-build).
   `--collect-all vosk` pulls tqdm → pandas/scipy (267 MB): exclude them (177 MB with the model). A `--windowed` exe has
   `sys.stdout = None`: the self-test's evidence is its `--report` file. Build: `py -3 build_exe.py` (~30 s). (v1-02)
+
+## retired 2026-12-05 (after v2-02)
+- L38 A new or OPTIONAL key in an event schema is traced through EVERY consumer (grep `event[`): the phrase-less mic
+  warning crashed `discord_clip_voice.py`. Use `event.get(...)`. (v1-01b auditors)
+- L39 When a gate names an ORDER (stop → re-init → read → restart), record the state AT the guarded call and count the
+  API calls; mutate each clause in a temp worktree before accepting. (v1-01b auditors)
