@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v1-01b-mic-picker ACCEPTED (4e1b8de); 152/152 green. Spot check v0-05 done (no leak). User asleep: finish v1 to an installed, working VoiceCommands.exe unless a blocker.
+- 2026-12-05: v1-02-exe ACCEPTED (3b4b039); 158 passed + 1 slow skipped. Architect built dist\VoiceCommands (177 MB, 26 s) and ran the exe --self-test from %TEMP% → RESULT ok (7 checks). Next: v1-03-exe-startup.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -67,7 +67,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect (user asleep, I11): run v1-02-exe, then v1-03-exe-startup.
+1. Architect (user asleep, I11): run v1-03-exe-startup.
 2. Architect after v1-03: build; install to %LOCALAPPDATA%\Programs\VoiceCommands; Start-menu shortcut; exe --self-test; stop the running pythonw tray app; start the installed exe (Start-Process, L28); enable Start with Windows (Run key) and remove the old VBS (the app's migration or by hand); verify one instance, RAM, settings kept.
 3. Then USER checkpoint v1.CP.
 
@@ -82,3 +82,4 @@
 - 2026-12-05 · v1-00-start-hidden-errors · 108/108 pass · ~20 min wall · first-pass accept · builder probe ran a real Start.bat in a temp copy (disclosed, cleaned; L29).
 - 2026-12-05 · v1-01a-commands-editor · 124/124 pass · ~2 h 18 min wall · gates Opus G1 $0.62 + G2 $0.50 · 1 correction round (Tk blocked 0.35-0.57 s on a double model load). Known edge: an in-flight load for a DIFFERENT model path is reused (model_path is not editable yet).
 - 2026-12-05 · v1-01b-mic-picker · 152/152 pass · ~47 min wall · gates Opus G1 $0.52 + G2 $0.53 · 1 correction round (phrase-less warning crashed the console wrapper; refresh order unpinned).
+- 2026-12-05 · v1-02-exe · 158 pass + 1 slow skipped · ~24 min wall · first-pass accept · Architect build + frozen self-test OK.

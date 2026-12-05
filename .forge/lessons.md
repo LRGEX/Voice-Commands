@@ -20,10 +20,6 @@
 - L31 One shared Vosk Model (0.51 s, 121 MB): every path asks `controller._request_model`; the Tk thread never waits on
   the loader's lock. Pin "never block Tk" with a load ALREADY in flight, timing the caller and counting Model builds.
   Measure the FIRST call in a fresh process (cold `keyboard.parse_hotkey` ~110 ms). (v1-01a auditors)
-- L32 `AppController._toggle_lock` is non-reentrant: compose start/stop with `_stop_locked`/`_start_locked`, never
-  nest the public methods (deadlock). `settings.save()` uses one fixed `.tmp` name: serialise saves. (v1-01a)
-- L33 Tk finalizers: `tkinter.font.Font.__del__` makes a Tcl call on whichever thread runs GC — collect widget garbage
-  on the main thread after destroying widgets. `CTkSlider.set()` does not run its command. (v1-01a)
 - L35 Pin the PRODUCTION wiring (app.py → build_listener(model=…)), not only an injected factory; re-check an editor's
   target at Save time (the list can change under an open form). (v1-01a auditor)
 - L36 A measured number in a result names its conditions (model loaded? listening? cold/warm). Never use
@@ -36,3 +32,8 @@
   warning crashed `discord_clip_voice.py`. Use `event.get(...)`. (v1-01b auditors)
 - L39 When a gate names an ORDER (stop → re-init → read → restart), record the state AT the guarded call and count the
   API calls; mutate each clause in a temp worktree before accepting. (v1-01b auditors)
+- L40 PyInstaller 6 onedir: `--add-data` lands in `_internal/`, never beside the .exe (the model is copied post-build).
+  `--collect-all vosk` pulls tqdm → pandas/scipy (267 MB): exclude them (177 MB with the model). A `--windowed` exe has
+  `sys.stdout = None`: the self-test's evidence is its `--report` file. Build: `py -3 build_exe.py` (~30 s). (v1-02)
+- L41 A test subprocess with `APPDATA` pointed at tmp loses the `--user` site-packages: add
+  `PYTHONPATH=site.getusersitepackages()`. A self-test needs a deliberately broken input test (exit 1). (v1-02)
