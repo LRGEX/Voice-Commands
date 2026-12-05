@@ -140,6 +140,10 @@ COOLDOWN_HELP = "seconds"
 COOLDOWN_EXTRA = "must be 60 seconds or less"
 COOLDOWN_MAX = 60.0
 COOLDOWN_STEP = 0.5
+# Tk has no CSS text-overflow: in the 480 px window a card line fits ~44
+# characters at FONT 14 bold, so the card ellipsizes past that (design .cmd
+# .phrase :146 ellipsizes ON OVERFLOW). The Recent tab keeps its own limit.
+CARD_PHRASE_MAX = 44
 RECORDER_IDLE = "Click, then press the keys"
 RECORDER_ARMED = "Press the keys\u2026 (Esc to cancel)"
 RECORDER_HINT = "That key cannot be recorded. Try another one, or type it instead."
@@ -979,7 +983,8 @@ class StatusWindow:
         card.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 8))
         card.grid_columnconfigure(0, weight=1)
         phrase = ctk.CTkLabel(
-            card, text="\u201c" + self._ellipsis(command.phrase) + "\u201d",
+            card, text="\u201c" + self._ellipsis(command.phrase,
+                                                CARD_PHRASE_MAX) + "\u201d",
             anchor="w", font=ui_theme.font(14, "bold"),
             text_color=ui_theme.TEXT)
         phrase.grid(row=0, column=0, sticky="w", padx=(14, 6), pady=(10, 0))
@@ -1322,9 +1327,17 @@ class StatusWindow:
             ok_text=PHRASE_KNOWN if command.phrase else "", help_text=PHRASE_HELP)
         self._set_field_message(
             self.hotkey_problem_label, " ".join(by_field["hotkey"]), "hotkey")
-        self._set_field_message(
-            self.cooldown_problem_label, " ".join(by_field["cooldown_sec"]),
-            "cooldown_sec", help_text=COOLDOWN_HELP)
+        cooldown_problem = " ".join(by_field["cooldown_sec"])
+        if extra and not self.touched.get("cooldown_sec"):
+            # Gate 1 note 2: a STORED value above the window's cap is an error
+            # at once, not only once the field is touched; the file is never
+            # rewritten for it (settings.py keeps its own 0-or-more rule).
+            self.cooldown_problem_label.configure(text=cooldown_problem,
+                                                 text_color=ui_theme.BAD)
+        else:
+            self._set_field_message(self.cooldown_problem_label,
+                                    cooldown_problem, "cooldown_sec",
+                                    help_text=COOLDOWN_HELP)
         confidence_problem = " ".join(by_field["min_confidence"])
         self._set_field_message(
             self.confidence_problem_label, confidence_problem, "min_confidence",
@@ -2301,7 +2314,7 @@ class StatusWindow:
 
     @staticmethod
     def _ellipsis(text, limit=RECENT_PHRASE_MAX):
-        """The design's text-overflow: ellipsis for a Recent phrase."""
+        """The design's text-overflow: ellipsis for one line of text."""
         text = str(text)
         return text if len(text) <= limit else text[:limit - 1] + "\u2026"
 
