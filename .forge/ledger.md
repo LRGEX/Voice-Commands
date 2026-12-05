@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v1 DONE (user: "Perfect. I like it for now"). UI v2 design approved (design/ui-v2.html). v2 roadmap written. Next: v2-00-installer (needs Inno Setup installed — user OK pending).
+- 2026-12-05: v2 roadmap locked (design/ui-v2.html approved). Inno Setup 6.7.3 installed per-user. Running v2-00-installer. User away (I14).
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -13,7 +13,7 @@
 - Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
 - Items must state: the builder never edits `CLAUDE.md` or `.forge/**` (runner-forbidden), even if a gate note allows it; docs go in the result as DOCS FOR ARCHITECT.
 - The user's app runs as the INSTALLED VoiceCommands.exe (holds the mutex). Roles never start app.py or the exe in normal mode.
-- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04; PyInstaller 6.22.3 --user 2026-12-05 (run `py -3 -m PyInstaller`) (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
+- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04; PyInstaller 6.22.3 --user 2026-12-05 (run `py -3 -m PyInstaller`); Inno Setup 6.7.3 per-user 2026-12-05: `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
@@ -33,6 +33,7 @@
 - I11 2026-12-05 user: "going to sleep, finish everything unless a blocker arrives, per rules" + "do everything necessary, I want to wake up to a working exe if no blockers".
 - I12 2026-12-05 user (v1.CP partial): "Perfect. I like it for now" — v1 accepted by the user (Exit + restart from the exe works; editor/mic/reboot not separately reported). Installer requested: "first stage is the installer", then "the UI modification … build me a perfect UI … better than what we have".
 - I13 2026-12-05 user: "everything approved the logo and everything" — design/ui-v2.html is the LOCKED UI spec for v2 (tokens, layout, Activity / Commands / Settings tabs, keycaps, hotkey recorder, level meter, sound on trigger, theme, tray menu with Start with Windows, logo).
+- I14 2026-12-05 user: "Approve anything necessary for this job to finish until the checkpoint of V2 install and then install and everything. So everything is working. I'm going out." + "only stop … per rules on blockers". Full auto through v2.4, then the Architect builds the setup, installs it over the manual install, verifies; v2.CP stays the user's test.
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -78,9 +79,10 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. USER: OK to install Inno Setup 6.7.3 (winget, per-user if possible). Release: the user says OK.
-2. Architect: write + run v2-00-installer, then v2.1 … v2.4 in order (full auto).
-3. Open: CLAUDE.md pending tasks 1-2 (uninstall VoiceAttack + speech runtime) — user OK needed.
+1. Architect (user away, I14): run v2-00-installer, then v2-01 … v2-04 in order.
+2. Architect after v2-04: build the setup, Exit the running app, install with the setup over the manual install, verify (one instance, Run value, Start menu, Apps & features entry, settings kept), leave the app running.
+3. Then USER checkpoint v2.CP.
+4. Open: CLAUDE.md pending tasks 1-2 (uninstall VoiceAttack + speech runtime) — not covered by I14; ask the user.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
