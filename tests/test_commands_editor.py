@@ -15,6 +15,8 @@ window.APPLY_THREAD while `drain()` paints the result on the main thread (L22).
 """
 
 import json
+import threading
+import time
 
 import pytest
 
@@ -381,6 +383,16 @@ def test_a_save_whose_stop_is_refused_reports_it_and_starts_nothing(tmp_path, mo
         assert window.apply_message == restart_message
         assert window.editor_notice_label.cget("text") == restart_message
         assert window.form_open is True                    # nothing was lost
+
+        # A retry must stop that same run: `listening` is already False, so
+        # reporting success here would leave the OLD hotkey firing (gate 2).
+        assert editor_helpers.save_form(window, controller, timeout=30.0) == \
+            restart_message
+        assert len(app_helpers.listener_threads()) == 1
+
+        # Cancel clears the failed apply's notice instead of leaving it stale.
+        window.form_cancel_clicked()
+        assert window.editor_notice_label.cget("text") == ""
     finally:
         app_helpers.release_stuck(controller)
         controller.exit()
@@ -473,6 +485,222 @@ def test_the_apply_never_touches_tk_from_the_worker_thread(tmp_path, model, wind
 
 
 # ---- lazy loading (gate 1) ------------------------------------------------
+
+class SlowModel:
+    """The REAL Vosk model behind a delay, so a load stays in flight on purpose.
+
+    controller.py builds its model with `Model(model_path)`; this wrapper records
+    every construction and returns the session's real Model, so a test can
+    measure "ONE model built" without holding a second 121 MB copy.
+    """
+
+    def __init__(self, model, delay=0.5):
+        self.model = model
+        self.delay = delay
+        self.calls = []
+        self.started = threading.Event()
+
+    def __call__(self, model_path):
+        self.calls.append(model_path)
+        self.started.set()
+        time.sleep(self.delay)
+        return self.model
+
+
+def plain_controller(controller_module, path, model):
+    """A real controller that LOADS its model (no injected one) but no real mic."""
+    sender = app_helpers.Sender()
+
+    def factory(config, events, stop_event):
+        return app_helpers.tray_module("listener").Listener(
+            events=events, stop_event=stop_event, send_key=sender,
+            audio_source=app_helpers.never_ending_audio(), model=model,
+            commands=config.commands)
+
+    return controller_module.AppController(settings_path=path,
+                                           listener_factory=factory)
+
+
+def test_the_commands_tab_never_waits_for_a_model_load_in_flight(tmp_path, model,
+                                                                windows, monkeypatch):
+    """The Tk thread never blocks on a load that a start already began (gate 2).
+
+    A listener start loads the model on `vcv-model`; opening the Commands tab
+    while that load runs must return at once (design cap: 100 ms) and must share
+    that ONE load. Measured before the fix: 421-517 ms blocked on the caller
+    thread and `Model(...)` constructed twice.
+    """
+    controller_module = app_helpers.tray_module("controller")
+    slow = SlowModel(model)
+    monkeypatch.setattr(controller_module, "Model", slow)
+    path = write_settings(tmp_path / "settings.json", ONE_COMMAND)
+    controller = plain_controller(controller_module, path, model)
+    window = windows(controller)
+    try:
+        starter = threading.Thread(target=controller.start_listener,
+                                   name="vcv-start", daemon=True)
+        starter.start()
+        assert slow.started.wait(10.0), "the start never began its model load"
+
+        began = time.perf_counter()          # high resolution on Windows
+        controller.ensure_editor_ready()      # what the Commands tab calls (window.py)
+        elapsed = time.perf_counter() - began
+
+        assert elapsed < 0.1, f"the Tk thread waited {elapsed * 1000:.0f} ms " \
+                              "for a model load that was already running"
+        assert len(slow.calls) == 1, slow.calls      # never a second Model
+        editor_helpers.open_commands(window)         # the real user path
+        assert len(slow.calls) == 1, slow.calls
+        starter.join(10.0)
+        assert controller.model is model             # the editor's model
+        assert app_helpers.wait_until(lambda: controller.listening, timeout=10.0)
+        # the editor validates against the model the listener runs with
+        editor_helpers.add_command(window, EDITOR_PHRASE, "ctrl+f1")
+        assert window.form_save_button.cget("state") == "normal"
+        assert window.phrase_problem_label.cget("text") == ""
+    finally:
+        controller.exit()
+
+
+def test_the_model_poll_adds_no_second_timer(tmp_path, model, windows,
+                                             monkeypatch):
+    """One `after` chain only, and none at all while no load can ever finish.
+
+    A broken settings file starts no model load (gate 1), so re-selecting the tab
+    used to add another 200 ms chain every time; a running load must keep exactly
+    ONE pending job, the one that replaced the previous.
+    """
+    controller_module = app_helpers.tray_module("controller")
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    controller = plain_controller(controller_module, broken, model)
+    window = windows(controller)
+    try:
+        editor_helpers.open_commands(window)
+        assert window._poll_job is None          # no load was started, none polls
+        window.show_commands_tab()
+        assert window._poll_job is None
+        assert controller.model is None and controller.model_error is None
+    finally:
+        controller.exit()
+
+    slow = SlowModel(model)
+    monkeypatch.setattr(controller_module, "Model", slow)
+    path = write_settings(tmp_path / "ok.json", ONE_COMMAND)
+    controller = plain_controller(controller_module, path, model)
+    window = windows(controller)
+    try:
+        editor_helpers.open_commands(window)
+        first = window._poll_job
+        assert first is not None                 # the load is in flight
+        window.show_commands_tab()
+        assert window._poll_job is not None and window._poll_job != first
+        pending = window.root.tk.splitlist(window.root.tk.call("after", "info"))
+        assert first not in pending              # the old chain was cancelled
+        assert slow.started.wait(10.0)
+        assert app_helpers.wait_until(
+            lambda: controller.model is not None or controller.model_error, timeout=10.0)
+        window.check_model()
+        assert window._poll_job is None          # the load is over, nothing polls
+    finally:
+        controller.exit()
+
+
+class FlakyModel:
+    """A load that fails once, then hands back the session's real Model."""
+
+    def __init__(self, model):
+        self.model = model
+        self.calls = 0
+
+    def __call__(self, model_path):
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("model folder is not there yet")
+        return self.model
+
+
+def test_a_failed_model_load_is_retried_without_a_restart(tmp_path, model, windows,
+                                                         monkeypatch):
+    """A load failure is not cached forever: the next tab select retries it.
+
+    The listener's own fallback can succeed later (a model folder that appeared),
+    and the editor must then check the vocabulary with the SAME model instead of
+    showing "could not be loaded" until the app restarts (gate 2 minor).
+    """
+    controller_module = app_helpers.tray_module("controller")
+    flaky = FlakyModel(model)
+    monkeypatch.setattr(controller_module, "Model", flaky)
+    path = write_settings(tmp_path / "settings.json", ONE_COMMAND)
+    controller = plain_controller(controller_module, path, model)
+    window = windows(controller)
+    try:
+        editor_helpers.open_commands(window)
+        assert editor_helpers.wait_for_model(controller)
+        window.check_model()
+        assert controller.model is None and controller.model_error
+        editor_helpers.add_command(window, EDITOR_PHRASE, "ctrl+f1")
+        assert "the model could not be loaded" in \
+            window.phrase_problem_label.cget("text")
+        assert window.form_save_button.cget("state") == "disabled"
+
+        window.show_commands_tab()               # a later selection retries
+        assert app_helpers.wait_until(
+            lambda: controller.model is not None, timeout=10.0)
+        assert controller.model_error is None
+        assert flaky.calls == 2
+        window.check_model()                     # the painter the timer would run
+        assert window.phrase_problem_label.cget("text") == ""
+        assert window.form_save_button.cget("state") == "normal"
+    finally:
+        controller.exit()
+
+
+def test_a_repaint_finalizes_tk_fonts_on_the_main_thread(tmp_path, model, windows,
+                                                        monkeypatch):
+    """Destroyed labels' fonts must die on the Tk thread, never on a worker.
+
+    Every CTkLabel owns a CTkFont, and `tkinter.font.Font.__del__` calls Tcl
+    (font.py:121) on whichever thread collects the cycle. Measured in this suite:
+    `vcv-apply` inside `settings.save()` was stuck in that call for seconds while
+    the listener starved, so a repaint collects its own Tk garbage at the destroy
+    site (`_clear`). This fails if `_clear` leaves the fonts to the next
+    collection: the probe thread below would be the one deleting them (L22).
+    """
+    import gc
+    import tkinter.font
+
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    window = windows(controller)
+    try:
+        gc.collect()                   # a clean heap: only this test's fonts
+        labels = [window._label(window.recent_frame, f"row {index}")
+                  for index in range(5)]
+        window._place(labels)
+        del labels                     # the only reference to the new widgets
+
+        finalized = []
+        real_del = tkinter.font.Font.__del__
+
+        def record(self):
+            finalized.append(threading.current_thread().name)
+            try:
+                real_del(self)
+            except Exception:          # noqa: BLE001 - a destroyed interpreter
+                pass
+
+        monkeypatch.setattr(tkinter.font.Font, "__del__", record)
+        window._clear(window.recent_frame)
+        assert finalized, "the destroyed labels' fonts were never finalized"
+        assert set(finalized) == {"MainThread"}, finalized
+
+        probe = threading.Thread(target=gc.collect, name="vcv-gc-probe")
+        probe.start()
+        probe.join(10.0)
+        assert "vcv-gc-probe" not in finalized, finalized
+    finally:
+        controller.exit()
+
 
 def test_building_the_window_does_not_read_or_create_the_settings_file(tmp_path, model,
                                                                      windows):

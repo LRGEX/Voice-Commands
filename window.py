@@ -50,6 +50,7 @@ Commands editor (v1-01a), same installed CustomTkinter 6.0.0:
     gives the 0.01 step the design asks for.
 """
 
+import gc
 import math
 import queue
 import threading
@@ -215,6 +216,9 @@ class StatusWindow:
         self._poll_job = None
         self.root.quit()
         self.root.destroy()
+        # The destroyed widgets' Tk objects (a font cycle each) die here, on
+        # the thread that owns Tk, never on a worker's next collection (L22).
+        gc.collect()
 
     # ---- the widgets -------------------------------------------------------
     def _build(self):
@@ -413,12 +417,13 @@ class StatusWindow:
     def _render_editor(self, state):
         """One row per command (phrase, hotkey, confidence, cooldown) + buttons."""
         self._assert_main_thread()
-        key = (state["commands"], state["errors"], self.pending_delete)
+        key = (state["commands"], state["errors"], self.apply_message,
+               self.pending_delete)
         if key == self._editor_key:
             return
         self._editor_key = key
-        self._clear(self.editor_list)
-        self.editor_rows = []
+        self.editor_rows = []                  # drop the old widgets FIRST
+        self._clear(self.editor_list)          # so their fonts die in _clear
         commands = state["commands"]
         broken = bool(state["errors"])
         last_one = len(commands) <= 1
@@ -666,15 +671,29 @@ class StatusWindow:
         self._dirty = True
 
     def check_model(self):
-        """Re-check the model load on a timer; an idle drain stays free."""
+        """Re-check the model load on a timer; an idle drain stays free.
+
+        ONE chain: a call cancels the job it replaces, so re-selecting the tab
+        cannot stack timers. A chain is armed only while a load can still finish:
+        a broken settings file starts none (gate 1), and a failed load is retried
+        by the next tab selection (`ensure_editor_ready`).
+        """
         self._assert_main_thread()
-        self._poll_job = None
+        if self._poll_job is not None:
+            try:
+                self.root.after_cancel(self._poll_job)
+            except Exception:              # noqa: BLE001 - the job already ran
+                pass
+            self._poll_job = None
         if self._closed or self.tabs is None:
             return
         if self.form_open:
             self._update_form()
-        if (self.tabs.get() == COMMANDS_TAB and self.controller.model is None
-                and self.controller.model_error is None):
+        if self.tabs.get() != COMMANDS_TAB:
+            return
+        if self.controller.editor_state()["errors"]:
+            return                         # no model load will ever start
+        if self.controller.model is None and self.controller.model_error is None:
             self._poll_job = self.root.after(MODEL_POLL_MS, self.check_model)
 
     # ---- painting (only what changed) -------------------------------------
@@ -712,8 +731,8 @@ class StatusWindow:
         if self._rendered.get("commands") == commands:
             return
         self._rendered["commands"] = commands
+        self.command_labels = []               # drop the old widgets FIRST
         self._clear(self.commands_frame)
-        self.command_labels = []
         if not commands:
             self.command_labels.append(self._label(self.commands_frame, NO_COMMANDS,
                                                    MUTED))
@@ -729,8 +748,8 @@ class StatusWindow:
         if self._rendered.get("history") == history:
             return
         self._rendered["history"] = history
+        self.recent_labels = []                # drop the old widgets FIRST
         self._clear(self.recent_frame)
-        self.recent_labels = []
         for entry in list(history)[-HISTORY_ROWS:][::-1]:   # newest first
             confidence = entry["confidence"]
             shown = "\u2014" if confidence is None else f"{confidence:.2f}"
@@ -765,8 +784,21 @@ class StatusWindow:
 
     @staticmethod
     def _clear(frame):
-        for child in frame.winfo_children():
-            child.destroy()
+        """Destroy a frame's children and finalize their Tk objects HERE (L22).
+
+        Every CTkLabel/button owns a CTkFont whose cycle is freed only by the
+        cyclic collector, and `tkinter.font.Font.__del__` calls "font delete" on
+        whatever thread collects it (font.py:121). A worker's next allocation can
+        be that thread (measured: an apply's settings.save() blocked in that call
+        and starved the listener), so the window collects its own Tk garbage
+        while it still is the main thread.
+        """
+        while True:
+            children = frame.winfo_children()
+            if not children:
+                break
+            children.pop().destroy()       # no loop variable keeps the last one
+        gc.collect()
 
     @staticmethod
     def _place(labels):

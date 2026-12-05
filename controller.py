@@ -18,7 +18,9 @@ An events queue is shared by every run (the Listener is handed the same queue
 each start), so turning the listener off and on never re-points a reader.
 
 Lock order: _toggle_lock -> _run_lock (never the other way round). The model has
-its own _model_lock, which no code takes while holding another lock.
+its own _model_lock, which no code takes while holding another lock; a start may
+hold _toggle_lock while it WAITS for a `vcv-model` load to finish (a join, not a
+lock), and the model thread itself takes nothing else.
 """
 
 import collections
@@ -322,16 +324,24 @@ class AppController:
     def _start_model_load(self, model_path):
         """Start the ONE `vcv-model` load for `model_path`; returns at once.
 
-        A caller must never WAIT for a load that is already running: the load
-        holds _model_lock for its whole 0.5 s, and the window calls this on the
-        Tk thread (measured: holding the lock there blocked it for 521 ms).
+        The window calls this on the Tk thread, so it must never wait for a load
+        that is already running (measured before the fix: 421-517 ms blocked on
+        the caller's thread behind a start's load, then a second Model built).
         """
-        if self._model_loaded and self._model_path in (model_path, _ANY_MODEL):
-            return self._model_thread
-        thread = self._model_thread
-        if thread is not None and thread.is_alive():
-            return thread
+        return self._request_model(model_path)
+
+    def _request_model(self, model_path):
+        """The ONE load registration: the `vcv-model` thread, or None if loaded.
+
+        Every path that needs the model asks here, so a load a listener start
+        began is visible to the editor and the Model is never built twice.
+        """
         with self._model_lock:
+            if self._model_loaded and self._model_path in (model_path, _ANY_MODEL):
+                return None
+            thread = self._model_thread
+            if thread is not None and thread.is_alive():
+                return thread
             self._model_path = model_path
             self._model = None
             self._model_error = None
@@ -344,33 +354,34 @@ class AppController:
             return thread
 
     def _load_model_in_background(self, model_path):
+        """On `vcv-model`: the real load; the outcome is state, never an exception."""
         try:
-            self._load_model(model_path)
-        except RuntimeError:
-            pass                       # kept in _model_error; the editor shows it
+            model = Model(model_path)
+        except Exception as exc:            # noqa: BLE001 - shown, not raised
+            with self._model_lock:
+                self._model = None
+                self._model_error = str(exc)
+                self._model_loaded = False   # a later request retries it
+            return
+        with self._model_lock:
+            self._model = model
+            self._model_error = None
+            self._model_loaded = True
 
     def _load_model(self, model_path):
-        """The ONE Model for `model_path`, loaded on first use; raises on failure.
+        """The shared Model for `model_path`, waited for; raises when it failed.
 
-        One lock, one load: a second caller (a start while the editor's load is
-        still running) waits for it and gets the same object, never a copy.
+        Only a caller that may block uses this (a listener start on `vcv-start` /
+        `vcv-apply`, never the Tk thread): it joins the ONE `vcv-model` thread, so
+        the object a start hands the listener is the one the editor checks.
         """
+        thread = self._request_model(model_path)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
         with self._model_lock:
-            if self._model_loaded and self._model_path in (model_path, _ANY_MODEL):
-                if self._model is None:
-                    raise RuntimeError(self._model_error)
+            if self._model is not None:
                 return self._model
-            self._model_path = model_path
-            self._model = None
-            self._model_error = None
-            try:
-                self._model = Model(model_path)
-            except Exception as exc:            # noqa: BLE001 - shown, not raised
-                self._model_error = str(exc)
-                raise RuntimeError(f"{model_path}: {exc}") from None
-            finally:
-                self._model_loaded = True
-            return self._model
+            raise RuntimeError(f"{model_path}: {self._model_error}")
 
     def apply_settings(self, new_settings):
         """Save the editor's settings and restart the listener with them.
@@ -390,16 +401,21 @@ class AppController:
                 return False, f"could not save the settings: {exc}"
             with self._run_lock:
                 listening = self.listening
+                # A stop that missed its budget (v0-04) left the run registered
+                # while `listening` went False: a retry must stop it too, or it
+                # keeps pressing the OLD hotkeys while the apply says success.
+                stale = (not listening and self._listener_thread is not None
+                         and self._listener_thread.is_alive())
                 self.settings = new_settings
                 self.settings_errors = []
                 # The file changed, so the window's list follows it right away
                 # (gate: the Status tab agrees with the file after every apply).
                 self.commands = _command_rows(new_settings.commands)
             failed = False
-            if listening:
+            if listening or stale:
                 if not self._stop_locked():
                     failed = True
-                elif not self._start_locked(new_settings):
+                elif listening and not self._start_locked(new_settings):
                     failed = True
         self._notify()
         return (False, RESTART_MESSAGE) if failed else (True, None)
