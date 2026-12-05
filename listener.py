@@ -24,6 +24,18 @@ Model.vosk_model_find_word) is the installed package:
 vosk_model_find_word (:62) returns the model's word id, or -1 when the model does
 not know the word -- Vosk then silently drops it from the grammar, so a phrase
 with such a word could never match; run() checks every word and warns instead.
+
+sounddevice API used for the microphone (installed 0.5.6,
+%APPDATA%\\Python\\Python312\\site-packages\\sounddevice.py):
+  query_hostapis (:615) -> {'devices': [device indexes], ...}
+  query_devices (:462)  -> {'name', 'max_input_channels', ...} (raises
+    PortAudioError for an index PortAudio does not have, :598-608)
+  _initialize (:2918) / _terminate (:2946): PortAudio reads the device list
+  inside Pa_Initialize and keeps it, so only this pair refreshes it (a mic
+  plugged in after start is invisible until then). Neither opens a stream.
+A device NAME can never be passed to RawInputStream: `sd.query_devices("<name>")`
+raises ValueError "Multiple input/output devices found" as soon as the mic is
+listed by more than one host API (:2882-2895), which is the case on this PC.
 """
 
 import dataclasses
@@ -42,7 +54,7 @@ HOTKEY = "alt+c"                       # Discord clip shortcut
 MIN_CONFIDENCE = 0.90                  # raise if it still false-triggers, lower if it misses you
 COOLDOWN_SEC = 3                       # ignore repeats within this many seconds
 MODEL_PATH = "vosk-model-small-en-us-0.15"
-MIC_DEVICE = None                      # None = Windows default mic; or set an index from sd.query_devices()
+MIC_DEVICE = None                      # None = Windows default mic; or a device name / legacy index
 # ------------------
 
 SetLogLevel(-1)
@@ -52,6 +64,12 @@ SetLogLevel(-1)
 READ_TIMEOUT = 0.25
 MIC_BLOCKSIZE = 8000                   # frames per mic callback (16000 int16 bytes)
 END_OF_AUDIO = object()                # sentinel: the injected source is exhausted
+
+# The one host API the picker lists and the resolver searches: this PC's MME
+# (sd.default.hostapi), the family `device=None` already opens. Measured here:
+# its every input accepts 16000 Hz / 1 ch / int16, while WASAPI refuses the rate
+# ("Invalid sample rate [-9997]") and WDM-KS the format ([-9994]).
+INPUT_HOST_API = sd.default.hostapi
 
 
 @dataclasses.dataclass(frozen=True)
@@ -81,6 +99,67 @@ def default_commands():
                     cooldown_sec=COOLDOWN_SEC)]
 
 
+def _input_devices():
+    """(index, name) of every input device of INPUT_HOST_API, in list order."""
+    devices = []
+    for index in sd.query_hostapis(INPUT_HOST_API)["devices"]:
+        info = sd.query_devices(index)
+        if info["max_input_channels"] > 0:
+            devices.append((index, info["name"]))
+    return devices
+
+
+def input_device_names():
+    """The input device NAMES of INPUT_HOST_API, each name once.
+
+    MME truncates a name to 31 characters, so two identical microphones can
+    share one name; the first match in list order wins, here and in the resolver.
+    """
+    names = []
+    for _, name in _input_devices():
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def resolve_input_device(mic_device):
+    """(device index | None, warning | None) for one saved mic_device setting.
+
+    None -> the Windows default (device=None, unchanged). An int is the legacy
+    index: honoured on any host API while it is an input device. A str is an
+    exact input device NAME of INPUT_HOST_API -- first match in list order, so
+    two microphones truncated to the same 31-character name pick the first.
+    """
+    if mic_device is None:
+        return None, None
+    if isinstance(mic_device, int) and not isinstance(mic_device, bool):
+        try:
+            info = sd.query_devices(mic_device)
+        except (sd.PortAudioError, ValueError):
+            return None, (f"microphone device {mic_device} not found, "
+                          "using the Windows default")
+        if info["max_input_channels"] > 0:
+            return mic_device, None
+        return None, (f"microphone device {mic_device} is not an input device, "
+                      "using the Windows default")
+    for index, name in _input_devices():
+        if name == mic_device:
+            return index, None
+    return None, (f"microphone {mic_device!r} not found, "
+                  "using the Windows default")
+
+
+def reinitialize_audio():
+    """Make PortAudio re-read its device list (a microphone plugged in later).
+
+    PortAudio builds the list inside Pa_Initialize and keeps it, so only
+    Pa_Terminate + Pa_Initialize refreshes it (sounddevice.py:2918/2946). Never
+    call this while a stream is open: the controller stops the listener first.
+    """
+    sd._terminate()
+    sd._initialize()
+
+
 class Listener:
     """The recognition loop, with injectable key sender / audio source / events.
 
@@ -98,8 +177,9 @@ class Listener:
     today's single default command.
     audio_source: iterable of bytes chunks (the tests), or None for the real
     microphone. send_key: called with the hotkey string.
-    mic_device / model_path: the real microphone and the model directory
-    (settings.py supplies them per run; the defaults are today's values).
+    mic_device / model_path: the real microphone (None = Windows default, a
+    device name, or a legacy index -- resolved at every start) and the model
+    directory (settings.py supplies them per run; the defaults are today's values).
     """
 
     def __init__(self, events=None, stop_event=None, send_key=None,
@@ -198,8 +278,14 @@ class Listener:
 
     def _open_source(self, audio, source_done):
         if self.audio_source is None:
+            # Resolved at EVERY start: a saved name survives a replug or reboot
+            # (an index does not), and a missing one falls back to the default
+            # with a warning instead of failing the run.
+            device, warning = resolve_input_device(self.mic_device)
+            if warning is not None:
+                self.events.put({"type": "warning", "message": warning})
             return sd.RawInputStream(samplerate=16000, blocksize=MIC_BLOCKSIZE,
-                                     dtype="int16", channels=1, device=self.mic_device,
+                                     dtype="int16", channels=1, device=device,
                                      callback=lambda indata, frames, time_info, status:
                                      audio.put(bytes(indata)))
         return _IterableSource(self.audio_source, audio, source_done)

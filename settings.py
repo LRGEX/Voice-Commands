@@ -45,7 +45,7 @@ class Settings:
 
     commands: list[Command] = dataclasses.field(default_factory=default_commands)
     version: int = DEFAULT_VERSION
-    mic_device: int | None = MIC_DEVICE
+    mic_device: int | str | None = MIC_DEVICE
     model_path: str = MODEL_PATH
 
 
@@ -94,6 +94,21 @@ def _cooldown_problem(value):
     if not _is_number(value) or value < 0:
         return "must be a number 0 or more"
     return None
+
+
+def _mic_problem(value):
+    """The one mic_device rule: null, an index >= 0, or a device name.
+
+    A name is the durable form (a Windows device INDEX changes when a headset is
+    plugged in); an int is the legacy setting and is still honoured.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str) and value:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return None
+    return "must be a device name, a device index or null"
 
 
 def _duplicate_problem(phrase, phrases):
@@ -192,11 +207,9 @@ def load(path=None):
                         version=data.get("version", DEFAULT_VERSION),
                         mic_device=data.get("mic_device", MIC_DEVICE),
                         model_path=data.get("model_path", MODEL_PATH))
-    if not (settings.mic_device is None
-            or (isinstance(settings.mic_device, int)
-                and not isinstance(settings.mic_device, bool))):
-        errors.append("mic_device must be an integer device index or null, "
-                      "using the default")
+    mic_problem = _mic_problem(settings.mic_device)
+    if mic_problem is not None:
+        errors.append(f"mic_device {mic_problem}, using the default")
         settings.mic_device = MIC_DEVICE
     if not isinstance(settings.model_path, str) or not settings.model_path:
         errors.append("model_path must be a non-empty string, using the default")
