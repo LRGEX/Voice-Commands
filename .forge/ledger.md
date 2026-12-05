@@ -26,6 +26,7 @@
 - I4 2026-12-04 user: "add other phrases and hotkeys … make it a general app" — verdict: accept; settings = list of commands, grammar = all phrases + [unk], vocabulary check; non-hotkey actions → backlog.
 - I5 2026-12-04 user: "Locked" — the v0/v1 roadmap above is the locked spec; later changes need the user's OK.
 - I6 2026-12-05 user, checkpoint v0.CP: "all works" (steps 1-5); the optional logout/login autostart test was NOT done.
+- I7 2026-12-05 user: "go v1". Architect split v1.1 into v1.1a (editor) + v1.1b (mic picker) for builder-run length (v0-04/05 ran ~90 min); added v1.0 fix + v1.CP. No spec change.
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -47,16 +48,19 @@
 ### v1 — edit commands in the window
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
-| v1.1 | item | v1-01-window-settings | v0.CP | | add / edit / delete commands (phrase, hotkey, confidence, cooldown) + mic picker; vocabulary warning live; apply = restart listener thread. Tier 1, risk: high. |
-| v1.2 | item | v1-02-exe | v1.1 | | OPTIONAL. PyInstaller one-folder build; only if the user wants it. Tier 1. |
+| v1.0 | item | v1-00-start-hidden-errors | v0.CP | | Start.bat in hidden (autostart) mode never waits at an invisible `pause`; errors → start-error.log + one visible message; gitignore start-error.log. Tier 1. |
+| v1.1a | item | v1-01a-commands-editor | v1.0 | | Commands tab: add / edit / delete (phrase, hotkey, confidence, cooldown), live validation incl. vocabulary; Save = atomic settings.save + listener restart. Tier 2, risk: high. |
+| v1.1b | item | v1-01b-mic-picker | v1.1a | | microphone picker (sounddevice input devices) saved as mic_device; Apply restarts the listener. Tier 1, risk: high. |
+| v1.2 | item | v1-02-exe | v1.1b | | OPTIONAL. PyInstaller one-folder build; only if the user wants it. Tier 1. |
+| v1.CP | checkpoint | | v1.1b | open | USER: add a second command in the window, use it in game; switch the mic. |
 
 ## Backlog
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. USER: go for v1 (v1-01 edit commands in the window + mic picker; v1-02 optional .exe). Release: the user says go.
-2. Architect, first item of v1 or a tier-0 item: Start.bat hidden-window `pause` on pip failure waits invisibly; gitignore `start-error.log`.
+1. Architect: run v1-00-start-hidden-errors, then v1-01a, v1-01b (user: "go v1", 2026-12-05). After v1-00 accept: re-run the real Enable-Startup.bat (user OK needed) so the VBS passes the hidden flag.
+2. Then USER checkpoint v1.CP.
 3. Unverified: autostart at login (user skipped the optional test).
 
 ## Metrics
