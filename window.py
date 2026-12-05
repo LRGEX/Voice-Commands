@@ -313,6 +313,7 @@ class StatusWindow:
         self.mic_message = ""
         self.refreshing = False
         self._apply_closes_form = True   # the form's own Save/Delete closes it
+        self._apply_mic = False          # this apply carried a picker choice
         self._mic_values = {}
         self._mic_key = None
         self._mic_notice = None
@@ -1919,6 +1920,10 @@ class StatusWindow:
                                          sound_on_trigger=state["sound_on_trigger"])
         self.apply_running = True
         self._apply_closes_form = closes_form
+        # Only `mic_apply_clicked` passes a choice (`_KEEP_MIC` is module private),
+        # and the theme/sound switch also apply with closes_form=False, so this
+        # is what tells a picker save's failure apart from theirs (v2-05).
+        self._apply_mic = mic_device is not _KEEP_MIC
         self.apply_message = ""
         self._paint_editor()
         threading.Thread(target=self._apply_worker, args=(new_settings,),
@@ -1936,7 +1941,17 @@ class StatusWindow:
         """On the main thread: show the outcome and repaint the rows."""
         self._assert_main_thread()
         self.apply_running = False
+        from_mic = self._apply_mic
+        self._apply_mic = False
         self.apply_message = "" if ok else (message or "")
+        if not ok and from_mic:
+            # A refused pick reports in the Microphone card, never on the
+            # Commands tab (nothing was saved there); and the pick is NOT in
+            # the file, so clearing the key rebuilds the menu from the SAVED
+            # device (v2-05).
+            self.apply_message = ""
+            self.mic_message = message or ""
+            self._mic_key = None
         if ok:
             self.mic_message = ""          # the previous mic notice is stale now
             if self._apply_closes_form:
@@ -2017,7 +2032,7 @@ class StatusWindow:
 
         A repaint on every drain must NOT rebuild it: that would silently reset a
         half-made choice. The labels that are not device names map back to the
-        setting they display, so Apply can never save a label as a device name.
+        setting they display, so a pick can never save a label as a device name.
         """
         self._assert_main_thread()
         self._set_mic_notice(self.mic_message)

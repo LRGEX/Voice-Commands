@@ -112,6 +112,12 @@ def require_picker(window):
     return window
 
 
+def open_settings_tab(window):
+    """Click the Settings segment the way a real click does (v2-04)."""
+    window.tabs.set(window.tabs.cget("values")[2], from_button_callback=True)
+    return window
+
+
 def pick(window, value):
     """A real dropdown pick (v2-04: the pick IS the apply).
 
@@ -823,5 +829,93 @@ def test_a_pick_while_paused_saves_the_file_and_keeps_it_paused(tmp_path, model,
         assert controller.listening is False
         assert controller.snapshot()["state"] == "paused"
         assert app_helpers.listener_threads() == []
+    finally:
+        controller.exit()
+
+
+def test_MICERR_REG_failed_mic_save_shows_its_error_on_the_settings_tab(
+        tmp_path, model, windows, monkeypatch):
+    """REGRESSION: MICERR_REG - a refused pick reports ON THE SETTINGS TAB.
+
+    The pick applies through the ONE path with `closes_form=False`, so a save
+    failure used to put its text in `apply_message` -- painted only on the
+    Commands tab -- while `_mic_key` stayed the saved value (unchanged by a
+    failed save), leaving the option menu on the UNSAVED pick: the screen
+    claimed a device the file does not hold.
+    """
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json")          # mic_device: null
+    before = path.read_bytes()
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        open_settings_tab(window)
+        require_picker(window)
+        assert window.mic_menu.get() == MIC_DEFAULT
+        assert window.mic_message == ""
+
+        def boom(*args, **kwargs):
+            raise OSError("disk full (injected)")
+
+        monkeypatch.setattr(settings, "save", boom)
+        pick(window, name)                       # the save really runs and fails
+        editor_helpers.wait_for_apply(window, controller)
+
+        expected = "could not save the settings: disk full (injected)"
+        assert window.mic_message == expected
+        assert window.mic_notice_label.cget("text") == expected
+        assert window.mic_menu.get() == MIC_DEFAULT   # the SAVED device, not the pick
+        assert window.apply_message == ""            # nothing was saved on Commands
+        assert path.read_bytes() == before
+        assert controller.listening is False
+        assert controller.snapshot()["state"] == "paused"
+        assert app_helpers.listener_threads() == []
+    finally:
+        controller.exit()
+
+
+def test_a_failed_mic_save_while_listening_does_not_restart_the_run(
+        tmp_path, model, windows, monkeypatch):
+    """A refused pick leaves the one running listener exactly as it was.
+
+    `apply_settings` returns before any stop/start (controller.py:552-555), so
+    the same thread object keeps running and the picker still shows the saved
+    device.
+    """
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json")
+    before = path.read_bytes()
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(
+            lambda: len(app_helpers.listener_threads()) == 1)
+        running = app_helpers.listener_threads()[0]
+        open_settings_tab(window)
+        require_picker(window)
+
+        def boom(*args, **kwargs):
+            raise OSError("disk full (injected)")
+
+        monkeypatch.setattr(settings, "save", boom)
+        pick(window, name)
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert window.mic_message == (
+            "could not save the settings: disk full (injected)")
+        assert window.mic_menu.get() == MIC_DEFAULT
+        assert path.read_bytes() == before
+        assert controller.listening is True
+        assert controller.snapshot()["state"] == "listening"
+        threads = app_helpers.listener_threads()
+        assert len(threads) == 1
+        assert threads[0] is running               # never restarted
     finally:
         controller.exit()

@@ -457,6 +457,7 @@ def test_a_disk_error_on_save_changes_nothing_and_shows_in_the_tab(tmp_path, mod
         assert path.read_bytes() == before
         assert list(tmp_path.glob("*.tmp")) == []
         assert window.form_open is True                    # the form keeps its values
+        assert window.mic_message == ""                     # not the mic's notice
         assert controller.listening is False
         assert written(path)["commands"] == ONE_COMMAND
     finally:
