@@ -149,8 +149,13 @@ def make_controller(settings_path, model, chunks=never_ending_audio, sender=None
             events=events, stop_event=stop_event, send_key=sender,
             audio_source=chunks(), model=model, commands=config.commands)
 
-    return controller_module.AppController(settings_path=settings_path,
-                                           listener_factory=factory)
+    controller = controller_module.AppController(settings_path=settings_path,
+                                                 listener_factory=factory)
+    if hasattr(controller, "use_model"):
+        # v1-01a: the commands editor checks the vocabulary with the SAME model
+        # the listeners decode with. A pre-fix controller has no such seam.
+        controller.use_model(model)
+    return controller
 
 
 class StuckListener:

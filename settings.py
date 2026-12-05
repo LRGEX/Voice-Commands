@@ -96,6 +96,14 @@ def _cooldown_problem(value):
     return None
 
 
+def _duplicate_problem(phrase, phrases):
+    """The one duplicate rule: a phrase belongs to exactly one command."""
+    for other in phrases:
+        if other == phrase:
+            return f"duplicate phrase {phrase!r}"
+    return None
+
+
 def _parse_command(index, entry):
     """(Command, None) or (None, 'commands[i]: <reason>') for one entry."""
     if not isinstance(entry, dict):
@@ -110,6 +118,29 @@ def _parse_command(index, entry):
     return Command(phrase=entry["phrase"], hotkey=entry["hotkey"],
                    min_confidence=entry["min_confidence"],
                    cooldown_sec=entry["cooldown_sec"]), None
+
+
+def validate_command(command, others=()):
+    """Every problem with one command, field-prefixed; [] means it is usable.
+
+    `others` are the commands that stay (the editor's other rows): a phrase may
+    only be used once. Built from the same rules load() applies, so the editor
+    and the file can never disagree; load() itself is unchanged.
+    """
+    problems = []
+    checks = (("phrase", _phrase_problem, command.phrase),
+              ("hotkey", _hotkey_problem, command.hotkey),
+              ("min_confidence", _confidence_problem, command.min_confidence),
+              ("cooldown_sec", _cooldown_problem, command.cooldown_sec))
+    for name, problem, value in checks:
+        reason = problem(value)
+        if reason is not None:
+            problems.append(f"{name}: {reason}")
+    duplicate = _duplicate_problem(command.phrase,
+                                   [other.phrase for other in others])
+    if duplicate is not None:
+        problems.append(f"phrase: {duplicate}")
+    return problems
 
 
 def load(path=None):
@@ -146,7 +177,8 @@ def load(path=None):
             errors.append(problem)
             continue
         if command.phrase in first_index:
-            errors.append(f"commands[{index}]: duplicate phrase {command.phrase!r} "
+            errors.append(f"commands[{index}]: "
+                          f"{_duplicate_problem(command.phrase, first_index)} "
                           f"(first at index {first_index[command.phrase]})")
             continue
         first_index[command.phrase] = index

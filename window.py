@@ -29,25 +29,62 @@ Measured in the installed CustomTkinter 6.0.0
   * `root.protocol("WM_DELETE_WINDOW", handler)` makes the window manager run
     `handler` when the close button is pressed; the return value is the Tcl
     command name (`root.tk.call(name)` runs the same handler).
+
+Commands editor (v1-01a), same installed CustomTkinter 6.0.0:
+  * `CTkTabview.add(name)` returns the tab's frame (ctk_tabview.py:384 ->
+    insert at :359); a tab's contents are ordinary widgets in that frame.
+  * A tab is only "clicked" through its segmented button: `CTkTabview.set(name)`
+    calls `CTkSegmentedButton.set` WITHOUT `from_button_callback`, and only that
+    flag runs the command (ctk_segmented_button.py:378-400). So `set()` selects
+    the tab silently and the window's own `show_commands_tab()` then runs the
+    same handler a click does.
+  * `CTkEntry(textvariable=...)` binds the variable and traces it
+    (ctk_entry.py:38, 75-76, 90); `StringVar.trace_add("write", cb)` (tkinter,
+    https://docs.python.org/3/library/tkinter.html#tkinter.Variable) then fires
+    on typed text AND on `insert`/`set`, which is what "live" validation means.
+  * `CTkSlider(variable=...)`: a drag writes the variable and then calls the
+    command (ctk_slider.py:328-347), while `set()` writes the variable but does
+    NOT call the command (:382-402). The form therefore validates on the
+    variable's trace, never on the command alone.
+  * `CTkSlider` quantizes to `number_of_steps` (:375-381); 0.50-1.00 in 50 steps
+    gives the 0.01 step the design asks for.
 """
 
+import math
 import queue
 import threading
 import time
+import tkinter
 
 import customtkinter as ctk
 
+import settings
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
+from listener import unknown_words
 
 TITLE = "Voice Commands"
-GEOMETRY = "440x560"
-MIN_SIZE = (380, 420)
+GEOMETRY = "460x700"       # the whole inline form fits (item cap ~720)
+MIN_SIZE = (400, 440)
 DRAIN_MS = 100           # the drain timer: idle drain does no work at all
 HISTORY_ROWS = 20        # newest first, out of the controller's 50
 TOGGLE_THREAD = "vcv-toggle"
+APPLY_THREAD = "vcv-apply"
+MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
+
+STATUS_TAB = "Status"
+COMMANDS_TAB = "Commands"
+CHECKING_MODEL = "checking the model\u2026"
+MODEL_FAILED = "the model could not be loaded: "
+VOCABULARY_WARNING = "the model does not know: "
+SETTINGS_BROKEN = ("settings.json could not be loaded (see the messages above): "
+                   "fix settings.json by hand, then restart")
+DELETE_LAST_REASON = "at least one command is needed, so this one cannot be deleted"
+FORM_ADD_TITLE = "Add command"
+FORM_EDIT_TITLE = "Edit command"
 
 ACCENT = "#3b8ed0"       # the one accent colour: a fired trigger, the status dot
 MUTED = "#8c8c8c"
+WARNING = "#d28b26"
 DOT_COLOURS = {STATE_LISTENING: "#2ea043", STATE_PAUSED: MUTED, STATE_ERROR: "#c82828"}
 NO_COMMANDS = "No commands loaded yet \u2014 turn Listening on"
 NOTHING_YET = "nothing yet"
@@ -55,19 +92,32 @@ NOTHING_YET = "nothing yet"
 REQUEST_REFRESH = "refresh"
 REQUEST_OPEN = "open"
 REQUEST_EXIT = "exit"
+REQUEST_APPLIED = "applied"      # (REQUEST_APPLIED, ok, message) from APPLY_THREAD
 
 
 class StatusWindow:
     """The one window of the app, for one AppController."""
 
     def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS):
+        self.tk_violations = []         # (thread name, method) for an off-main Tk call
+        self._assert_main_thread()
         self.controller = controller
         self.on_exit = on_exit
         self.drain_ms = drain_ms
         self.requests = queue.Queue()   # written from any thread, read by drain()
-        self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self.command_labels = []
         self.recent_labels = []
+        # The Commands tab (v1-01a): one dict per row, the inline form's state.
+        self.tabs = None
+        self.editor_rows = []
+        self.form_open = False
+        self.editing_index = None       # None while adding, else the edited row
+        self.pending_delete = None
+        self.apply_running = False
+        self.apply_message = ""
+        self.editor_notice = ""
+        self._poll_job = None
+        self._editor_key = None
         self._rendered = {}
         self._running = False
         self._closed = False
@@ -123,7 +173,11 @@ class StatusWindow:
             except queue.Empty:
                 break
             work = True
-            if kind == REQUEST_OPEN:
+            if isinstance(kind, tuple):
+                # APPLY_THREAD's result, or any other worker's tuple payload.
+                if kind[0] == REQUEST_APPLIED:
+                    self._finish_apply(kind[1], kind[2])
+            elif kind == REQUEST_OPEN:
                 self.show()
             elif kind == REQUEST_EXIT:
                 self._exit_requested = True
@@ -158,6 +212,7 @@ class StatusWindow:
                 self.root.after_cancel(job)
             except Exception:                  # noqa: BLE001 - a job that already ran
                 pass
+        self._poll_job = None
         self.root.quit()
         self.root.destroy()
 
@@ -165,10 +220,21 @@ class StatusWindow:
     def _build(self):
         self._assert_main_thread()
         self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_rowconfigure(5, weight=1)
+        self.root.grid_rowconfigure(0, weight=1)
+        # ctk_tabview.add(name) returns the tab's frame (ctk_tabview.py:384).
+        self.tabs = ctk.CTkTabview(self.root, command=self._on_tab_changed)
+        self.tabs.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        self._build_status(self.tabs.add(STATUS_TAB))
+        self._build_editor(self.tabs.add(COMMANDS_TAB))
 
-        header = ctk.CTkFrame(self.root, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 6))
+    def _build_status(self, tab):
+        """Everything v0-05 showed, unchanged, as the Status tab."""
+        self._assert_main_thread()
+        tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(5, weight=1)
+
+        header = ctk.CTkFrame(tab, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=16, pady=(6, 6))
         header.grid_columnconfigure(1, weight=1)
         self.dot_label = ctk.CTkLabel(header, text="\u25cf", width=18,
                                       font=ctk.CTkFont(size=18), text_color=MUTED)
@@ -179,7 +245,7 @@ class StatusWindow:
         self.status_label = ctk.CTkLabel(header, text="paused", anchor="e")
         self.status_label.grid(row=0, column=2, sticky="e")
 
-        switch_row = ctk.CTkFrame(self.root, fg_color="transparent")
+        switch_row = ctk.CTkFrame(tab, fg_color="transparent")
         switch_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
         switch_row.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(switch_row, text="Listening").grid(row=0, column=0, sticky="w")
@@ -187,26 +253,429 @@ class StatusWindow:
                                               command=self._on_switch)
         self.listening_switch.grid(row=0, column=1, sticky="e")
 
-        ctk.CTkLabel(self.root, text="Commands", anchor="w",
+        ctk.CTkLabel(tab, text="Commands", anchor="w",
                      font=ctk.CTkFont(size=12, weight="bold")).grid(
             row=2, column=0, sticky="ew", padx=16)
-        self.commands_frame = ctk.CTkFrame(self.root, fg_color="transparent")
+        self.commands_frame = ctk.CTkFrame(tab, fg_color="transparent")
         self.commands_frame.grid(row=3, column=0, sticky="new", padx=16, pady=(2, 10))
         self.commands_frame.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(self.root, text="Recent", anchor="w",
+        ctk.CTkLabel(tab, text="Recent", anchor="w",
                      font=ctk.CTkFont(size=12, weight="bold")).grid(
             row=4, column=0, sticky="ew", padx=16)
-        self.recent_frame = ctk.CTkScrollableFrame(self.root, fg_color="transparent",
+        self.recent_frame = ctk.CTkScrollableFrame(tab, fg_color="transparent",
                                                    height=200)
         self.recent_frame.grid(row=5, column=0, sticky="nsew", padx=16, pady=(2, 6))
         self.recent_frame.grid_columnconfigure(0, weight=1)
 
-        self.notice_label = ctk.CTkLabel(self.root, text="", anchor="w",
+        self.notice_label = ctk.CTkLabel(tab, text="", anchor="w",
                                          justify="left", wraplength=400,
                                          text_color=MUTED)
         self.notice_label.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 12))
         self.notice_label.grid_remove()
+
+    def _build_editor(self, tab):
+        """The Commands tab: the rows, the inline form and the delete confirm."""
+        self._assert_main_thread()
+        tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(0, weight=1)
+        scroller = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        scroller.grid_columnconfigure(0, weight=1)
+
+        self.editor_list = ctk.CTkFrame(scroller, fg_color="transparent")
+        self.editor_list.grid(row=0, column=0, sticky="ew")
+        self.editor_list.grid_columnconfigure(0, weight=1)
+
+        self.add_button = ctk.CTkButton(scroller, text="Add command", width=120,
+                                        command=self.add_command_clicked)
+        self.add_button.grid(row=1, column=0, sticky="w", pady=(8, 2))
+        self.delete_reason_label = ctk.CTkLabel(scroller, text="", anchor="w",
+                                                justify="left", wraplength=380,
+                                                text_color=MUTED)
+        self.delete_reason_label.grid(row=2, column=0, sticky="ew")
+
+        self.confirm_frame = ctk.CTkFrame(scroller, fg_color="transparent")
+        self.confirm_frame.grid(row=3, column=0, sticky="ew", pady=(4, 2))
+        self.confirm_label = ctk.CTkLabel(self.confirm_frame, text="", anchor="w",
+                                          justify="left", wraplength=250)
+        self.confirm_label.grid(row=0, column=0, sticky="w")
+        self.confirm_button = ctk.CTkButton(self.confirm_frame, text="Delete",
+                                            width=70,
+                                            command=self.confirm_delete_clicked)
+        self.confirm_button.grid(row=0, column=1, padx=(6, 2))
+        self.confirm_cancel_button = ctk.CTkButton(
+            self.confirm_frame, text="Cancel", width=70, fg_color="transparent",
+            border_width=1, command=self.cancel_delete_clicked)
+        self.confirm_cancel_button.grid(row=0, column=2, padx=2)
+        self.confirm_frame.grid_remove()
+
+        self.editor_notice_label = ctk.CTkLabel(scroller, text="", anchor="w",
+                                                justify="left", wraplength=380,
+                                                text_color=MUTED)
+        self.editor_notice_label.grid(row=4, column=0, sticky="ew", pady=(4, 2))
+
+        self.form_frame = ctk.CTkFrame(scroller, fg_color="transparent")
+        self.form_frame.grid(row=5, column=0, sticky="ew", pady=(6, 2))
+        self.form_frame.grid_columnconfigure(1, weight=1)
+        self.form_title = ctk.CTkLabel(self.form_frame, text=FORM_ADD_TITLE,
+                                       font=ctk.CTkFont(size=12, weight="bold"),
+                                       anchor="w")
+        self.form_title.grid(row=0, column=0, columnspan=2, sticky="w")
+
+        self.phrase_var = tkinter.StringVar(master=self.root)
+        self.hotkey_var = tkinter.StringVar(master=self.root)
+        self.cooldown_var = tkinter.StringVar(master=self.root)
+        self.confidence_var = tkinter.DoubleVar(master=self.root)
+
+        ctk.CTkLabel(self.form_frame, text="Phrase", anchor="w").grid(
+            row=1, column=0, columnspan=2, sticky="w")
+        self.phrase_entry = ctk.CTkEntry(self.form_frame, width=300,
+                                         textvariable=self.phrase_var)
+        self.phrase_entry.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.phrase_problem_label = self._form_message_label(3)
+
+        ctk.CTkLabel(self.form_frame, text="Hotkey", anchor="w").grid(
+            row=4, column=0, columnspan=2, sticky="w")
+        self.hotkey_entry = ctk.CTkEntry(self.form_frame, width=300,
+                                         textvariable=self.hotkey_var)
+        self.hotkey_entry.grid(row=5, column=0, columnspan=2, sticky="ew")
+        self.hotkey_problem_label = self._form_message_label(6)
+
+        self.confidence_caption = ctk.CTkLabel(self.form_frame, text="Confidence",
+                                               anchor="w")
+        self.confidence_caption.grid(row=7, column=0, sticky="w")
+        # 0.50-1.00 in 50 steps = a 0.01 step (ctk_slider.py:375-381).
+        self.confidence_slider = ctk.CTkSlider(
+            self.form_frame, from_=0.5, to=1.0, number_of_steps=50, width=200,
+            variable=self.confidence_var)
+        self.confidence_slider.grid(row=7, column=1, sticky="e")
+        self.confidence_problem_label = self._form_message_label(8)
+
+        ctk.CTkLabel(self.form_frame, text="Cooldown (s)", anchor="w").grid(
+            row=9, column=0, sticky="w")
+        self.cooldown_entry = ctk.CTkEntry(self.form_frame, width=80,
+                                         textvariable=self.cooldown_var)
+        self.cooldown_entry.grid(row=9, column=1, sticky="e")
+        self.cooldown_problem_label = self._form_message_label(10)
+
+        buttons = ctk.CTkFrame(self.form_frame, fg_color="transparent")
+        buttons.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        self.form_save_button = ctk.CTkButton(buttons, text="Save", width=80,
+                                              command=self.form_save_clicked)
+        self.form_save_button.grid(row=0, column=0, padx=(0, 4))
+        self.form_cancel_button = ctk.CTkButton(buttons, text="Cancel", width=80,
+                                                fg_color="transparent",
+                                                border_width=1,
+                                                command=self.form_cancel_clicked)
+        self.form_cancel_button.grid(row=0, column=1)
+        self.form_message_label = ctk.CTkLabel(self.form_frame, text="", anchor="w",
+                                               justify="left", wraplength=380,
+                                               text_color=WARNING)
+        self.form_message_label.grid(row=12, column=0, columnspan=2, sticky="ew")
+        self.form_frame.grid_remove()
+
+        # Live validation: every write to a field (typed, insert()ed, set() on
+        # the slider) runs _on_form_change (CTkEntry traces its variable,
+        # ctk_entry.py:75-76; CTkSlider writes its variable, ctk_slider.py:340).
+        for variable in (self.phrase_var, self.hotkey_var, self.cooldown_var,
+                         self.confidence_var):
+            variable.trace_add("write", self._on_form_change)
+
+    def _form_message_label(self, row):
+        label = ctk.CTkLabel(self.form_frame, text="", anchor="w", justify="left",
+                             wraplength=380, text_color=WARNING)
+        label.grid(row=row, column=0, columnspan=2, sticky="ew")
+        return label
+
+    # ---- the Commands tab (main thread only) ------------------------------
+    def show_commands_tab(self):
+        """Select the Commands tab the way a click does; loads them on first use."""
+        self._assert_main_thread()
+        self.tabs.set(COMMANDS_TAB)
+        self._on_tab_changed()
+
+    def _on_tab_changed(self):
+        """The tabview's command: the first Commands selection loads the data."""
+        self._assert_main_thread()
+        if self.tabs.get() != COMMANDS_TAB:
+            return
+        self.controller.ensure_editor_ready()   # settings now, model on vcv-model
+        self._paint_editor()
+        self.check_model()
+
+    def _paint_editor(self):
+        """Repaint the rows and the form from the controller's loaded settings."""
+        self._assert_main_thread()
+        self._render_editor(self.controller.editor_state())
+        self._update_form()
+
+    def _render_editor(self, state):
+        """One row per command (phrase, hotkey, confidence, cooldown) + buttons."""
+        self._assert_main_thread()
+        key = (state["commands"], state["errors"], self.pending_delete)
+        if key == self._editor_key:
+            return
+        self._editor_key = key
+        self._clear(self.editor_list)
+        self.editor_rows = []
+        commands = state["commands"]
+        broken = bool(state["errors"])
+        last_one = len(commands) <= 1
+        for index, command in enumerate(commands):
+            text = (f'{command.phrase}  \u2192  {command.hotkey}   '
+                    f'confidence {command.min_confidence:.2f}   '
+                    f'cooldown {command.cooldown_sec:g}s')
+            row = {"index": index, "command": command,
+                   "label": self._label(self.editor_list, text)}
+            row["label"].grid(row=index, column=0, sticky="w", pady=1)
+            row["edit"] = ctk.CTkButton(self.editor_list, text="Edit", width=52,
+                                        command=lambda i=index: self.edit_command_clicked(i))
+            row["edit"].grid(row=index, column=1, padx=2)
+            row["delete"] = ctk.CTkButton(self.editor_list, text="Delete", width=60,
+                                          command=lambda i=index: self.delete_command_clicked(i))
+            row["delete"].grid(row=index, column=2, padx=2)
+            row["edit"].configure(state="disabled" if broken else "normal")
+            row["delete"].configure(
+                state="disabled" if broken or last_one else "normal")
+            self.editor_rows.append(row)
+        self.add_button.configure(state="disabled" if broken else "normal")
+        self.delete_reason_label.configure(
+            text=DELETE_LAST_REASON if last_one and not broken else "")
+        lines = list(state["errors"])
+        if broken:
+            lines.append(SETTINGS_BROKEN)
+        elif self.apply_message:
+            lines.append(self.apply_message)
+        notice = "\n".join(lines)
+        if notice != self.editor_notice:
+            self.editor_notice = notice
+            self.editor_notice_label.configure(text=notice)
+        if broken:
+            self._close_form()
+        pending = self.pending_delete
+        if pending is not None and pending < len(commands):
+            self.confirm_label.configure(text=f"Delete {commands[pending].phrase!r}?")
+            self.confirm_frame.grid()
+        else:
+            self.pending_delete = None
+            self.confirm_frame.grid_remove()
+
+    def _form_command(self):
+        """The command the form describes; any field may still be invalid."""
+        self._assert_main_thread()
+        text = self.cooldown_var.get().strip()
+        try:
+            cooldown = float(text)
+        except ValueError:
+            cooldown = text           # settings' own rule rejects a non-number
+        else:
+            if not math.isfinite(cooldown):
+                cooldown = text       # "nan"/"inf" is not a cooldown either
+        return settings.Command(phrase=self.phrase_var.get(),
+                                hotkey=self.hotkey_var.get(),
+                                min_confidence=self.confidence_var.get(),
+                                cooldown_sec=cooldown)
+
+    def _vocabulary_problem(self, phrase):
+        """The editor's model check: the SAME rule Listener._known_commands uses."""
+        self._assert_main_thread()
+        model_error = self.controller.model_error
+        if model_error is not None:
+            return MODEL_FAILED + model_error
+        model = self.controller.model
+        if model is None:
+            return CHECKING_MODEL
+        unknown = unknown_words(model, phrase)
+        return VOCABULARY_WARNING + ", ".join(unknown) if unknown else ""
+
+    def _update_form(self):
+        """Live validation: every problem under its field, Save disabled if any."""
+        self._assert_main_thread()
+        if not self.form_open:
+            return
+        state = self.controller.editor_state()
+        others = [command for index, command in enumerate(state["commands"])
+                  if index != self.editing_index]
+        command = self._form_command()
+        problems = settings.validate_command(command, others)
+        by_field = {"phrase": [], "hotkey": [], "min_confidence": [],
+                    "cooldown_sec": []}
+        for problem in problems:
+            for name in by_field:
+                prefix = name + ": "
+                if problem.startswith(prefix):
+                    by_field[name].append(problem[len(prefix):])
+                    break
+        vocabulary = "" if by_field["phrase"] else self._vocabulary_problem(
+            command.phrase)
+        self.phrase_problem_label.configure(
+            text=" ".join(by_field["phrase"] + ([vocabulary] if vocabulary else [])))
+        self.hotkey_problem_label.configure(text=" ".join(by_field["hotkey"]))
+        self.confidence_problem_label.configure(
+            text=" ".join(by_field["min_confidence"]))
+        self.cooldown_problem_label.configure(text=" ".join(by_field["cooldown_sec"]))
+        self.confidence_caption.configure(
+            text=f"Confidence {self.confidence_var.get():.2f}")
+        blocked = (bool(problems) or bool(vocabulary) or self.apply_running
+                   or bool(state["errors"]))
+        self.form_save_button.configure(state="disabled" if blocked else "normal")
+        self.form_message_label.configure(text=self.apply_message)
+
+    def _on_form_change(self, *args):
+        """A field changed (trace): re-validate now, not only on a click."""
+        self._assert_main_thread()
+        self._update_form()
+
+    def _open_form(self):
+        """Show the inline form; the caller filled the three variables first."""
+        self._assert_main_thread()
+        self.form_open = True
+        self.apply_message = ""
+        self.form_frame.grid()
+        self._paint_editor()
+        self.check_model()
+
+    def _close_form(self):
+        self._assert_main_thread()
+        self.form_open = False
+        self.editing_index = None
+        self.form_frame.grid_remove()
+
+    def add_command_clicked(self):
+        """The Add command button: an empty form that appends a new command."""
+        self._assert_main_thread()
+        if self.controller.editor_state()["errors"] or self.apply_running:
+            return
+        self.editing_index = None
+        self.form_title.configure(text=FORM_ADD_TITLE)
+        self.phrase_var.set("")
+        self.hotkey_var.set("")
+        self.confidence_var.set(0.9)
+        self.cooldown_var.set("3")
+        self._open_form()
+
+    def edit_command_clicked(self, index):
+        """A row's Edit button: the form filled with that command."""
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if state["errors"] or self.apply_running:
+            return
+        if not 0 <= index < len(state["commands"]):
+            return
+        command = state["commands"][index]
+        self.editing_index = index
+        self.form_title.configure(text=FORM_EDIT_TITLE)
+        self.phrase_var.set(command.phrase)
+        self.hotkey_var.set(command.hotkey)
+        self.confidence_var.set(command.min_confidence)
+        self.cooldown_var.set(f"{command.cooldown_sec:g}")
+        self._open_form()
+
+    def delete_command_clicked(self, index):
+        """A row's Delete button: ask in the tab first (never an OS dialog)."""
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if state["errors"] or self.apply_running or len(state["commands"]) <= 1:
+            return
+        if not 0 <= index < len(state["commands"]):
+            return
+        self.pending_delete = index
+        self.apply_message = ""
+        self._paint_editor()
+
+    def cancel_delete_clicked(self):
+        """The delete confirm's Cancel: nothing changes."""
+        self._assert_main_thread()
+        self.pending_delete = None
+        self._paint_editor()
+
+    def confirm_delete_clicked(self):
+        """The delete confirm's Delete: drop that row and apply the rest."""
+        self._assert_main_thread()
+        index = self.pending_delete
+        state = self.controller.editor_state()
+        if index is None or state["errors"] or self.apply_running:
+            return
+        commands = [command for position, command in enumerate(state["commands"])
+                    if position != index]
+        if not commands:
+            return                         # the list may never become empty
+        self.pending_delete = None
+        self._start_apply(commands, state)
+
+    def form_save_clicked(self):
+        """The form's Save: build the settings, then apply on APPLY_THREAD."""
+        self._assert_main_thread()
+        if not self.form_open or self.apply_running:
+            return
+        state = self.controller.editor_state()
+        if state["errors"]:
+            return                         # never save over a broken file
+        command = self._form_command()
+        others = [other for index, other in enumerate(state["commands"])
+                  if index != self.editing_index]
+        if settings.validate_command(command, others):
+            return
+        if self._vocabulary_problem(command.phrase):
+            return
+        commands = list(state["commands"])
+        if self.editing_index is None:
+            commands.append(command)
+        else:
+            commands[self.editing_index] = command
+        self._start_apply(commands, state)
+
+    def form_cancel_clicked(self):
+        """The form's Cancel: close it and change nothing."""
+        self._assert_main_thread()
+        self.apply_message = ""
+        self._close_form()
+        self._paint_editor()
+
+    def _start_apply(self, commands, state):
+        """Save + restart on a worker thread: stopping a run may take 2 s."""
+        self._assert_main_thread()
+        new_settings = settings.Settings(commands=commands,
+                                         version=state["version"],
+                                         mic_device=state["mic_device"],
+                                         model_path=state["model_path"])
+        self.apply_running = True
+        self.apply_message = ""
+        self._paint_editor()
+        threading.Thread(target=self._apply_worker, args=(new_settings,),
+                         name=APPLY_THREAD, daemon=True).start()
+
+    def _apply_worker(self, new_settings):
+        """On APPLY_THREAD: no Tk at all; the result goes through the queue."""
+        try:
+            ok, message = self.controller.apply_settings(new_settings)
+        except Exception as exc:               # noqa: BLE001 - shown in the tab
+            ok, message = False, f"could not save the settings: {exc}"
+        self.requests.put((REQUEST_APPLIED, ok, message))
+
+    def _finish_apply(self, ok, message):
+        """On the main thread: show the outcome and repaint the rows."""
+        self._assert_main_thread()
+        self.apply_running = False
+        self.apply_message = "" if ok else (message or "")
+        if ok:
+            self._close_form()
+        self._editor_key = None                # the commands may have changed
+        self._paint_editor()
+        self._dirty = True
+
+    def check_model(self):
+        """Re-check the model load on a timer; an idle drain stays free."""
+        self._assert_main_thread()
+        self._poll_job = None
+        if self._closed or self.tabs is None:
+            return
+        if self.form_open:
+            self._update_form()
+        if (self.tabs.get() == COMMANDS_TAB and self.controller.model is None
+                and self.controller.model_error is None):
+            self._poll_job = self.root.after(MODEL_POLL_MS, self.check_model)
 
     # ---- painting (only what changed) -------------------------------------
     def _render(self):
@@ -216,6 +685,8 @@ class StatusWindow:
         self._render_commands(snapshot["commands"])
         self._render_history(snapshot["history"])
         self._render_notice(snapshot)
+        self._render_editor(self.controller.editor_state())
+        self._update_form()
 
     def _render_status(self, snapshot):
         if self._rendered.get("status") != snapshot["status_text"]:
