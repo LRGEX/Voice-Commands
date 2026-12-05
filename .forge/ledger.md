@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v1-00-start-hidden-errors ACCEPTED (787a0ce); 108/108 green; real Startup VBS rewritten to `Start.bat /hidden` (style 0). Tray app still running. Next: v1-01a-commands-editor.
+- 2026-12-05: v1-01a-commands-editor ACCEPTED (5b90af9); 124/124 green; Tk-thread block 0.5-0.7 ms; one shared Model. The user's running tray app is still the v0 code (needs a restart to get the editor). Next: v1-01b-mic-picker.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -59,7 +59,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: run v1-01a-commands-editor, then v1-01b-mic-picker (user: "go v1" + "you do it", 2026-12-05).
+1. Architect: run v1-01b-mic-picker, then restart the user's tray app (Exit + Start.bat via Start-Process, L28) so it runs the v1 code (user: "go v1" + "you do it", 2026-12-05).
 2. Then USER checkpoint v1.CP.
 3. Unverified: autostart at login (user skipped the optional test).
 
@@ -72,3 +72,4 @@
 - 2026-12-05 · v0-05-window-status · 101/101 pass · ~87 min wall · gates Opus G1 $0.49 + G2 $0.64 · 1 correction round (thread REG too weak; switch desync on refused start).
 - 2026-12-05 · v0-06-startup · 105/105 pass · ~20 min wall · first-pass accept · auditor probe popped 2 GUI dialogs (L27).
 - 2026-12-05 · v1-00-start-hidden-errors · 108/108 pass · ~20 min wall · first-pass accept · builder probe ran a real Start.bat in a temp copy (disclosed, cleaned; L29).
+- 2026-12-05 · v1-01a-commands-editor · 124/124 pass · ~2 h 18 min wall · gates Opus G1 $0.62 + G2 $0.50 · 1 correction round (Tk blocked 0.35-0.57 s on a double model load). Known edge: an in-flight load for a DIFFERENT model path is reused (model_path is not editable yet).
