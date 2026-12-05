@@ -8,17 +8,10 @@
   asserting it. (v0-04 auditors)
   Fold EVERY asserted field into the one `wait_until` predicate; a guard test carries a positive control
   (the unique name still works) beside the refusal. (v2-00b)
-- L37 Audio on this PC: only MME (and DirectSound) accept 16000 Hz/1 ch/int16; WASAPI and WDM-KS refuse. MME cuts
-  device names to 31 chars; one mic appears on 4 host APIs, so look names up on MME only. `import sounddevice` costs
-  ~237 ms (Pa_Initialize) — never import it lazily in a Tk callback. Hot-plug needs `sd._terminate()`+`_initialize()`
-  with no open stream. (v1-01b)
 - L38 A new or OPTIONAL key in an event schema is traced through EVERY consumer (grep `event[`): the phrase-less mic
   warning crashed `discord_clip_voice.py`. Use `event.get(...)`. (v1-01b auditors)
 - L39 When a gate names an ORDER (stop → re-init → read → restart), record the state AT the guarded call and count the
   API calls; mutate each clause in a temp worktree before accepting. (v1-01b auditors)
-- L40 PyInstaller 6 onedir: `--add-data` lands in `_internal/`, never beside the .exe (the model is copied post-build).
-  `--collect-all vosk` pulls tqdm → pandas/scipy (267 MB): exclude them (177 MB with the model). A `--windowed` exe has
-  `sys.stdout = None`: the self-test's evidence is its `--report` file. Build: `py -3 build_exe.py` (~30 s). (v1-02)
 - L41 A test subprocess with `APPDATA` pointed at tmp loses the `--user` site-packages: add
   `PYTHONPATH=site.getusersitepackages()`. A self-test needs a deliberately broken input test (exit 1). (v1-02)
 - L42 NEVER mutation-test a guard that protects the REAL system against the real system: a v1-03 auditor removed the
@@ -37,3 +30,9 @@
   probe handle. Tests must pass TEST-ONLY lock, quit-event, AppId and Run-value names to anything that could reach the
   user's real app. A delete requirement needs its own positive test; "state unchanged" proves only non-interference.
   (v2-00 auditors)
+- L47 CTk 6.0.0 shell: set root `fg_color` and CTkSegmentedButton colours EXPLICITLY (defaults gray14/gray29/#1F6AA5);
+  a fresh segmented button has no value — select one after build (`set(v)` does not run the command). `iconphoto` is
+  replaced by CTk's after(200) icon job: use `iconbitmap`. Pin a token module by MEASURING real widget colours against
+  `ui_theme`, never an image against the constant that drew it. PIL ICO drops sizes larger than the source. (v2-01)
+- L48 A mutation prints that it APPLIED before its test result is read (a CRLF mismatch silently skipped one). The
+  Architect cannot screenshot CTk off-screen (PrintWindow shows stale/white canvases) or on a locked screen. (spot v1-02)

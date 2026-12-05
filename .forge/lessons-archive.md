@@ -94,3 +94,12 @@
   target at Save time (the list can change under an open form). (v1-01a auditor)
 - L36 A measured number in a result names its conditions (model loaded? listening? cold/warm). Never use
   `start`/GUI or a real Start.bat run in a role (old L27/L29, archived). (spot check v0-05)
+
+## retired 2026-12-05 (after v2-01)
+- L37 Audio on this PC: only MME (and DirectSound) accept 16000 Hz/1 ch/int16; WASAPI and WDM-KS refuse. MME cuts
+  device names to 31 chars; one mic appears on 4 host APIs, so look names up on MME only. `import sounddevice` costs
+  ~237 ms (Pa_Initialize) — never import it lazily in a Tk callback. Hot-plug needs `sd._terminate()`+`_initialize()`
+  with no open stream. (v1-01b)
+- L40 PyInstaller 6 onedir: `--add-data` lands in `_internal/`, never beside the .exe (the model is copied post-build).
+  `--collect-all vosk` pulls tqdm → pandas/scipy (267 MB): exclude them (177 MB with the model). A `--windowed` exe has
+  `sys.stdout = None`: the self-test's evidence is its `--report` file. Build: `py -3 build_exe.py` (~30 s). (v1-02)
