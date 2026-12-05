@@ -116,6 +116,10 @@ class AppController:
         # The migration's one status line ("moved autostart to ..."): a field,
         # never `warnings`, because _start_locked() clears those on every start.
         self.autostart_message = None
+        # The last failed/refused Run-key write ("could not change ..."): the UI
+        # shows it next to the switch, otherwise a refused write looked like a
+        # click that simply did nothing (audit v1-03, minor 3).
+        self.autostart_problem = None
         self._subscribers = []
         self._toggle_lock = threading.Lock()   # one start/stop at a time
         self._run_lock = threading.Lock()      # guards _listener / listening / settings
@@ -204,6 +208,10 @@ class AppController:
             message = AUTOSTART_FAILED.format(error=exc)
         else:
             message = None
+        # Stored BEFORE refresh_autostart() notifies, so the paint that reverts
+        # the switch also explains why (a later success clears it).
+        with self._run_lock:
+            self.autostart_problem = message
         self.refresh_autostart()
         return message is None, message
 
@@ -626,6 +634,7 @@ class AppController:
                     "autostart_enabled": self.autostart_enabled,
                     "autostart_available": self.autostart_available,
                     "autostart_reason": self.autostart_reason,
+                    "autostart_problem": self.autostart_problem,
                     "autostart_message": self.autostart_message}
 
     def _notify(self):

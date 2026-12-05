@@ -486,6 +486,64 @@ def test_the_exit_request_ends_every_thread_and_destroys_the_root(controller, wi
         window.root.winfo_exists()
 
 
+def test_the_switch_reason_names_another_copy(autostart_test_key, tmp_path, model,
+                                             windows, monkeypatch):
+    """N1: a value that points at another copy shows unchecked and names it."""
+    autostart = app_helpers.tray_module("autostart")
+    monkeypatch.setattr(autostart, "frozen", lambda: True)
+    other = r"D:\old\VoiceCommands.exe"
+    autostart.enable(exe_path=other, key_path=autostart_test_key)
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller.autostart_key_path = autostart_test_key
+    controller.autostart_value_name = autostart.RUN_VALUE
+    controller.refresh_autostart()
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        window.drain()
+
+        assert window.autostart_switch.get() == 0
+        text = window.autostart_reason_label.cget("text")
+        assert "points at another copy" in text
+        assert other in text
+    finally:
+        controller.exit()
+
+
+def test_a_failed_write_shows_why_next_to_the_switch(autostart_test_key, tmp_path,
+                                                     model, windows, monkeypatch):
+    """Minor 3: the window explains a write that reverted the switch."""
+    autostart = app_helpers.tray_module("autostart")
+    monkeypatch.setattr(autostart, "frozen", lambda: True)
+
+    def refuse(**kwargs):
+        raise OSError("access denied")
+
+    monkeypatch.setattr(autostart, "enable", refuse)
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller.autostart_key_path = autostart_test_key
+    controller.autostart_value_name = autostart.RUN_VALUE
+    controller.refresh_autostart()
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        window.drain()
+        assert window.autostart_switch.get() == 0
+
+        window.autostart_switch.toggle()          # what a real click runs
+
+        def explained():
+            window.drain()
+            text = window.autostart_reason_label.cget("text")
+            return "could not change Start with Windows" in text
+
+        assert app_helpers.wait_until(explained, timeout=5), "the failure is silent"
+        assert "access denied" in window.autostart_reason_label.cget("text")
+        assert window.autostart_switch.get() == 0, "the switch follows the registry"
+    finally:
+        controller.exit()
+
+
 # ---- the App section: Start with Windows ----------------------------------
 
 def test_the_autostart_switch_follows_the_registry_both_ways(

@@ -210,6 +210,35 @@ def test_the_tray_item_follows_the_registry_both_ways(autostart_test_key, tmp_pa
         controller.exit()
 
 
+def test_a_failed_write_says_why_and_clears_on_the_next_success(
+        autostart_test_key, tmp_path, model, monkeypatch):
+    """Minor 3: a refused/failed write is not silent, and a success clears it."""
+    autostart = app_helpers.tray_module("autostart")
+    monkeypatch.setattr(autostart, "frozen", lambda: True)
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller.autostart_key_path = autostart_test_key
+    controller.autostart_value_name = autostart.RUN_VALUE
+    controller.refresh_autostart()
+
+    def refuse(**kwargs):
+        raise OSError("access denied")
+
+    monkeypatch.setattr(autostart, "enable", refuse)
+    try:
+        ok, message = controller.set_autostart(True)
+        assert ok is False
+        assert "access denied" in message
+        snapshot = controller.snapshot()
+        assert snapshot["autostart_enabled"] is False, "the registry is the truth"
+        assert snapshot["autostart_problem"] == message
+
+        ok, message = controller.set_autostart(False)     # disable still works
+        assert (ok, message) == (True, None)
+        assert controller.snapshot()["autostart_problem"] is None
+    finally:
+        controller.exit()
+
+
 # ---- the controller's one status line (N3) --------------------------------
 
 def test_the_migration_line_survives_a_listener_restart(autostart_test_key, tmp_path,

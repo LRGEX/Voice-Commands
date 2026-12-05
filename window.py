@@ -72,6 +72,7 @@ import tkinter
 
 import customtkinter as ctk
 
+import autostart
 import settings
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
 from listener import input_device_names, unknown_words
@@ -122,7 +123,7 @@ MIC_UNREADABLE = "could not read the microphones: {}"
 
 # The App section (v1-03): the real HKCU Run key, so it needs a frozen build.
 AUTOSTART_TITLE = "Start with Windows"
-AUTOSTART_UNAVAILABLE = "available in VoiceCommands.exe"
+AUTOSTART_UNAVAILABLE = autostart.AVAILABLE_IN_EXE   # ONE copy of the user string
 
 
 class StatusWindow:
@@ -818,6 +819,9 @@ class StatusWindow:
         self._assert_main_thread()
         available = snapshot["autostart_available"]
         reason = snapshot["autostart_reason"] if available else AUTOSTART_UNAVAILABLE
+        # A refused or failed write reverts the switch; say why (v1-03 minor 3).
+        if snapshot["autostart_problem"]:
+            reason = snapshot["autostart_problem"]
         if self._rendered.get("autostart_reason") != reason:
             self._rendered["autostart_reason"] = reason
             self.autostart_reason_label.configure(text=reason)
