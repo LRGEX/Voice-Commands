@@ -8,6 +8,7 @@ can read or write the real file.
 """
 
 import json
+import os
 import queue
 import threading
 
@@ -16,6 +17,11 @@ import pytest
 import discord_clip_voice
 import listener
 import settings
+
+
+def app_relative(name):
+    """A relative model_path as the Listener resolves it: against the app folder."""
+    return os.path.join(os.path.dirname(os.path.abspath(listener.__file__)), name)
 
 
 def command_dict(**overrides):
@@ -287,7 +293,7 @@ def test_build_listener_passes_every_command(tmp_path):
     assert built.commands == config.commands
     assert [command.hotkey for command in built.commands] == ["ctrl+shift+k", "ctrl+f1"]
     assert built.mic_device == 2
-    assert built.model_path == "another-model"
+    assert built.model_path == app_relative("another-model")
 
 
 def test_run_uses_instance_model_path_not_the_global(monkeypatch):
@@ -308,7 +314,7 @@ def test_run_uses_instance_model_path_not_the_global(monkeypatch):
 
     listen.run()
 
-    assert seen["path"] == "elsewhere"
+    assert seen["path"] == app_relative("elsewhere")
     assert [event["type"] for event in drain_events(events)] == ["error", "stopped"]
 
 

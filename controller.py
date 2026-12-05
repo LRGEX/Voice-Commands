@@ -29,7 +29,8 @@ import threading
 import time
 
 import settings
-from listener import (Listener, Model, input_device_names, reinitialize_audio)
+from listener import (Listener, Model, input_device_names, reinitialize_audio,
+                      resolve_model_path)
 
 POLL_TIMEOUT = 0.25   # dispatcher read wait; a timeout only re-checks the stop event (L2)
 JOIN_TIMEOUT = 2.0    # the stop budget for a listener or dispatcher thread
@@ -356,7 +357,7 @@ class AppController:
     def _load_model_in_background(self, model_path):
         """On `vcv-model`: the real load; the outcome is state, never an exception."""
         try:
-            model = Model(model_path)
+            model = Model(resolve_model_path(model_path))
         except Exception as exc:            # noqa: BLE001 - shown, not raised
             with self._model_lock:
                 self._model = None

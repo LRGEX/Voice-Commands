@@ -40,7 +40,9 @@ listed by more than one host API (:2882-2895), which is the case on this PC.
 
 import dataclasses
 import json
+import os
 import queue
+import sys
 import threading
 import time
 
@@ -64,6 +66,26 @@ SetLogLevel(-1)
 READ_TIMEOUT = 0.25
 MIC_BLOCKSIZE = 8000                   # frames per mic callback (16000 int16 bytes)
 END_OF_AUDIO = object()                # sentinel: the injected source is exhausted
+
+
+def app_dir():
+    """The folder this app lives in: the .exe's folder when frozen, else this file's.
+
+    A relative model_path in settings.json resolves against THIS, never the
+    working directory: a shortcut or the login autostart entry gives the process
+    another cwd, and the frozen app keeps its model beside VoiceCommands.exe.
+    PyInstaller sets `sys.frozen` and `sys.executable` = the .exe
+    (https://pyinstaller.org/en/stable/runtime-information.html).
+    """
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def resolve_model_path(path):
+    """`path` like settings.json stores it: absolute is kept, relative joins app_dir()."""
+    path = os.fspath(path)
+    return path if os.path.isabs(path) else os.path.join(app_dir(), path)
 
 
 def input_host_api():
@@ -200,7 +222,7 @@ class Listener:
         self.model = model
         self.commands = list(default_commands() if commands is None else commands)
         self.mic_device = mic_device
-        self.model_path = model_path
+        self.model_path = resolve_model_path(model_path)
 
     def run(self):
         """Run the loop until the stop event is set, the source ends, or an error."""
