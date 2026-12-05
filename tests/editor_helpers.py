@@ -170,8 +170,9 @@ def row_texts(window):
 
 
 def states(window):
-    """Every row's (edit, delete) button state."""
-    return [(row["edit"].cget("state"), row["delete"].cget("state"))
+    """Every row's (edit, delete) button state; None while a card asks Delete."""
+    return [((row["edit"].cget("state") if "edit" in row else None),
+             (row["delete"].cget("state") if "delete" in row else None))
             for row in window.editor_rows]
 
 
