@@ -92,6 +92,7 @@ import autostart
 import icons
 import settings
 import ui_theme
+import widgets
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
 from listener import input_device_names, unknown_words
 
@@ -134,11 +135,8 @@ FOOTER_OFFLINE = "Offline \u00b7 nothing leaves this PC"
 FOOTER_TRAY = "Close hides to tray"
 
 # The design's state colours (ui_theme ok/warn/bad), as (light, dark) tuples.
-ACCENT = ui_theme.ACCENT  # the one accent colour: a fired trigger
 MUTED = ui_theme.MUTED
 WARNING = ui_theme.WARN
-DOT_COLOURS = {STATE_LISTENING: ui_theme.OK, STATE_PAUSED: ui_theme.MUTED,
-               STATE_ERROR: ui_theme.BAD}
 ORB_COLOURS = {STATE_LISTENING: ui_theme.ORB_OK, STATE_PAUSED: ui_theme.ORB_WARN,
                STATE_ERROR: ui_theme.ORB_BAD}
 CORE_COLOURS = {STATE_LISTENING: ui_theme.OK, STATE_PAUSED: ui_theme.WARN,
@@ -156,8 +154,15 @@ THEME_SAVE_RUNNING = ("the theme was not saved: a save is already running, so "
                       "pick it again in a moment")
 THEME_NOT_LOADED = ("the theme was not saved: the settings are still loading, "
                     "so pick it again in a moment")
-NO_COMMANDS = "No commands loaded yet \u2014 turn Listening on"
-NOTHING_YET = "nothing yet"
+
+# ---- the Activity tab (v2-02, design #p-activity) --------------------------
+LISTENING_STOPPED = "Listening stopped."
+TRY_AGAIN = "Try again"
+LAST_EMPTY = "Say one of your commands. It shows here."
+RECENT_EMPTY = "No activity yet"
+LEVEL_OFF = "off"            # the meter's dB cell while not listening
+LEVEL_HOT = 0.85             # above this share the meter turns warn
+RECENT_PHRASE_MAX = 24       # characters before a Recent phrase is ellipsized
 
 REQUEST_REFRESH = "refresh"
 REQUEST_OPEN = "open"
@@ -189,8 +194,14 @@ class StatusWindow:
         self.on_exit = on_exit
         self.drain_ms = drain_ms
         self.requests = queue.Queue()   # written from any thread, read by drain()
-        self.command_labels = []
-        self.recent_labels = []
+        # The Activity tab (v2-02): the banners on show, the Recent rows (built
+        # once, then UPDATED in place), and the last trigger the card shows.
+        self.banners = []
+        self.banner_key = None
+        self.recent_rows = []
+        self.keys_frame = None
+        self._keys_hotkey = None
+        self._last_trigger = None
         # The Commands tab (v1-01a): one dict per row, the inline form's state.
         self.tabs = None
         self.editor_rows = []
@@ -252,13 +263,15 @@ class StatusWindow:
     # ---- read-only view (used by the tests too) ---------------------------
     @property
     def status_text(self):
-        """Exactly the text the header shows."""
+        """Exactly the status the controller last painted (the header shows it)."""
         self._assert_main_thread()
-        return self.status_label.cget("text")
+        return self._rendered.get("status", "")
 
     @property
-    def dot_colour(self):
-        return self._rendered.get("dot", MUTED)
+    def banner_texts(self):
+        """The Activity tab's banners, top to bottom."""
+        self._assert_main_thread()
+        return [banner["label"].cget("text") for banner in self.banners]
 
     @property
     def orb_colour(self):
@@ -307,6 +320,13 @@ class StatusWindow:
         if work or self._dirty:
             self._dirty = False
             self._render()
+        if self._visible and self.current_tab == ACTIVITY_TAB:
+            # The meter and the age hint change WITHOUT an event (a level arrives
+            # up to 10 times a second), so they are polled here -- and only while
+            # the Activity tab is really on screen. Both are plain attribute
+            # reads plus a cached configure, never a whole repaint.
+            self._render_level()
+            self._render_age()
         if self._exit_requested:
             self._shutdown()
         elif self._running:
@@ -458,42 +478,120 @@ class StatusWindow:
             row=0, column=1, sticky="e")
 
     def _build_status(self, tab):
-        """Everything v0-05 showed, as the Activity panel (v2-02 restyles it)."""
+        """The Activity tab (design #p-activity): banners, Last trigger,
+        Microphone (live level) and Recent, in that order."""
         self._assert_main_thread()
         tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(4, weight=1)
+        tab.grid_rowconfigure(0, weight=1)
+        # The design's .body scrolls: twenty Recent rows can outgrow the window.
+        scroller = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        scroller.grid_columnconfigure(0, weight=1)
 
-        header = ctk.CTkFrame(tab, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=16, pady=(6, 6))
-        header.grid_columnconfigure(1, weight=1)
-        self.dot_label = ctk.CTkLabel(header, text="\u25cf", width=18,
-                                      font=ctk.CTkFont(size=18), text_color=MUTED)
-        self.dot_label.grid(row=0, column=0, padx=(0, 8))
-        # The controller's own status line ("listening (1 command)", "paused
-        # (listener ended)", "error: ..."): the L19 agreement every test reads.
-        self.status_label = ctk.CTkLabel(header, text="paused", anchor="w")
-        self.status_label.grid(row=0, column=1, sticky="w")
+        # Only when needed: an error, the mic fallback, a skipped phrase.
+        self.banners_frame = ctk.CTkFrame(scroller, fg_color="transparent")
+        self.banners_frame.grid(row=0, column=0, sticky="ew", padx=12)
+        self.banners_frame.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(tab, text="Commands", anchor="w",
-                     font=ui_theme.font(12, "bold")).grid(
-            row=1, column=0, sticky="ew", padx=16)
-        self.commands_frame = ctk.CTkFrame(tab, fg_color="transparent")
-        self.commands_frame.grid(row=2, column=0, sticky="new", padx=16, pady=(2, 10))
-        self.commands_frame.grid_columnconfigure(0, weight=1)
+        # ---- Last trigger ------------------------------------------------
+        last_card = self._card(scroller, 1)
+        self._card_label(last_card, "LAST TRIGGER").grid(
+            row=0, column=0, sticky="w", padx=14, pady=(12, 8))
+        self.last_age_label = ctk.CTkLabel(
+            last_card, text="", anchor="e",
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.FAINT)
+        self.last_age_label.grid(row=0, column=1, sticky="e", padx=14,
+                                 pady=(12, 8))
+        self.last_empty_label = ctk.CTkLabel(
+            last_card, text=LAST_EMPTY, anchor="center",
+            font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.FAINT)
+        self.last_empty_label.grid(row=1, column=0, columnspan=2, sticky="ew",
+                                   padx=14, pady=(0, 14))
+        self.last_detail = ctk.CTkFrame(last_card, fg_color="transparent")
+        self.last_detail.grid(row=1, column=0, columnspan=2, sticky="ew",
+                              padx=14, pady=(0, 14))
+        self.last_detail.grid_columnconfigure(0, weight=1)
+        self.last_detail.grid_remove()
+        self.last_phrase_label = ctk.CTkLabel(
+            self.last_detail, text="", anchor="w",
+            font=ui_theme.font(16, "bold"), text_color=ui_theme.TEXT)
+        self.last_phrase_label.grid(row=0, column=0, sticky="w")
+        self.last_pct_label = ctk.CTkLabel(
+            self.last_detail, text="", anchor="e",
+            font=ui_theme.font(22, "bold"), text_color=ui_theme.OK)
+        self.last_pct_label.grid(row=0, column=1, rowspan=2, sticky="ne",
+                                 padx=(8, 0))
+        ctk.CTkLabel(self.last_detail, text="confidence", anchor="e",
+                     font=ui_theme.font(ui_theme.FONT_LABEL),
+                     text_color=ui_theme.FAINT).grid(row=1, column=1,
+                                                     sticky="ne", padx=(8, 0))
+        self.last_meta = ctk.CTkFrame(self.last_detail, fg_color="transparent")
+        self.last_meta.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.keys_holder = ctk.CTkFrame(self.last_meta, fg_color="transparent")
+        self.keys_holder.grid(row=0, column=0)
+        self.last_time_label = ctk.CTkLabel(
+            self.last_meta, text="", anchor="w",
+            font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.MUTED)
+        self.last_time_label.grid(row=0, column=1, padx=(10, 0))
 
-        ctk.CTkLabel(tab, text="Recent", anchor="w",
-                     font=ui_theme.font(12, "bold")).grid(
-            row=3, column=0, sticky="ew", padx=16)
-        self.recent_frame = ctk.CTkScrollableFrame(tab, fg_color="transparent",
-                                                   height=200)
-        self.recent_frame.grid(row=4, column=0, sticky="nsew", padx=16, pady=(2, 6))
+        # ---- Microphone (the live level of the chunk just read) ----------
+        mic_card = self._card(scroller, 2)
+        self._card_label(mic_card, "MICROPHONE").grid(
+            row=0, column=0, sticky="w", padx=14, pady=(12, 8))
+        self.mic_name_label = ctk.CTkLabel(
+            mic_card, text="", anchor="e",
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.FAINT)
+        self.mic_name_label.grid(row=0, column=1, sticky="e", padx=14,
+                                 pady=(12, 8))
+        meter_row = ctk.CTkFrame(mic_card, fg_color="transparent")
+        meter_row.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14,
+                       pady=(0, 14))
+        meter_row.grid_columnconfigure(0, weight=1)
+        self.level_bar = ctk.CTkProgressBar(
+            meter_row, height=8, corner_radius=4, border_width=0,
+            fg_color=ui_theme.SURFACE_2, progress_color=ui_theme.OK)
+        self.level_bar.grid(row=0, column=0, sticky="ew")
+        self.level_bar.set(0)
+        self.level_db_label = ctk.CTkLabel(
+            meter_row, text=LEVEL_OFF, width=44, anchor="e",
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.MUTED)
+        self.level_db_label.grid(row=0, column=1, padx=(10, 0))
+
+        # ---- Recent ------------------------------------------------------
+        recent_card = self._card(scroller, 3)
+        self._card_label(recent_card, "RECENT").grid(
+            row=0, column=0, sticky="w", padx=14, pady=(12, 4))
+        self.clear_button = ctk.CTkButton(
+            recent_card, text="Clear", width=44, height=18, corner_radius=5,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED, border_width=0,
+            font=ui_theme.font(ui_theme.FONT_LABEL),
+            command=self.clear_recent_clicked)
+        self.clear_button.grid(row=0, column=1, sticky="e", padx=10,
+                               pady=(12, 4))
+        self.recent_frame = ctk.CTkFrame(recent_card, fg_color="transparent")
+        self.recent_frame.grid(row=1, column=0, columnspan=2, sticky="ew",
+                               padx=8, pady=(0, 10))
         self.recent_frame.grid_columnconfigure(0, weight=1)
+        self.recent_empty = ctk.CTkLabel(
+            self.recent_frame, text=RECENT_EMPTY, anchor="center",
+            font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.FAINT)
+        self.recent_empty.grid(row=0, column=0, sticky="ew", pady=14)
 
-        self.notice_label = ctk.CTkLabel(tab, text="", anchor="w",
-                                         justify="left", wraplength=400,
-                                         text_color=MUTED)
-        self.notice_label.grid(row=5, column=0, sticky="ew", padx=16, pady=(0, 12))
-        self.notice_label.grid_remove()
+    def _card(self, parent, row):
+        """One design card (surface, 10 px radius) in the scrolling body."""
+        card = ctk.CTkFrame(parent, fg_color=ui_theme.SURFACE,
+                            corner_radius=ui_theme.RADIUS)
+        card.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 12))
+        card.grid_columnconfigure(0, weight=1)
+        return card
+
+    @staticmethod
+    def _card_label(parent, text):
+        """The design's .label: 11 px bold uppercase, muted."""
+        return ctk.CTkLabel(parent, text=text, anchor="w",
+                            font=ui_theme.font(ui_theme.FONT_LABEL, "bold"),
+                            text_color=ui_theme.MUTED)
 
     def _build_editor(self, tab):
         """The Commands tab: the rows, the inline form and the delete confirm."""
@@ -1079,10 +1177,11 @@ class StatusWindow:
         self._render_theme()
         snapshot = self.controller.snapshot()
         self._render_status(snapshot)
-        self._render_commands(snapshot["commands"])
-        self._render_history(snapshot["history"])
+        self._render_banners(snapshot)
+        self._render_last(snapshot)
+        self._render_mic_card()
+        self._render_recent(snapshot["history"])
         self._render_autostart(snapshot)
-        self._render_notice(snapshot)
         self._sync_commands_tab(self._count_commands(snapshot))
         self._paint_editor()
 
@@ -1213,13 +1312,11 @@ class StatusWindow:
         self._dirty = True
 
     def _render_status(self, snapshot):
-        if self._rendered.get("status") != snapshot["status_text"]:
-            self._rendered["status"] = snapshot["status_text"]
-            self.status_label.configure(text=snapshot["status_text"])
-        colour = DOT_COLOURS.get(snapshot["state"], DOT_COLOURS[STATE_PAUSED])
-        if self._rendered.get("dot") != colour:
-            self._rendered["dot"] = colour
-            self.dot_label.configure(text_color=colour)
+        """The state itself: the header (orb/title) and the master switch."""
+        self._assert_main_thread()
+        # The status line moved into the header in v2; `status_text` stays the one
+        # value every test compares with the controller's (L19).
+        self._rendered["status"] = snapshot["status_text"]
         self._render_header(snapshot)
         # Compare with the WIDGET, never with the last snapshot: a click already
         # flips the switch before the controller answers, so a REFUSED start
@@ -1232,8 +1329,8 @@ class StatusWindow:
                 self.listening_switch.select()
             else:
                 self.listening_switch.deselect()
-        # Gate 1 (v2-01): the master switch is disabled on an error; the tray's
-        # Listening item is the retry path until v2-02 adds "Try again".
+        # Gate 1 (v2-01): the master switch is disabled on an error; the
+        # Activity tab's error banner carries the "Try again" retry (v2-02).
         state = "disabled" if snapshot["state"] == STATE_ERROR else "normal"
         if self.listening_switch.cget("state") != state:
             self.listening_switch.configure(state=state)
@@ -1352,59 +1449,291 @@ class StatusWindow:
         self._breathe_step = 0
         self._set_core_size(CORE_SIZE)
 
-    def _render_commands(self, commands):
-        if self._rendered.get("commands") == commands:
+    # ---- the Activity tab's four blocks (v2-02) ---------------------------
+    def _render_banners(self, snapshot):
+        """Rebuild the banner stack only when a banner appears or changes."""
+        self._assert_main_thread()
+        specs = self._banner_specs(snapshot)
+        key = tuple((spec["kind"], spec["text"], spec["retry"], spec["dismiss"])
+                    for spec in specs)
+        if key == self.banner_key:
             return
-        self._rendered["commands"] = commands
-        self.command_labels = []               # drop the old widgets FIRST
-        self._clear(self.commands_frame)
-        if not commands:
-            self.command_labels.append(self._label(self.commands_frame, NO_COMMANDS,
-                                                   MUTED))
-        else:
-            for command in commands:
-                text = (f'{command["phrase"]}  \u2192  {command["hotkey"]}   '
-                        f'confidence {command["min_confidence"]:.2f}   '
-                        f'cooldown {command["cooldown_sec"]:g}s')
-                self.command_labels.append(self._label(self.commands_frame, text))
-        self._place(self.command_labels)
+        self.banner_key = key
+        self.banners = []                      # drop the old widgets FIRST
+        self._clear(self.banners_frame)
+        for row, spec in enumerate(specs):
+            self.banners.append(self._build_banner(spec, row))
 
-    def _render_history(self, history):
-        if self._rendered.get("history") == history:
-            return
-        self._rendered["history"] = history
-        self.recent_labels = []                # drop the old widgets FIRST
-        self._clear(self.recent_frame)
-        for entry in list(history)[-HISTORY_ROWS:][::-1]:   # newest first
-            confidence = entry["confidence"]
-            shown = "\u2014" if confidence is None else f"{confidence:.2f}"
-            text = (f'{self._clock(entry["time"])}  {entry["phrase"]}  '
-                    f'{shown}  {entry["outcome"]}')
-            fired = entry["outcome"] == "fired"
-            self.recent_labels.append(
-                self._label(self.recent_frame, text, ACCENT if fired else MUTED))
-        if not self.recent_labels:
-            self.recent_labels.append(self._label(self.recent_frame, NOTHING_YET,
-                                                  MUTED))
-        self._place(self.recent_labels)
+    @staticmethod
+    def _banner_specs(snapshot):
+        """What the Activity tab must warn about, from the controller's state."""
+        specs = []
+        if snapshot["state"] == STATE_ERROR:
+            message = snapshot["message"] or snapshot["status_text"]
+            specs.append({"kind": "bad",
+                          "text": f"{LISTENING_STOPPED} {message}",
+                          "retry": True, "dismiss": False})
+        mic = snapshot["mic_warning"]
+        if mic and not snapshot["mic_warning_dismissed"]:
+            specs.append({"kind": "warn", "text": mic,
+                          "retry": False, "dismiss": True})
+        for warning in snapshot["warnings"]:
+            if warning == mic:
+                continue                       # the mic banner carries it
+            specs.append({"kind": "warn", "text": warning,
+                          "retry": False, "dismiss": False})
+        return specs
 
-    def _render_notice(self, snapshot):
-        lines = list(snapshot["errors"]) + list(snapshot["warnings"])
-        # The migration's one line (v1-03 N3): a controller field, not a warning,
-        # because a listener start clears `warnings`.
-        if snapshot["autostart_message"]:
-            lines.append(snapshot["autostart_message"])
-        if snapshot["state"] == STATE_ERROR and snapshot["message"]:
-            lines.append(snapshot["message"])
-        text = "\n".join(lines)
-        if self._rendered.get("notice") == text:
+    def _build_banner(self, spec, row):
+        """One design .banner: tinted box, icon, text and an optional action."""
+        self._assert_main_thread()
+        error = spec["kind"] == "bad"
+        banner = ctk.CTkFrame(
+            self.banners_frame, fg_color=ui_theme.BANNER_BG[spec["kind"]],
+            corner_radius=ui_theme.RADIUS, border_width=1,
+            border_color=ui_theme.BANNER_BORDER[spec["kind"]])
+        banner.grid(row=row, column=0, sticky="ew", pady=(0, 10))
+        banner.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(banner, text="!", width=16, height=16, corner_radius=8,
+                     fg_color=ui_theme.BAD if error else ui_theme.WARN,
+                     text_color="#ffffff" if error else "#1a1a1a",
+                     font=ui_theme.font(11, "bold")).grid(
+            row=0, column=0, sticky="n", padx=(10, 8), pady=10)
+        label = ctk.CTkLabel(banner, text=spec["text"], anchor="w",
+                             justify="left", wraplength=300,
+                             font=ui_theme.font(12), text_color=ui_theme.TEXT)
+        label.grid(row=0, column=1, sticky="ew", pady=10)
+        retry = dismiss = None
+        if spec["retry"]:
+            retry = ctk.CTkButton(
+                banner, text=TRY_AGAIN, width=64, height=20, corner_radius=5,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                text_color=ui_theme.ACCENT_2, border_width=0,
+                font=ui_theme.font(ui_theme.FONT_LABEL),
+                command=self.try_again_clicked)
+            retry.grid(row=0, column=2, sticky="e", padx=(4, 10), pady=10)
+        if spec["dismiss"]:
+            dismiss = ctk.CTkButton(
+                banner, text="\u2715", width=18, height=18, corner_radius=5,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                text_color=ui_theme.MUTED, border_width=0,
+                font=ui_theme.font(ui_theme.FONT_LABEL),
+                command=self.dismiss_mic_warning_clicked)
+            dismiss.grid(row=0, column=2, sticky="ne", padx=(4, 6), pady=6)
+        return {"kind": spec["kind"], "frame": banner, "label": label,
+                "retry": retry, "dismiss": dismiss}
+
+    def _render_last(self, snapshot):
+        """The Last-trigger card: phrase, keycaps, pressed-at, the big %."""
+        self._assert_main_thread()
+        last = snapshot["last_trigger"]
+        self._last_trigger = last
+        key = None if last is None else (last.get("phrase"), last.get("hotkey"),
+                                         last.get("confidence"),
+                                         last.get("time"))
+        if key == self._rendered.get("last"):
             return
-        self._rendered["notice"] = text
-        if text:
-            self.notice_label.configure(text=text)
-            self.notice_label.grid()
+        self._rendered["last"] = key
+        if last is None:
+            self.last_detail.grid_remove()
+            self.last_empty_label.grid()
+            self._rendered["age"] = ""
+            self.last_age_label.configure(text="")
+            return
+        self.last_empty_label.grid_remove()
+        self.last_detail.grid()
+        self.last_phrase_label.configure(text=last["phrase"])
+        confidence = last.get("confidence")
+        self.last_pct_label.configure(
+            text="\u2014" if confidence is None else f"{round(confidence * 100)}%")
+        moment = last.get("time")
+        self.last_time_label.configure(
+            text="" if moment is None else "pressed at " + self._clock(moment))
+        self._set_keycaps(last.get("hotkey"))
+        self._render_age()
+
+    def _set_keycaps(self, hotkey):
+        """Draw the hotkey's keycaps once per hotkey (rebuilt only on a change)."""
+        self._assert_main_thread()
+        if hotkey == self._keys_hotkey:
+            return
+        self._keys_hotkey = hotkey
+        self._clear(self.keys_holder)
+        if hotkey:
+            self.keys_frame = widgets.keycaps(self.keys_holder, hotkey)
+            self.keys_frame.grid(row=0, column=0, sticky="w")
         else:
-            self.notice_label.grid_remove()
+            self.keys_frame = None
+
+    def _render_age(self):
+        """The age hint; repainted only when its text changes (at most 1/s)."""
+        self._assert_main_thread()
+        last = self._last_trigger
+        if last is None or last.get("time") is None:
+            text = ""
+        else:
+            text = self._age_text(time.time() - last["time"])
+        if text == self._rendered.get("age"):
+            return
+        self._rendered["age"] = text
+        self.last_age_label.configure(text=text)
+
+    @staticmethod
+    def _age_text(seconds):
+        """The design's age hint: just now / N s ago / N min ago."""
+        age = max(0, round(seconds))
+        if age < 5:
+            return "just now"
+        if age < 60:
+            return f"{age} s ago"
+        return f"{age // 60} min ago"
+
+    def _render_mic_card(self):
+        """The device the app listens on (the same label the header shows)."""
+        self._assert_main_thread()
+        name = self._mic_label()
+        if name == self._rendered.get("mic_name"):
+            return
+        self._rendered["mic_name"] = name
+        self.mic_name_label.configure(text=name)
+
+    def _render_level(self):
+        """Poll the controller's LATEST level (a plain attribute, no snapshot).
+
+        Called from drain while the Activity tab is on screen, so up to 10 times
+        a second: one `set()` and one label, never a whole _render (measured
+        47.6 ms). `self._listening` is the state the last render showed.
+        """
+        self._assert_main_thread()
+        level = self.controller.level if self._listening else None
+        key = None if level is None else round(level, 4)
+        if key == self._rendered.get("level"):
+            return
+        self._rendered["level"] = key
+        if level is None:
+            self.level_bar.set(0)
+            self.level_bar.configure(progress_color=ui_theme.OK)
+            self.level_db_label.configure(text=LEVEL_OFF)
+            return
+        self.level_bar.set(level)
+        self.level_bar.configure(
+            progress_color=ui_theme.WARN if level > LEVEL_HOT else ui_theme.OK)
+        self.level_db_label.configure(text=self._level_db(level))
+
+    @staticmethod
+    def _level_db(level):
+        """0..1 RMS as decibels; the design's en dash for a silent chunk."""
+        if level <= 0:
+            return "\u2013"
+        return f"{max(-96, round(20 * math.log10(level)))} dB"
+
+    def _render_recent(self, history):
+        """The Recent card: up to 20 rows, created once and UPDATED in place."""
+        self._assert_main_thread()
+        entries = list(history)[-HISTORY_ROWS:][::-1]        # newest first
+        key = tuple((entry["time"], entry["phrase"], entry["confidence"],
+                     entry["outcome"], entry.get("hotkey")) for entry in entries)
+        if key == self._rendered.get("recent"):
+            return
+        self._rendered["recent"] = key
+        for index, entry in enumerate(entries):
+            self._update_recent_row(self._recent_row(index), entry)
+        for row in self.recent_rows[len(entries):]:
+            row["frame"].grid_remove()
+        if entries:
+            self.recent_empty.grid_remove()
+        else:
+            self.recent_empty.grid()
+
+    def _recent_row(self, index):
+        """The row widget at `index`, built ONCE and then reused."""
+        while len(self.recent_rows) <= index:
+            self.recent_rows.append(self._build_recent_row(len(self.recent_rows)))
+        return self.recent_rows[index]
+
+    def _build_recent_row(self, index):
+        frame = ctk.CTkFrame(self.recent_frame, fg_color="transparent")
+        frame.grid(row=index, column=0, sticky="ew")
+        frame.grid_columnconfigure(1, weight=1)
+        row = {"frame": frame,
+               "time": ctk.CTkLabel(frame, text="", width=58, anchor="w",
+                                    font=ui_theme.font(ui_theme.FONT_LABEL),
+                                    text_color=ui_theme.FAINT),
+               "phrase": ctk.CTkLabel(frame, text="", anchor="w",
+                                      font=ui_theme.font(),
+                                      text_color=ui_theme.TEXT),
+               "confidence": ctk.CTkLabel(
+                   frame, text="", width=34, anchor="e",
+                   font=ui_theme.font(ui_theme.FONT_LABEL),
+                   text_color=ui_theme.MUTED),
+               "chip": None}
+        row["time"].grid(row=0, column=0, sticky="w", padx=(8, 0), pady=7)
+        row["phrase"].grid(row=0, column=1, sticky="w", padx=(10, 6), pady=7)
+        row["confidence"].grid(row=0, column=2, sticky="e", padx=(0, 10),
+                                pady=7)
+        return row
+
+    def _update_recent_row(self, row, entry):
+        """Give one reused row this entry's four cells (no widget is created)."""
+        self._assert_main_thread()
+        token, chip_text = self._row_outcome(entry)
+        row["frame"].grid()
+        row["time"].configure(text=self._clock(entry["time"]))
+        row["phrase"].configure(
+            text=self._ellipsis(entry["phrase"]),
+            text_color=ui_theme.TEXT if token == "ok" else ui_theme.MUTED)
+        confidence = entry["confidence"]
+        row["confidence"].configure(
+            text="\u2014" if confidence is None else f"{round(confidence * 100)}%")
+        chip = row["chip"]
+        if chip is None:
+            chip = widgets.chip(row["frame"], chip_text, token)
+            chip.grid(row=0, column=3, sticky="e", padx=(0, 8), pady=7)
+            row["chip"] = chip
+        else:
+            chip.configure(text=chip_text, fg_color=ui_theme.CHIP_BG[token],
+                           text_color=ui_theme.TOKENS[token])
+
+    @staticmethod
+    def _row_outcome(entry):
+        """(token, chip text) for one history row (design .chip.*)."""
+        outcome = str(entry["outcome"])
+        if outcome == "fired":
+            keys = "+".join(widgets.hotkey_label(entry.get("hotkey") or ""))
+            return "ok", ("Pressed " + keys).rstrip()
+        if outcome.endswith("cooldown"):
+            return "warn", "Cooldown"
+        return "bad", "Low confidence"
+
+    @staticmethod
+    def _ellipsis(text, limit=RECENT_PHRASE_MAX):
+        """The design's text-overflow: ellipsis for a Recent phrase."""
+        text = str(text)
+        return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+
+    # ---- the Activity tab's actions ---------------------------------------
+    def clear_recent_clicked(self):
+        """The Recent card's Clear link: empty the controller's history."""
+        self._assert_main_thread()
+        self.controller.clear_history()
+
+    def dismiss_mic_warning_clicked(self):
+        """The microphone banner's dismiss: hidden until the next start."""
+        self._assert_main_thread()
+        self.controller.dismiss_mic_warning()
+
+    def try_again_clicked(self):
+        """The error banner's Try again: start on a worker, never on Tk (L31)."""
+        self._assert_main_thread()
+        threading.Thread(target=self._retry_worker, name=TOGGLE_THREAD,
+                         daemon=True).start()
+
+    def _retry_worker(self):
+        """On TOGGLE_THREAD: a start may join a model load; Tk must not wait."""
+        try:
+            self.controller.start_listener()
+        finally:
+            self.request(REQUEST_REFRESH)   # paint the outcome, even after an error
 
     @staticmethod
     def _label(master, text, colour=None):

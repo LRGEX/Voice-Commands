@@ -96,6 +96,14 @@ class AppController:
         self.message = None          # the error text, or "listener ended"
         self.errors = []
         self.warnings = []
+        # The Activity tab's microphone level (v2-02): the LATEST chunk's RMS
+        # only, written by the dispatcher and read by the window's poll. It is
+        # never in `history` and a level event never notifies (no repaint).
+        self.level = None
+        # The phrase-less warning (the v1-01b mic fallback) and the banner's
+        # dismiss, both reset by every listener start.
+        self.mic_warning = None
+        self.mic_warning_dismissed = False
         # The window's read-only view (v0-05): the last loaded commands and the
         # newest events, both written under _run_lock and copied by snapshot().
         self.commands = ()
@@ -271,6 +279,9 @@ class AppController:
         self.warnings = []
         self.last_trigger = None
         self.message = None
+        self.level = None
+        self.mic_warning = None
+        self.mic_warning_dismissed = False
         try:
             model = self._load_model(config.model_path)
         except RuntimeError:
@@ -318,6 +329,7 @@ class AppController:
             self._listener_thread = None
             self.listening = False
             self.command_count = 0
+            self.level = None
             if self.state != STATE_ERROR:
                 self.state = STATE_PAUSED
                 self.message = None
@@ -563,6 +575,7 @@ class AppController:
             self._listener_thread = None
             self.listening = False
             self.command_count = 0
+            self.level = None
             if self.state == STATE_LISTENING:
                 self.state = STATE_PAUSED
                 self.message = ENDED_MESSAGE
@@ -583,7 +596,10 @@ class AppController:
                 self._handle(event)
             except Exception as exc:           # noqa: BLE001 - a bad event is data
                 self.errors.append(f'{event.get("type")}: {exc}')
-            self._notify()
+            # A level event is the meter's data only: it must not repaint the
+            # window (up to 10/s), so it is the one kind without a notify.
+            if event.get("type") != "level":
+                self._notify()
 
     def _handle(self, event):
         kind = event["type"]
@@ -594,10 +610,19 @@ class AppController:
             self.state = STATE_LISTENING
             self.message = None
         elif kind == "triggered":
+            # The Activity tab's Last-trigger card needs when and which hotkey;
+            # the tooltip keeps reading phrase + confidence only (L38).
             self.last_trigger = {"phrase": event["phrase"],
-                                 "confidence": event["confidence"]}
+                                 "hotkey": event.get("hotkey"),
+                                 "confidence": event["confidence"],
+                                 "time": time.time()}
             self._remember(event["phrase"], event.get("hotkey"),
                            event["confidence"], "fired")
+        elif kind == "level":
+            # The LATEST level only (the window polls this plain attribute): a
+            # level arriving after a stop must not light the meter.
+            if self.listening:
+                self.level = event.get("rms")
         elif kind == "ignored":
             # The reason and the confidence come from the listener's event; the
             # window shows "-" when a run does not carry a confidence (v0-05).
@@ -607,11 +632,13 @@ class AppController:
         elif kind == "error":
             self.state = STATE_ERROR
             self.message = event["message"]
+            self.level = None                  # the meter reads "off"
         elif kind == "warning":
             # Not every warning names a command: the microphone warning has no
             # "phrase" key, so the prefix is added only when there is one.
             phrase = event.get("phrase")
             if phrase is None:
+                self.mic_warning = event["message"]
                 self.warnings.append(event["message"])
             else:
                 self.warnings.append(f'{phrase}: {event["message"]}')
@@ -627,6 +654,18 @@ class AppController:
         with self._run_lock:
             self.history.append(entry)
 
+    def clear_history(self):
+        """Empty the Activity tab's Recent list (the design's Clear link)."""
+        with self._run_lock:
+            self.history.clear()
+        self._notify()
+
+    def dismiss_mic_warning(self):
+        """Hide the microphone banner; the next listener start shows it again."""
+        with self._run_lock:
+            self.mic_warning_dismissed = True
+        self._notify()
+
     def snapshot(self):
         """A consistent COPY of everything the window shows; safe from any thread.
 
@@ -641,6 +680,10 @@ class AppController:
                     "command_count": self.command_count,
                     "commands": self.commands,
                     "history": tuple(self.history),
+                    "last_trigger": self.last_trigger,
+                    "level": self.level,
+                    "mic_warning": self.mic_warning,
+                    "mic_warning_dismissed": self.mic_warning_dismissed,
                     "warnings": tuple(self.warnings),
                     "errors": tuple(self.errors),
                     "message": self.message,

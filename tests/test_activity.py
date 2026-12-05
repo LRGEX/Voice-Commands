@@ -1,0 +1,606 @@
+"""The Activity tab (v2-02): banners, Last trigger, live level and Recent.
+
+Real CustomTkinter on the pytest main thread with the root WITHDRAWN: no test
+here maps the window (L27). The microphone level is exercised through the REAL
+Listener on the WAV fixtures with an injected key sender, and through the
+controller's own event queue; no microphone is opened and no key is pressed
+(tests/conftest.py turns both into a hard failure).
+
+The modules this item ADDS (`widgets`) and the window attributes it adds are
+reached through `app_helpers.tray_module` / plain attribute reads, never a
+module-level import, so the regression test below still runs on the pre-fix tree
+(the runner copies this file there): pre-fix the listener emits no "level" event
+at all, which fails as an assertion -- never as a load error (L18).
+"""
+
+import queue
+import re
+import threading
+import time
+
+import pytest
+
+import app_helpers
+from listener import Command, HOTKEY, Listener, PHRASE
+
+ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
+                "min_confidence": 0.9, "cooldown_sec": 3}]
+BAD_COMMAND = [{"phrase": "zorbnic clip that", "hotkey": "alt+c",
+                "min_confidence": 0.9, "cooldown_sec": 3}]
+MIC_WARNING = "microphone 'Headset' not found, using the Windows default"
+PHRASE_WAV_SECONDS = 44160 / 16000
+
+
+def write_settings(path, commands):
+    import json
+
+    path.write_text(json.dumps({"commands": commands}), encoding="utf-8")
+    return path
+
+
+class Sender:
+    """Stand-in for keyboard.press_and_release: records instead of pressing."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, hotkey):
+        self.calls.append(hotkey)
+
+
+def wav_chunks(name):
+    return app_helpers.wav_chunks(name)
+
+
+def drain(events):
+    items = []
+    while True:
+        try:
+            items.append(events.get_nowait())
+        except queue.Empty:
+            return items
+
+
+def level_events(model, chunks):
+    """Every "level" event one run of `chunks` reported, in order."""
+    events = queue.Queue()
+    Listener(events=events, send_key=Sender(), audio_source=chunks,
+             model=model).run()
+    return [event["rms"] for event in drain(events) if event["type"] == "level"]
+
+
+# ---- fixtures (the same shape as tests/test_window.py) --------------------
+
+@pytest.fixture(scope="session")
+def shared_root():
+    return app_helpers.tk_root()
+
+
+@pytest.fixture
+def controller(tmp_path, model):
+    made = app_helpers.make_controller(tmp_path / "settings.json", model)
+    yield made
+    made.exit()
+
+
+@pytest.fixture
+def windows(shared_root):
+    made = []
+
+    def build(made_controller, own_root=False, **kwargs):
+        window = app_helpers.make_window(
+            made_controller, root=None if own_root else shared_root, **kwargs)
+        made.append((window, own_root))
+        return window
+
+    yield build
+    for window, own_root in made:
+        if own_root:
+            window.close()
+        else:
+            app_helpers.discard_window(window, shared_root)
+
+
+def drained(window, predicate, timeout=10.0):
+    """Drain on the main thread until `predicate()` holds."""
+    def check():
+        window.drain()
+        return predicate()
+
+    return app_helpers.wait_until(check, timeout=timeout, step=0.02)
+
+
+# ---- the regression: the listener reports the input level -----------------
+
+def test_V2_02_LEVEL_REG_reports_the_input_level(model):
+    """REGRESSION: V2_02_LEVEL_REG -- a WAV run reports its input level.
+
+    The listener measures each chunk it ALREADY reads and emits
+    {"type": "level", "rms": 0..1} at most 10 times per second of audio (the cap
+    counts frames, because a fixture decodes ~46x faster than real time). Pre-fix
+    it looks at no sample at all, so there is no level event: an assertion, never
+    a load error.
+    """
+    levels = level_events(model, wav_chunks("phrase.wav"))
+
+    assert levels, "the listener reported no input level"
+    assert len(levels) <= 10 * PHRASE_WAV_SECONDS, levels
+    assert all(0.0 <= level <= 1.0 for level in levels), levels
+    # phrase.wav is speech for four chunks and silence for the rest: the level
+    # must separate them, and a silent chunk is near zero.
+    assert max(levels) > 0.05, levels
+    assert min(levels) < 0.01, levels
+
+
+def test_the_level_events_leave_the_recognition_result_alone(model):
+    """Filtering the level events out gives exactly the pre-v2 event sequence."""
+    events = queue.Queue()
+    sender = Sender()
+    Listener(events=events, send_key=sender, audio_source=wav_chunks("phrase.wav"),
+             model=model).run()
+
+    kinds = [event["type"] for event in drain(events) if event["type"] != "level"]
+    assert kinds == ["listening", "triggered", "stopped"]
+    assert sender.calls == ["alt+c"]
+
+
+def test_the_level_work_is_under_a_millisecond_per_chunk():
+    """The RMS of one real 8000-frame chunk costs well under the 1 ms budget."""
+    listener = app_helpers.tray_module("listener")
+    chunk = next(iter(wav_chunks("phrase.wav")))
+    assert len(chunk) == 16000              # 8000 int16 samples, the mic block
+
+    timings = []
+    for _ in range(10):
+        started = time.perf_counter()
+        level = listener.input_level(chunk)
+        timings.append(time.perf_counter() - started)
+
+    assert 0.0 < level < 1.0
+    assert min(timings) < 0.001, f"level work took {min(timings) * 1000:.2f} ms"
+
+
+# ---- the controller keeps the latest level, and never notifies ------------
+
+class _QuietRun:
+    """A listener that reports nothing: the test drives the event queue itself."""
+
+    def __init__(self, stop_event):
+        self.stop_event = stop_event
+
+    def run(self):
+        self.stop_event.wait(5.0)
+
+
+def make_quiet_controller(settings_path, model):
+    """A real controller whose run emits no event until the test puts one."""
+    controller_module = app_helpers.tray_module("controller")
+
+    def factory(config, events, stop_event):
+        return _QuietRun(stop_event)
+
+    controller = controller_module.AppController(settings_path=settings_path,
+                                                 listener_factory=factory)
+    controller.use_model(model)
+    return controller
+
+
+def test_the_controller_keeps_only_the_latest_level_and_never_notifies(tmp_path,
+                                                                      model):
+    """levels are data, not state changes: one value kept, zero subscriber calls."""
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        seen = []
+        controller.subscribe(lambda: seen.append(1))
+
+        for level in (0.1, 0.2, 0.3):
+            controller.events.put({"type": "level", "rms": level})
+        assert app_helpers.wait_until(lambda: controller.level == 0.3)
+        time.sleep(0.3)                      # the dispatcher's next poll is idle
+        assert controller.level == 0.3, "a level event kept more than the latest"
+        assert seen == [], "a level event notified the subscribers"
+        assert controller.snapshot()["level"] == 0.3
+        assert controller.snapshot()["history"] == ()
+
+        # A stop clears it: the meter reads "off" while paused.
+        assert controller.stop_listener() is True
+        assert controller.level is None
+    finally:
+        controller.exit()
+
+
+def test_an_error_event_clears_the_level(tmp_path, model):
+    """A dead stream must not leave the meter showing the last level it had."""
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        controller.events.put({"type": "level", "rms": 0.4})
+        assert app_helpers.wait_until(lambda: controller.level == 0.4)
+
+        controller.events.put({"type": "error", "message": "audio device lost"})
+
+        assert app_helpers.wait_until(lambda: controller.state == "error")
+        assert controller.level is None
+    finally:
+        controller.exit()
+
+
+def test_clear_history_empties_only_the_history(tmp_path, model):
+    """The Recent card's Clear: the rows go, the rest of the state stays."""
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        controller.events.put({"type": "triggered", "phrase": PHRASE,
+                               "hotkey": "alt+c", "confidence": 1.0})
+        assert app_helpers.wait_until(lambda: len(controller.snapshot()["history"]) == 1)
+
+        controller.clear_history()
+
+        assert controller.snapshot()["history"] == ()
+        assert controller.last_trigger["phrase"] == PHRASE
+        assert controller.state == "listening"
+    finally:
+        controller.exit()
+
+
+# ---- the window's level meter --------------------------------------------
+
+def test_a_level_event_repaints_nothing(tmp_path, model, windows):
+    """A level must not run _render (measured 47.6 ms) nor queue a request."""
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        drained(window, lambda: window.status_text == controller.status_text)
+        renders = []
+        real = window._render
+
+        def counting():
+            renders.append(1)
+            real()
+
+        window._render = counting
+        controller.events.put({"type": "level", "rms": 0.5})
+        assert app_helpers.wait_until(lambda: controller.level == 0.5)
+        assert window.requests.empty(), "a level event queued a full refresh"
+
+        window.drain()
+
+        assert renders == [], "a level event repainted the whole window"
+    finally:
+        controller.exit()
+
+
+def test_the_meter_shows_db_and_turns_warn_above_the_threshold(tmp_path, model,
+                                                               windows):
+    """-6 dB at half scale, warn above 85 %, "off" while not listening."""
+    window_module = app_helpers.tray_module("window")
+    ui_theme = app_helpers.tray_module("ui_theme")
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    window = windows(controller)
+    try:
+        window.drain()
+        assert window.level_db_label.cget("text") == window_module.LEVEL_OFF
+        assert window.level_bar.get() == 0
+
+        window._listening = True                 # what _render_status sets
+        controller.level = 0.5
+        window._render_level()
+        assert abs(window.level_bar.get() - 0.5) < 1e-6
+        assert window.level_db_label.cget("text") == "-6 dB"
+        assert window.level_bar.cget("progress_color") == ui_theme.OK
+
+        controller.level = 0.9
+        window._render_level()
+        assert window.level_db_label.cget("text") == "-1 dB"
+        assert window.level_bar.cget("progress_color") == ui_theme.WARN
+
+        window._listening = False                # paused: the meter is off
+        window._render_level()
+        assert window.level_db_label.cget("text") == window_module.LEVEL_OFF
+        assert window.level_bar.get() == 0
+    finally:
+        controller.exit()
+
+
+def test_only_a_visible_activity_tab_polls_the_level(tmp_path, model, windows):
+    """drain polls the latest level only while the window shows the Activity tab."""
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    window = windows(controller)
+    try:
+        window.drain()
+        window._listening = True                 # the state the last render showed
+        controller.level = 0.4
+
+        # Hidden (never mapped, L27): an idle drain must not touch the meter.
+        window.drain()
+        assert window.level_bar.get() == 0
+
+        # On screen on the Activity tab -- simulated, the window is not mapped.
+        window._visible = True
+        window.drain()
+        assert abs(window.level_bar.get() - 0.4) < 1e-6
+
+        # Another tab: no polling again.
+        window.current_tab = app_helpers.tray_module("window").COMMANDS_TAB
+        controller.level = 0.6
+        window.drain()
+        assert abs(window.level_bar.get() - 0.4) < 1e-6
+    finally:
+        controller.exit()
+
+
+# ---- banners --------------------------------------------------------------
+
+def test_the_error_banner_offers_try_again_and_it_restarts(tmp_path, model, windows):
+    """An error shows "Listening stopped." + Try again, and a click retries."""
+    path = write_settings(tmp_path / "bad.json", BAD_COMMAND)
+    controller = app_helpers.make_controller(path, model,
+                                             chunks=app_helpers.never_ending_audio)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "error", timeout=5)
+        assert drained(window, lambda: bool(window.banner_texts))
+
+        error = window.banners[0]
+        assert error["kind"] == "bad"
+        assert error["retry"] is not None, "the error banner has no Try again"
+        assert error["label"].cget("text").startswith("Listening stopped.")
+
+        write_settings(path, ONE_COMMAND)        # the user fixes settings.json
+        window.try_again_clicked()
+
+        assert app_helpers.wait_until(lambda: controller.listening, timeout=10)
+        assert drained(window, lambda: window.banner_texts == [])
+    finally:
+        controller.exit()
+
+
+def test_the_microphone_warning_banner_dismisses_and_returns_on_a_restart(
+        tmp_path, model, windows):
+    """The v1-01b mic fallback becomes a dismissible warn banner."""
+    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        assert drained(window, lambda: window.status_text == controller.status_text)
+        assert window.banner_texts == []
+
+        controller.events.put({"type": "warning", "message": MIC_WARNING})
+        assert drained(window, lambda: window.banner_texts == [MIC_WARNING])
+        assert window.banners[0]["kind"] == "warn"
+        assert window.banners[0]["dismiss"] is not None
+        # The tray keeps its one-line warning too (L38: the tooltip is unchanged).
+        assert MIC_WARNING in controller.tooltip
+
+        window.dismiss_mic_warning_clicked()
+        assert drained(window, lambda: window.banner_texts == [])
+        assert controller.snapshot()["mic_warning_dismissed"] is True
+
+        # The next start resets everything, so nothing stays silently dismissed.
+        assert controller.stop_listener() is True
+        assert controller.start_listener() is True
+        snapshot = controller.snapshot()
+        assert snapshot["mic_warning"] is None
+        assert snapshot["mic_warning_dismissed"] is False
+    finally:
+        controller.exit()
+
+
+def test_one_banner_per_skipped_phrase_names_the_unknown_word(tmp_path, model,
+                                                              windows):
+    """An unlearnable phrase gets its own warn banner, phrase and word named."""
+    path = write_settings(tmp_path / "unknown.json", BAD_COMMAND)
+    controller = app_helpers.make_controller(path, model,
+                                             chunks=app_helpers.never_ending_audio)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert drained(window, lambda: bool(window.banner_texts))
+
+        warn = [banner for banner in window.banners if banner["kind"] == "warn"]
+        assert len(warn) == 1, window.banner_texts
+        text = warn[0]["label"].cget("text")
+        assert "zorbnic" in text and "zorbnic clip that" in text
+        assert "no command left" in controller.message
+    finally:
+        controller.exit()
+
+
+# ---- the Last-trigger card ----------------------------------------------
+
+def test_the_last_trigger_card_is_empty_before_any_trigger(controller, windows):
+    """Before a trigger: the design's invitation, no detail row, no age."""
+    window_module = app_helpers.tray_module("window")
+    window = windows(controller)
+    window.drain()
+
+    assert window.last_empty_label.grid_info() != {}
+    assert window.last_empty_label.cget("text") == window_module.LAST_EMPTY
+    assert window.last_detail.grid_info() == {}
+    assert window.last_age_label.cget("text") == ""
+
+
+def test_a_fired_wav_fills_the_last_trigger_card(tmp_path, model, windows):
+    """phrase, the keycaps, "pressed at HH:MM:SS", the big % and the age."""
+    widgets = app_helpers.tray_module("widgets")
+    ui_theme = app_helpers.tray_module("ui_theme")
+    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
+    controller = app_helpers.make_controller(
+        path, model, chunks=lambda: wav_chunks("phrase.wav"))
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(
+            lambda: len(controller.snapshot()["history"]) >= 1, timeout=10)
+        window.drain()
+
+        assert window.last_empty_label.grid_info() == {}
+        assert window.last_detail.grid_info() != {}
+        assert window.last_phrase_label.cget("text") == PHRASE
+        assert window.last_pct_label.cget("text") == "100%"
+        assert window.last_pct_label.cget("text_color") == ui_theme.OK
+        assert re.match(r"pressed at \d\d:\d\d:\d\d",
+                        window.last_time_label.cget("text"))
+        assert window.keys_frame is not None
+        assert widgets.keycap_texts(window.keys_frame) == ["Alt", "C"]
+        assert window.last_age_label.cget("text") == "just now"
+    finally:
+        controller.exit()
+
+
+@pytest.mark.parametrize("seconds, text", [(2, "just now"), (9, "9 s ago"),
+                                           (95, "1 min ago"), (600, "10 min ago")])
+def test_the_age_hint_wording(seconds, text):
+    """The design's tickAgo wording, including the 60 s roll-over."""
+    window_module = app_helpers.tray_module("window")
+    assert window_module.StatusWindow._age_text(seconds) == text
+
+
+# ---- the Recent card -----------------------------------------------------
+
+def test_the_recent_chips_name_the_outcome_and_its_colour(controller, windows):
+    """fired -> ok "Pressed Alt+C", cooldown -> warn, low confidence -> bad."""
+    ui_theme = app_helpers.tray_module("ui_theme")
+    window = windows(controller)
+    moment = time.time()
+    with controller._run_lock:
+        # Oldest first, as the controller appends them.
+        controller.history.extend([
+            {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
+             "confidence": 0.4, "outcome": "ignored: low-confidence"},
+            {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
+             "confidence": 1.0, "outcome": "ignored: cooldown"},
+            {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
+             "confidence": 1.0, "outcome": "fired"},
+        ])
+    window.drain()
+
+    rows = window.recent_rows
+    assert len(rows) == 3, rows
+    assert [row["chip"].cget("text") for row in rows] == [
+        "Pressed Alt+C", "Cooldown", "Low confidence"]
+    assert [row["confidence"].cget("text") for row in rows] == ["100%", "100%", "40%"]
+    for row, token in zip(rows, ("ok", "warn", "bad")):
+        assert row["chip"].cget("fg_color") == ui_theme.CHIP_BG[token]
+        assert row["chip"].cget("text_color") == ui_theme.TOKENS[token]
+    # An ignored row's phrase is muted, a fired one is normal text.
+    assert rows[0]["phrase"].cget("text_color") == ui_theme.TEXT
+    assert rows[1]["phrase"].cget("text_color") == ui_theme.MUTED
+    assert rows[2]["phrase"].cget("text_color") == ui_theme.MUTED
+
+
+def test_clear_empties_the_recent_card(controller, windows):
+    """The Clear link empties the controller's history and the rows go away."""
+    window_module = app_helpers.tray_module("window")
+    window = windows(controller)
+    with controller._run_lock:
+        controller.history.append({"time": time.time(), "phrase": PHRASE,
+                                   "hotkey": "alt+c", "confidence": 1.0,
+                                   "outcome": "fired"})
+    window.drain()
+    assert len(window.recent_rows) == 1
+    assert window.recent_rows[0]["frame"].grid_info() != {}
+    assert window.recent_empty.grid_info() == {}
+
+    window.clear_recent_clicked()
+    window.drain()
+
+    assert controller.snapshot()["history"] == ()
+    assert window.recent_rows[0]["frame"].grid_info() == {}
+    assert window.recent_empty.grid_info() != {}
+    assert window.recent_empty.cget("text") == window_module.RECENT_EMPTY
+
+
+def test_twenty_one_events_show_twenty_rows_newest_first_and_reuse_them(controller,
+                                                                       windows):
+    """20 of 21 rows, newest first; a later event keeps every existing widget."""
+    window = windows(controller)
+    with controller._run_lock:
+        for index in range(21):
+            controller.history.append({"time": 0.0, "phrase": f"phrase {index}",
+                                       "hotkey": "alt+c", "confidence": 1.0,
+                                       "outcome": "fired"})
+    window.drain()
+
+    rows = window.recent_rows
+    assert len(rows) == 20, len(rows)
+    assert rows[0]["phrase"].cget("text") == "phrase 20"
+    assert rows[-1]["phrase"].cget("text") == "phrase 1"
+    first = [id(row["frame"]) for row in rows]
+
+    with controller._run_lock:
+        controller.history.append({"time": 0.0, "phrase": "phrase 21",
+                                   "hotkey": "alt+c", "confidence": 1.0,
+                                   "outcome": "fired"})
+    window.request("refresh")
+    window.drain()
+
+    assert len(window.recent_rows) == 20
+    assert [id(row["frame"]) for row in window.recent_rows] == first
+    assert window.recent_rows[0]["phrase"].cget("text") == "phrase 21"
+
+
+def test_a_long_phrase_is_ellipsized(controller, windows):
+    """The design's ellipsis: a phrase wider than the row is cut with "...".
+    """
+    window_module = app_helpers.tray_module("window")
+    window = windows(controller)
+    long_phrase = "the weather is nice today and tomorrow as well"
+    with controller._run_lock:
+        controller.history.append({"time": 0.0, "phrase": long_phrase,
+                                   "hotkey": "alt+c", "confidence": 1.0,
+                                   "outcome": "fired"})
+    window.drain()
+
+    shown = window.recent_rows[0]["phrase"].cget("text")
+    assert len(shown) == window_module.RECENT_PHRASE_MAX
+    assert shown.endswith("\u2026")
+    assert shown == long_phrase[:window_module.RECENT_PHRASE_MAX - 1] + "\u2026"
+
+
+# ---- the shared widgets and the tints ------------------------------------
+
+def test_the_keycaps_helper_draws_the_design_labels(controller, windows):
+    """ctrl+shift+f1 -> Ctrl, Shift, F1, separated by "+"."""
+    widgets = app_helpers.tray_module("widgets")
+    window = windows(controller)
+
+    frame = widgets.keycaps(window.activity_tab, "ctrl+shift+f1")
+
+    assert widgets.keycap_texts(frame) == ["Ctrl", "Shift", "F1"]
+    assert [child.cget("text") for child in frame.winfo_children()] == [
+        "Ctrl", "+", "Shift", "+", "F1"]
+    assert widgets.pretty_key("space") == "Space"
+    assert widgets.pretty_key("m") == "M"
+    assert widgets.pretty_key("esc") == "Esc"
+
+
+def test_the_theme_tints_are_the_design_color_mix_values():
+    """Every precomputed tint equals its design color-mix() recomputed."""
+    ui_theme = app_helpers.tray_module("ui_theme")
+
+    def mix(base, token, share):
+        def channels(one_base, one_token):
+            values = []
+            for index in (1, 3, 5):
+                values.append(round(share * int(one_token[index:index + 2], 16)
+                                    + (1 - share) * int(one_base[index:index + 2], 16)))
+            return "".join(f"{value:02x}" for value in values)
+
+        return tuple("#" + channels(base[mode], token[mode])
+                     for mode in (0, 1))
+
+    for token in ("ok", "warn", "bad"):
+        source = ui_theme.TOKENS[token]
+        banner = mix(ui_theme.SURFACE, source, 0.12)
+        assert ui_theme.BANNER_BG[token] == banner
+        assert ui_theme.BANNER_BORDER[token] == mix(banner, source, 0.35)
+        assert ui_theme.CHIP_BG[token] == mix(ui_theme.SURFACE, source, 0.14)
