@@ -92,3 +92,5 @@
   Measure the FIRST call in a fresh process (cold `keyboard.parse_hotkey` ~110 ms). (v1-01a auditors)
 - L35 Pin the PRODUCTION wiring (app.py → build_listener(model=…)), not only an injected factory; re-check an editor's
   target at Save time (the list can change under an open form). (v1-01a auditor)
+- L36 A measured number in a result names its conditions (model loaded? listening? cold/warm). Never use
+  `start`/GUI or a real Start.bat run in a role (old L27/L29, archived). (spot check v0-05)
