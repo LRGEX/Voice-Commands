@@ -32,6 +32,11 @@ from listener import (COOLDOWN_SEC, HOTKEY, MIC_DEVICE, MIN_CONFIDENCE,
                       MODEL_PATH, PHRASE, Command, default_commands)
 
 DEFAULT_VERSION = 1
+# The window's appearance (v2-01). CustomTkinter stores a mode, and
+# get_appearance_mode() only ever reports "Light"/"Dark" (customtkinter
+# __init__.py:60-65), so "system" is remembered here and resolved by Tk.
+THEMES = ("dark", "light", "system")
+DEFAULT_THEME = "dark"
 SETTINGS_FOLDER = "VoiceCommands"
 SETTINGS_FILE = "settings.json"
 # lowercase letters, single spaces, apostrophes; anchored by fullmatch below.
@@ -47,6 +52,7 @@ class Settings:
     version: int = DEFAULT_VERSION
     mic_device: int | str | None = MIC_DEVICE
     model_path: str = MODEL_PATH
+    theme: str = DEFAULT_THEME
 
 
 def default_path():
@@ -94,6 +100,13 @@ def _cooldown_problem(value):
     if not _is_number(value) or value < 0:
         return "must be a number 0 or more"
     return None
+
+
+def _theme_problem(value):
+    """One rule: a stored theme is one of THEMES (anything else -> default)."""
+    if value in THEMES:
+        return None
+    return f"must be one of {', '.join(THEMES)}, using the default"
 
 
 def _mic_problem(value):
@@ -206,7 +219,13 @@ def load(path=None):
                         # unknown keys are ignored; version is kept as stored.
                         version=data.get("version", DEFAULT_VERSION),
                         mic_device=data.get("mic_device", MIC_DEVICE),
-                        model_path=data.get("model_path", MODEL_PATH))
+                        model_path=data.get("model_path", MODEL_PATH),
+                        # an old file without the key loads as the default (v2-01)
+                        theme=data.get("theme", DEFAULT_THEME))
+    theme_problem = _theme_problem(settings.theme)
+    if theme_problem is not None:
+        errors.append(f"theme {theme_problem}")
+        settings.theme = DEFAULT_THEME
     mic_problem = _mic_problem(settings.mic_device)
     if mic_problem is not None:
         errors.append(f"mic_device {mic_problem}, using the default")
@@ -244,5 +263,6 @@ def _as_dict(settings):
         "version": settings.version,
         "mic_device": settings.mic_device,
         "model_path": settings.model_path,
+        "theme": settings.theme,
         "commands": [dataclasses.asdict(command) for command in settings.commands],
     }

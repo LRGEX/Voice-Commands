@@ -31,13 +31,12 @@ Measured in the installed CustomTkinter 6.0.0
     command name (`root.tk.call(name)` runs the same handler).
 
 Commands editor (v1-01a), same installed CustomTkinter 6.0.0:
-  * `CTkTabview.add(name)` returns the tab's frame (ctk_tabview.py:384 ->
-    insert at :359); a tab's contents are ordinary widgets in that frame.
-  * A tab is only "clicked" through its segmented button: `CTkTabview.set(name)`
-    calls `CTkSegmentedButton.set` WITHOUT `from_button_callback`, and only that
-    flag runs the command (ctk_segmented_button.py:378-400). So `set()` selects
-    the tab silently and the window's own `show_commands_tab()` then runs the
-    same handler a click does.
+  * The editor lived in a `CTkTabview` until v2-01 replaced it with the design's
+    `CTkSegmentedButton` + three plain frames; the widget fact is the same and
+    is measured on the segmented button itself: `set(value)` WITHOUT
+    `from_button_callback` does not run the command (ctk_segmented_button.py:
+    378-400), so `show_commands_tab()` sets the segment silently and then runs
+    the window's own handler, exactly what a click runs.
   * `CTkEntry(textvariable=...)` binds the variable and traces it
     (ctk_entry.py:38, 75-76, 90); `StringVar.trace_add("write", cb)` (tkinter,
     https://docs.python.org/3/library/tkinter.html#tkinter.Variable) then fires
@@ -61,6 +60,23 @@ Microphone picker (v1-01b), same installed CustomTkinter 6.0.0:
     happens when this module is imported (listener.py imports it at line 48),
     while the first `query_devices()` is measured 0.2 ms. Refresh re-initializes
     PortAudio (57-262 ms), so it runs on DEVICES_THREAD through the controller.
+
+The v2 shell (v2-01), MEASURED in the same CustomTkinter 6.0.0:
+  * `CTkSegmentedButton.set(value)` does NOT run the command (:378-400, only a
+    real click passes `from_button_callback`); `configure(values=[...])` keeps
+    `_current_value` stale, so a changed "Commands (n)" label needs a second
+    `set()` of the selected value.
+  * `ctk.set_appearance_mode("system")` is accepted, but `get_appearance_mode()`
+    only ever reports "Light"/"Dark" (customtkinter/__init__.py:60-65); a tuple
+    colour repaints live when the mode changes.
+  * `root.iconbitmap(path)` sets `_iconbitmap_method_called`, so CTk's
+    `after(200, _windows_set_titlebar_icon)` (ctk_tk.py:74) leaves it alone;
+    `iconphoto` does not, and is silently replaced (ctk_tk.py:62, 240-247).
+    Tk documents iconbitmap for Windows .ico icons:
+    https://docs.python.org/3/library/tkinter.html#tkinter.Wm.wm_iconbitmap
+  * A CTk root ALWAYS has a pending `after` job (the AppearanceModeTracker's
+    30 ms loop, appearance_mode_tracker.py:11/35/92), so an animation is pinned
+    by ITS job id, never by "after info is empty".
 """
 
 import gc
@@ -73,13 +89,15 @@ import tkinter
 import customtkinter as ctk
 
 import autostart
+import icons
 import settings
+import ui_theme
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
 from listener import input_device_names, unknown_words
 
 TITLE = "Voice Commands"
-GEOMETRY = "460x700"       # the whole inline form fits (item cap ~720)
-MIN_SIZE = (400, 440)
+GEOMETRY = "480x660"       # the v2 window (design/ui-v2.html .window)
+MIN_SIZE = (440, 560)
 DRAIN_MS = 100           # the drain timer: idle drain does no work at all
 HISTORY_ROWS = 20        # newest first, out of the controller's 50
 TOGGLE_THREAD = "vcv-toggle"
@@ -88,8 +106,9 @@ APPLY_THREAD = "vcv-apply"
 DEVICES_THREAD = "vcv-devices"
 MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
 
-STATUS_TAB = "Status"
+ACTIVITY_TAB = "Activity"
 COMMANDS_TAB = "Commands"
+SETTINGS_TAB = "Settings"
 CHECKING_MODEL = "checking the model\u2026"
 MODEL_FAILED = "the model could not be loaded: "
 VOCABULARY_WARNING = "the model does not know: "
@@ -99,10 +118,44 @@ DELETE_LAST_REASON = "at least one command is needed, so this one cannot be dele
 FORM_ADD_TITLE = "Add command"
 FORM_EDIT_TITLE = "Edit command"
 
-ACCENT = "#3b8ed0"       # the one accent colour: a fired trigger, the status dot
-MUTED = "#8c8c8c"
-WARNING = "#d28b26"
-DOT_COLOURS = {STATE_LISTENING: "#2ea043", STATE_PAUSED: MUTED, STATE_ERROR: "#c82828"}
+# ---- the header (v2-01) ---------------------------------------------------
+TITLE_LISTENING = "Listening"
+TITLE_PAUSED = "Paused"
+TITLE_ERROR = "Microphone problem"
+HEADER_TITLES = {STATE_LISTENING: TITLE_LISTENING, STATE_PAUSED: TITLE_PAUSED,
+                 STATE_ERROR: TITLE_ERROR}
+HEADER_PAUSED_HINT = "Turn on to listen for your commands"
+ORB_SIZE = 42
+CORE_SIZE = 14
+BREATHE_MS = 150          # <= 10 frames/s (the item's cap); 16 frames = 2.4 s
+BREATHE_FRAMES = 16       # the design's 2.4 s breathe at 150 ms per frame
+BREATHE_MIN = 0.72        # `@keyframes breathe { 50% { transform: scale(.72) } }`
+FOOTER_OFFLINE = "Offline \u00b7 nothing leaves this PC"
+FOOTER_TRAY = "Close hides to tray"
+
+# The design's state colours (ui_theme ok/warn/bad), as (light, dark) tuples.
+ACCENT = ui_theme.ACCENT  # the one accent colour: a fired trigger
+MUTED = ui_theme.MUTED
+WARNING = ui_theme.WARN
+DOT_COLOURS = {STATE_LISTENING: ui_theme.OK, STATE_PAUSED: ui_theme.MUTED,
+               STATE_ERROR: ui_theme.BAD}
+ORB_COLOURS = {STATE_LISTENING: ui_theme.ORB_OK, STATE_PAUSED: ui_theme.ORB_WARN,
+               STATE_ERROR: ui_theme.ORB_BAD}
+CORE_COLOURS = {STATE_LISTENING: ui_theme.OK, STATE_PAUSED: ui_theme.WARN,
+                STATE_ERROR: ui_theme.BAD}
+# The Settings tab's theme control: label -> the stored value.
+THEME_VALUES = {"Dark": "dark", "Light": "light", "System": "system"}
+THEME_LABELS = {value: label for label, value in THEME_VALUES.items()}
+# A theme pick is applied live and saved through the serialised apply (L32); when
+# it cannot be saved the live mode is put back and the reason is shown, so the
+# window never claims a theme the file does not hold (audit m4).
+THEME_NOT_SAVED = "the theme was not saved"
+THEME_BROKEN_SETTINGS = ("the theme was not saved: settings.json could not be "
+                         "loaded, so nothing may be written over it")
+THEME_SAVE_RUNNING = ("the theme was not saved: a save is already running, so "
+                      "pick it again in a moment")
+THEME_NOT_LOADED = ("the theme was not saved: the settings are still loading, "
+                    "so pick it again in a moment")
 NO_COMMANDS = "No commands loaded yet \u2014 turn Listening on"
 NOTHING_YET = "nothing yet"
 
@@ -163,12 +216,35 @@ class StatusWindow:
         self._closed = False
         self._dirty = True
         self._exit_requested = False
-        ctk.set_appearance_mode("dark")
-        self.root = ctk.CTk() if root is None else root
+        # The v2 shell (v2-01): the visible tab, the appearance and the breathe.
+        self.current_tab = ACTIVITY_TAB
+        # The saved theme arrives WITH the settings the controller loads (the
+        # window must never resolve the real %APPDATA% path itself); until then
+        # the design's default is shown.
+        self.current_theme = settings.DEFAULT_THEME
+        self.theme_selector = None      # built with the Settings panel
+        self._visible = False
+        self._listening = False
+        self._breathe_job = None
+        self._breathe_step = 0
+        self._breathe_size = CORE_SIZE
+        self._theme_loaded = False      # the loaded theme was adopted once
+        self.theme_message = ""         # a theme pick that could not be saved
+        # The appearance mode must be set before a CTk root exists (CTk reads it
+        # when it builds); the saved one follows on the first render that sees
+        # the loaded settings.
+        ctk.set_appearance_mode(self.current_theme)
+        # The design's --win is the CTk root's fg_color (ui-v2.html:12).
+        self.root = ctk.CTk(fg_color=ui_theme.WIN) if root is None else root
         self.root.title(TITLE)
         self.root.geometry(GEOMETRY)
         self.root.minsize(*MIN_SIZE)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        try:
+            # iconbitmap is the route CTk's after(200) job respects (see above).
+            self.root.iconbitmap(icons.window_icon_path())
+        except tkinter.TclError:
+            pass                        # an icon is cosmetic, never fatal
         self._build()
         self.root.withdraw()
         controller.subscribe(self.on_state_changed)
@@ -183,6 +259,11 @@ class StatusWindow:
     @property
     def dot_colour(self):
         return self._rendered.get("dot", MUTED)
+
+    @property
+    def orb_colour(self):
+        """The header orb's background (the tint of the state colour)."""
+        return self._rendered.get("orb", ORB_COLOURS[STATE_PAUSED])
 
     # ---- what other threads may call: queue only --------------------------
     def request(self, kind):
@@ -236,11 +317,15 @@ class StatusWindow:
         self._assert_main_thread()
         self.root.deiconify()
         self.root.lift()
+        self._visible = True
+        self._sync_breathe()
 
     def hide(self):
         """The close button: hide to the tray, keep listening."""
         self._assert_main_thread()
         self.root.withdraw()
+        self._visible = False
+        self._sync_breathe()
 
     def close(self):
         """Stop the Tk loop and destroy the root; safe to call twice."""
@@ -256,6 +341,8 @@ class StatusWindow:
             except Exception:                  # noqa: BLE001 - a job that already ran
                 pass
         self._poll_job = None
+        self._breathe_job = None
+        icons.discard_window_icon()      # the temp .ico; a failed delete is ignored
         self.root.quit()
         self.root.destroy()
         # The destroyed widgets' Tk objects (a font cycle each) die here, on
@@ -264,20 +351,117 @@ class StatusWindow:
 
     # ---- the widgets -------------------------------------------------------
     def _build(self):
+        """The v2 frame: header, segmented tabs, body with three panels, footer."""
         self._assert_main_thread()
         self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_rowconfigure(0, weight=1)
-        # ctk_tabview.add(name) returns the tab's frame (ctk_tabview.py:384).
-        self.tabs = ctk.CTkTabview(self.root, command=self._on_tab_changed)
-        self.tabs.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        self._build_status(self.tabs.add(STATUS_TAB))
-        self._build_editor(self.tabs.add(COMMANDS_TAB))
+        self.root.grid_rowconfigure(2, weight=1)      # the body grows
+        self._build_header(self.root)
+        self._build_tabs(self.root)
+        self.body = ctk.CTkFrame(self.root, fg_color="transparent")
+        self.body.grid(row=2, column=0, sticky="nsew")
+        self.body.grid_columnconfigure(0, weight=1)
+        self.body.grid_rowconfigure(0, weight=1)
+        self.activity_tab = ctk.CTkFrame(self.body, fg_color="transparent")
+        self.commands_tab = ctk.CTkFrame(self.body, fg_color="transparent")
+        self.settings_tab = ctk.CTkFrame(self.body, fg_color="transparent")
+        for frame in (self.activity_tab, self.commands_tab, self.settings_tab):
+            frame.grid(row=0, column=0, sticky="nsew")
+        self._build_status(self.activity_tab)
+        self._build_editor(self.commands_tab)
+        self._build_settings(self.settings_tab)
+        self._build_footer(self.root)
+        self._show_frame(ACTIVITY_TAB)
+        # Settle the layout ONCE, here: the v2 tree is bigger, and a later widget
+        # configure (e.g. the picker's state during Refresh) would otherwise pay
+        # the whole pending geometry pass inside a Tk callback (measured: 88 ms).
+        self.root.update_idletasks()
+
+    def _build_header(self, parent):
+        """The status orb, the title/subtitle and the MASTER Listening switch."""
+        self._assert_main_thread()
+        header = ctk.CTkFrame(parent, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=18, pady=(12, 8))
+        header.grid_columnconfigure(1, weight=1)
+        # 42 px tinted circle with a 14 px core; grid_propagate(False) keeps the
+        # ring 42 px while the core's breathe changes its size.
+        self.status_orb = ctk.CTkFrame(header, width=ORB_SIZE, height=ORB_SIZE,
+                                       corner_radius=ORB_SIZE // 2,
+                                       fg_color=ORB_COLOURS[STATE_PAUSED])
+        self.status_orb.grid(row=0, column=0, rowspan=2, padx=(0, 14))
+        self.status_orb.grid_propagate(False)
+        self.status_orb.grid_rowconfigure(0, weight=1)
+        self.status_orb.grid_columnconfigure(0, weight=1)
+        self.orb_core = ctk.CTkFrame(self.status_orb, width=CORE_SIZE,
+                                     height=CORE_SIZE,
+                                     corner_radius=CORE_SIZE // 2,
+                                     fg_color=CORE_COLOURS[STATE_PAUSED])
+        self.orb_core.grid(row=0, column=0)
+        self.header_title = ctk.CTkLabel(header, text=TITLE_PAUSED, anchor="w",
+                                         font=ui_theme.font(ui_theme.FONT_H1, "bold"),
+                                         text_color=ui_theme.TEXT)
+        self.header_title.grid(row=0, column=1, sticky="w")
+        self.header_subtitle = ctk.CTkLabel(header, text="", anchor="w",
+                                            justify="left", wraplength=300,
+                                            font=ui_theme.font(ui_theme.FONT_SUB),
+                                            text_color=ui_theme.MUTED)
+        self.header_subtitle.grid(row=1, column=1, sticky="w")
+        # The design's .switch: 44 x 24, surface-3 rail when off, accent when on.
+        self.listening_switch = ctk.CTkSwitch(header, text="",
+                                              width=44, switch_width=44,
+                                              switch_height=24, corner_radius=12,
+                                              fg_color=ui_theme.SURFACE_3,
+                                              progress_color=ui_theme.ACCENT,
+                                              button_color="#ffffff",
+                                              button_hover_color="#ffffff",
+                                              command=self._on_switch)
+        self.listening_switch.grid(row=0, column=2, rowspan=2, sticky="e")
+
+    def _build_tabs(self, parent):
+        """The segmented control that swaps the three body frames (design .tabs).
+
+        MEASURED (customtkinter 6.0.0): a new CTkSegmentedButton has
+        `_current_value == ""` (ctk_segmented_button.py:60) and nothing is drawn
+        selected until a `set()`, so the start tab is selected here explicitly.
+        """
+        self._assert_main_thread()
+        self.tabs = ctk.CTkSegmentedButton(
+            parent,
+            values=[ACTIVITY_TAB, self._commands_label(0), SETTINGS_TAB],
+            command=self._on_tab_changed,
+            font=ui_theme.font(),
+            corner_radius=ui_theme.RADIUS,
+            fg_color=ui_theme.SURFACE,               # the rail behind the segments
+            selected_color=ui_theme.SURFACE_3,
+            selected_hover_color=ui_theme.SURFACE_3,
+            unselected_color=ui_theme.SURFACE,
+            unselected_hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED)
+        self.tabs.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 4))
+        self.tabs.set(ACTIVITY_TAB)
+
+    def _build_footer(self, parent):
+        self._assert_main_thread()
+        # The design's .footer has border-top: 1px solid var(--border); a Tk frame
+        # has no per-side border, so the rule is its own one-pixel frame.
+        ctk.CTkFrame(parent, height=1, corner_radius=0,
+                     fg_color=ui_theme.BORDER).grid(row=3, column=0, sticky="ew")
+        footer = ctk.CTkFrame(parent, fg_color="transparent")
+        footer.grid(row=4, column=0, sticky="ew", padx=18, pady=(6, 10))
+        footer.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(footer, text=FOOTER_OFFLINE, anchor="w",
+                     font=ui_theme.font(ui_theme.FONT_LABEL),
+                     text_color=ui_theme.FAINT).grid(
+            row=0, column=0, sticky="w")
+        ctk.CTkLabel(footer, text=FOOTER_TRAY, anchor="e",
+                     font=ui_theme.font(ui_theme.FONT_LABEL),
+                     text_color=ui_theme.FAINT).grid(
+            row=0, column=1, sticky="e")
 
     def _build_status(self, tab):
-        """Everything v0-05 showed, unchanged, as the Status tab."""
+        """Everything v0-05 showed, as the Activity panel (v2-02 restyles it)."""
         self._assert_main_thread()
         tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(5, weight=1)
+        tab.grid_rowconfigure(4, weight=1)
 
         header = ctk.CTkFrame(tab, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=16, pady=(6, 6))
@@ -285,39 +469,30 @@ class StatusWindow:
         self.dot_label = ctk.CTkLabel(header, text="\u25cf", width=18,
                                       font=ctk.CTkFont(size=18), text_color=MUTED)
         self.dot_label.grid(row=0, column=0, padx=(0, 8))
-        ctk.CTkLabel(header, text=TITLE,
-                     font=ctk.CTkFont(size=16, weight="bold")).grid(
-            row=0, column=1, sticky="w")
-        self.status_label = ctk.CTkLabel(header, text="paused", anchor="e")
-        self.status_label.grid(row=0, column=2, sticky="e")
-
-        switch_row = ctk.CTkFrame(tab, fg_color="transparent")
-        switch_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 10))
-        switch_row.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(switch_row, text="Listening").grid(row=0, column=0, sticky="w")
-        self.listening_switch = ctk.CTkSwitch(switch_row, text="",
-                                              command=self._on_switch)
-        self.listening_switch.grid(row=0, column=1, sticky="e")
+        # The controller's own status line ("listening (1 command)", "paused
+        # (listener ended)", "error: ..."): the L19 agreement every test reads.
+        self.status_label = ctk.CTkLabel(header, text="paused", anchor="w")
+        self.status_label.grid(row=0, column=1, sticky="w")
 
         ctk.CTkLabel(tab, text="Commands", anchor="w",
-                     font=ctk.CTkFont(size=12, weight="bold")).grid(
-            row=2, column=0, sticky="ew", padx=16)
+                     font=ui_theme.font(12, "bold")).grid(
+            row=1, column=0, sticky="ew", padx=16)
         self.commands_frame = ctk.CTkFrame(tab, fg_color="transparent")
-        self.commands_frame.grid(row=3, column=0, sticky="new", padx=16, pady=(2, 10))
+        self.commands_frame.grid(row=2, column=0, sticky="new", padx=16, pady=(2, 10))
         self.commands_frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(tab, text="Recent", anchor="w",
-                     font=ctk.CTkFont(size=12, weight="bold")).grid(
-            row=4, column=0, sticky="ew", padx=16)
+                     font=ui_theme.font(12, "bold")).grid(
+            row=3, column=0, sticky="ew", padx=16)
         self.recent_frame = ctk.CTkScrollableFrame(tab, fg_color="transparent",
                                                    height=200)
-        self.recent_frame.grid(row=5, column=0, sticky="nsew", padx=16, pady=(2, 6))
+        self.recent_frame.grid(row=4, column=0, sticky="nsew", padx=16, pady=(2, 6))
         self.recent_frame.grid_columnconfigure(0, weight=1)
 
         self.notice_label = ctk.CTkLabel(tab, text="", anchor="w",
                                          justify="left", wraplength=400,
                                          text_color=MUTED)
-        self.notice_label.grid(row=6, column=0, sticky="ew", padx=16, pady=(0, 12))
+        self.notice_label.grid(row=5, column=0, sticky="ew", padx=16, pady=(0, 12))
         self.notice_label.grid_remove()
 
     def _build_editor(self, tab):
@@ -421,22 +596,48 @@ class StatusWindow:
         self.form_message_label.grid(row=12, column=0, columnspan=2, sticky="ew")
         self.form_frame.grid_remove()
 
+        # Live validation: every write to a field (typed, insert()ed, set() on
+        # the slider) runs _on_form_change (CTkEntry traces its variable,
+        # ctk_entry.py:75-76; CTkSlider writes its variable, ctk_slider.py:340).
+        for variable in (self.phrase_var, self.hotkey_var, self.cooldown_var,
+                         self.confidence_var):
+            variable.trace_add("write", self._on_form_change)
+
+    def _build_settings(self, tab):
+        """The Settings panel: the microphone, the App section and the theme.
+
+        Moved here from the v1 editor (v2-01 item 3); every widget keeps its
+        name and behaviour, only its parent frame changed.
+        """
+        self._assert_main_thread()
+        tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(0, weight=1)
+        scroller = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+        scroller.grid_columnconfigure(0, weight=1)
+
         # The Microphone section (v1-01b): one host API's input devices, the
         # Windows default, and an Apply that goes through the SAME apply path.
         microphone = ctk.CTkFrame(scroller, fg_color="transparent")
-        microphone.grid(row=6, column=0, sticky="ew", pady=(10, 2))
+        microphone.grid(row=0, column=0, sticky="ew", pady=(4, 2))
         microphone.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(microphone, text="Microphone", anchor="w",
-                     font=ctk.CTkFont(size=12, weight="bold")).grid(
+                     font=ui_theme.font(12, "bold")).grid(
             row=0, column=0, columnspan=3, sticky="ew")
         self.mic_menu = ctk.CTkOptionMenu(microphone, values=[MIC_DEFAULT],
                                           width=250, dynamic_resizing=False)
         self.mic_menu.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 4))
         self.mic_refresh_button = ctk.CTkButton(
-            microphone, text="Refresh", width=70, fg_color="transparent",
-            border_width=1, command=self.refresh_microphones_clicked)
+            microphone, text="Refresh", width=70, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            corner_radius=ui_theme.RADIUS_S, border_width=0,
+            command=self.refresh_microphones_clicked)
         self.mic_refresh_button.grid(row=1, column=2, padx=(4, 0))
         self.mic_apply_button = ctk.CTkButton(microphone, text="Apply", width=70,
+                                             fg_color=ui_theme.ACCENT,
+                                             hover_color=ui_theme.ACCENT_2,
+                                             text_color="#ffffff",
+                                             corner_radius=ui_theme.RADIUS_S,
                                              command=self.mic_apply_clicked)
         self.mic_apply_button.grid(row=2, column=0, sticky="w")
         self.mic_notice_label = ctk.CTkLabel(microphone, text="", anchor="w",
@@ -448,10 +649,10 @@ class StatusWindow:
         # a Startup-folder script. From source the switch is DISABLED (a Run key
         # must never point at python.exe + app.py); the reason label says why.
         application = ctk.CTkFrame(scroller, fg_color="transparent")
-        application.grid(row=7, column=0, sticky="ew", pady=(10, 2))
+        application.grid(row=1, column=0, sticky="ew", pady=(10, 2))
         application.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(application, text="App", anchor="w",
-                     font=ctk.CTkFont(size=12, weight="bold")).grid(
+                     font=ui_theme.font(12, "bold")).grid(
             row=0, column=0, columnspan=2, sticky="ew")
         self.autostart_switch = ctk.CTkSwitch(application, text=AUTOSTART_TITLE,
                                               command=self._on_autostart_switch)
@@ -461,12 +662,31 @@ class StatusWindow:
             text_color=MUTED)
         self.autostart_reason_label.grid(row=1, column=1, sticky="ew", padx=(8, 0))
 
-        # Live validation: every write to a field (typed, insert()ed, set() on
-        # the slider) runs _on_form_change (CTkEntry traces its variable,
-        # ctk_entry.py:75-76; CTkSlider writes its variable, ctk_slider.py:340).
-        for variable in (self.phrase_var, self.hotkey_var, self.cooldown_var,
-                         self.confidence_var):
-            variable.trace_add("write", self._on_form_change)
+        # The theme (v2-01 item 4): applied live, then saved through the SAME
+        # serialised apply path (L32) so the file can never interleave.
+        appearance = ctk.CTkFrame(scroller, fg_color="transparent")
+        appearance.grid(row=2, column=0, sticky="ew", pady=(10, 2))
+        appearance.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(appearance, text="Appearance", anchor="w",
+                     font=ui_theme.font(12, "bold")).grid(
+            row=0, column=0, sticky="ew")
+        self.theme_selector = ctk.CTkSegmentedButton(
+            appearance, values=list(THEME_VALUES), command=self._on_theme_selected,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            corner_radius=ui_theme.RADIUS_S,
+            fg_color=ui_theme.SURFACE_2,             # the design's .seg rail
+            selected_color=ui_theme.SURFACE_3,
+            selected_hover_color=ui_theme.SURFACE_3,
+            unselected_color=ui_theme.SURFACE_2,
+            unselected_hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.MUTED)
+        self.theme_selector.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.theme_selector.set(THEME_LABELS.get(self.current_theme,
+                                                 THEME_LABELS[settings.DEFAULT_THEME]))
+        self.theme_notice_label = ctk.CTkLabel(appearance, text="", anchor="w",
+                                               justify="left", wraplength=380,
+                                               text_color=MUTED)
+        self.theme_notice_label.grid(row=2, column=0, sticky="ew", pady=(4, 0))
 
     def _form_message_label(self, row):
         label = ctk.CTkLabel(self.form_frame, text="", anchor="w", justify="left",
@@ -474,17 +694,20 @@ class StatusWindow:
         label.grid(row=row, column=0, columnspan=2, sticky="ew")
         return label
 
-    # ---- the Commands tab (main thread only) ------------------------------
+    # ---- the tabs (main thread only) --------------------------------------
     def show_commands_tab(self):
         """Select the Commands tab the way a click does; loads them on first use."""
         self._assert_main_thread()
-        self.tabs.set(COMMANDS_TAB)
-        self._on_tab_changed()
+        self.tabs.set(self._tab_label(COMMANDS_TAB))
+        self._on_tab_changed(COMMANDS_TAB)
 
-    def _on_tab_changed(self):
-        """The tabview's command: the first Commands selection loads the data."""
+    def _on_tab_changed(self, value=None):
+        """The segmented button's command: swap the panel, load on first use."""
         self._assert_main_thread()
-        if self.tabs.get() != COMMANDS_TAB:
+        name = self._tab_name(value)
+        self.current_tab = name
+        self._show_frame(name)
+        if name != COMMANDS_TAB:
             return
         self.controller.ensure_editor_ready()   # settings now, model on vcv-model
         if self.mic_names is None:
@@ -498,6 +721,56 @@ class StatusWindow:
                 self.mic_message = MIC_UNREADABLE.format(exc)
         self._paint_editor()
         self.check_model()
+
+    def _show_frame(self, name):
+        """Show one body panel and hide the other two."""
+        self._assert_main_thread()
+        for tab_name, frame in ((ACTIVITY_TAB, self.activity_tab),
+                                (COMMANDS_TAB, self.commands_tab),
+                                (SETTINGS_TAB, self.settings_tab)):
+            if tab_name == name:
+                frame.grid()
+            else:
+                frame.grid_remove()
+
+    @staticmethod
+    def _tab_name(value):
+        """The tab a segmented value names ("Commands (2)" -> "Commands")."""
+        if value is None:
+            return ACTIVITY_TAB
+        return (COMMANDS_TAB if str(value).startswith(COMMANDS_TAB)
+                else str(value))
+
+    def _tab_label(self, name):
+        """The segmented value that names `name` (the Commands one has a count)."""
+        if name == COMMANDS_TAB:
+            return self.tabs.cget("values")[1]
+        return name
+
+    def _commands_label(self, count):
+        return f"{COMMANDS_TAB} ({count})"
+
+    def _count_commands(self, snapshot):
+        """The commands the app has: the run's, else the loaded settings'."""
+        count = len(snapshot["commands"])
+        if count == 0:
+            count = len(self.controller.editor_state()["commands"])
+        return count
+
+    def _sync_commands_tab(self, count):
+        """Re-label the Commands segment ("(n)") and keep its selection.
+
+        MEASURED (customtkinter 6.0.0): `configure(values=[...])` does not update
+        `_current_value`, so the selected value is re-`set()` silently.
+        """
+        self._assert_main_thread()
+        label = self._commands_label(count)
+        values = list(self.tabs.cget("values"))
+        if values[1] == label:
+            return
+        values[1] = label
+        self.tabs.configure(values=values)
+        self.tabs.set(self._tab_label(self.current_tab))
 
     def _paint_editor(self):
         """Repaint the rows, the picker and the form from the loaded settings."""
@@ -744,7 +1017,8 @@ class StatusWindow:
                                          mic_device=(state["mic_device"]
                                                      if mic_device is _KEEP_MIC
                                                      else mic_device),
-                                         model_path=state["model_path"])
+                                         model_path=state["model_path"],
+                                         theme=state["theme"])
         self.apply_running = True
         self._apply_closes_form = closes_form
         self.apply_message = ""
@@ -792,7 +1066,7 @@ class StatusWindow:
             return
         if self.form_open:
             self._update_form()
-        if self.tabs.get() != COMMANDS_TAB:
+        if self.current_tab != COMMANDS_TAB:
             return
         if self.controller.editor_state()["errors"]:
             return                         # no model load will ever start
@@ -802,12 +1076,14 @@ class StatusWindow:
     # ---- painting (only what changed) -------------------------------------
     def _render(self):
         self._assert_main_thread()
+        self._render_theme()
         snapshot = self.controller.snapshot()
         self._render_status(snapshot)
         self._render_commands(snapshot["commands"])
         self._render_history(snapshot["history"])
         self._render_autostart(snapshot)
         self._render_notice(snapshot)
+        self._sync_commands_tab(self._count_commands(snapshot))
         self._paint_editor()
 
     def _render_autostart(self, snapshot):
@@ -944,6 +1220,7 @@ class StatusWindow:
         if self._rendered.get("dot") != colour:
             self._rendered["dot"] = colour
             self.dot_label.configure(text_color=colour)
+        self._render_header(snapshot)
         # Compare with the WIDGET, never with the last snapshot: a click already
         # flips the switch before the controller answers, so a REFUSED start
         # (a run that missed its join budget, controller.py:134-139) leaves the
@@ -955,6 +1232,125 @@ class StatusWindow:
                 self.listening_switch.select()
             else:
                 self.listening_switch.deselect()
+        # Gate 1 (v2-01): the master switch is disabled on an error; the tray's
+        # Listening item is the retry path until v2-02 adds "Try again".
+        state = "disabled" if snapshot["state"] == STATE_ERROR else "normal"
+        if self.listening_switch.cget("state") != state:
+            self.listening_switch.configure(state=state)
+        self._listening = snapshot["state"] == STATE_LISTENING
+        self._sync_breathe()
+
+    def _render_theme(self):
+        """Adopt the loaded settings' theme once; a LOST save reverts with a why.
+
+        The first adoption (the saved theme arrives with the loaded settings) is
+        silent; a change the file does not hold is never left applied without a
+        message, which is what the audit's m4 measured.
+        """
+        self._assert_main_thread()
+        if self.apply_running:
+            return
+        theme = self.controller.theme
+        if theme is None:
+            return
+        if theme != self.current_theme:
+            self.apply_theme(theme)
+            if self._theme_loaded:
+                self._render_theme_message(THEME_NOT_SAVED)
+        self._theme_loaded = True
+
+    def _render_header(self, snapshot):
+        """The v2 header: orb (tint + core), title and subtitle (design .header)."""
+        self._assert_main_thread()
+        state = snapshot["state"]
+        title = HEADER_TITLES.get(state, TITLE_PAUSED)
+        if self._rendered.get("header_title") != title:
+            self._rendered["header_title"] = title
+            self.header_title.configure(text=title)
+        subtitle = self._header_subtitle(snapshot)
+        if self._rendered.get("header_subtitle") != subtitle:
+            self._rendered["header_subtitle"] = subtitle
+            self.header_subtitle.configure(text=subtitle)
+        orb = ORB_COLOURS.get(state, ORB_COLOURS[STATE_PAUSED])
+        core = CORE_COLOURS.get(state, CORE_COLOURS[STATE_PAUSED])
+        if self._rendered.get("orb") != orb:
+            self._rendered["orb"] = orb
+            self.status_orb.configure(fg_color=orb)
+            self.orb_core.configure(fg_color=core)
+
+    def _header_subtitle(self, snapshot):
+        """"2 commands \u00b7 <mic>" / the paused hint / the error text."""
+        state = snapshot["state"]
+        if state == STATE_ERROR:
+            return snapshot["message"] or snapshot["status_text"]
+        if state != STATE_LISTENING:
+            return HEADER_PAUSED_HINT
+        count = snapshot["command_count"]
+        suffix = "" if count == 1 else "s"
+        return f"{count} command{suffix} \u00b7 {self._mic_label()}"
+
+    def _mic_label(self):
+        """The saved microphone as the subtitle names it (no device query)."""
+        device = self.controller.editor_state()["mic_device"]
+        if device is None:
+            return MIC_DEFAULT
+        if isinstance(device, str):
+            return device
+        return MIC_LEGACY.format(index=device)
+
+    # ---- the breathe (v2-01) ----------------------------------------------
+    def _sync_breathe(self):
+        """Arm the orb's breathe while visible AND listening, else stop it.
+
+        A CTk root always has one pending `after` job (the AppearanceModeTracker,
+        appearance_mode_tracker.py:11/35/92), so the animation is tracked by its
+        OWN id; "after info is empty" proves nothing (measured).
+        """
+        self._assert_main_thread()
+        active = self._visible and self._listening and not self._closed
+        if active and self._breathe_job is None:
+            self._breathe_step = 0
+            self._set_core_size(CORE_SIZE)
+            self._breathe_job = self.root.after(BREATHE_MS, self.breathe_tick)
+        elif not active and self._breathe_job is not None:
+            self._cancel_breathe()
+
+    def breathe_tick(self):
+        """One breathe frame (plain method: a test calls it, no Tk loop needed)."""
+        self._assert_main_thread()
+        # Cancel the job this call replaces, so a manual tick can never stack a
+        # second chain (the same rule check_model's poll chain follows).
+        pending, self._breathe_job = self._breathe_job, None
+        if pending is not None:
+            try:
+                self.root.after_cancel(pending)
+            except Exception:               # noqa: BLE001 - this call IS that job
+                pass
+        if not (self._visible and self._listening and not self._closed):
+            self._set_core_size(CORE_SIZE)
+            return
+        self._breathe_step = (self._breathe_step + 1) % BREATHE_FRAMES
+        wave = math.cos(2 * math.pi * self._breathe_step / BREATHE_FRAMES)
+        middle = (1 + BREATHE_MIN) / 2            # 0.86
+        amplitude = (1 - BREATHE_MIN) / 2         # 0.14
+        self._set_core_size(round(CORE_SIZE * (middle + amplitude * wave)))
+        self._breathe_job = self.root.after(BREATHE_MS, self.breathe_tick)
+
+    def _set_core_size(self, size):
+        self._breathe_size = size
+        self.orb_core.configure(width=size, height=size,
+                                corner_radius=max(1, size // 2))
+
+    def _cancel_breathe(self):
+        self._assert_main_thread()
+        job, self._breathe_job = self._breathe_job, None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:               # noqa: BLE001 - the job already ran
+                pass
+        self._breathe_step = 0
+        self._set_core_size(CORE_SIZE)
 
     def _render_commands(self, commands):
         if self._rendered.get("commands") == commands:
@@ -1068,6 +1464,57 @@ class StatusWindow:
             self.controller.set_autostart(wanted)
         finally:
             self.request(REQUEST_REFRESH)     # paint the REAL state, even on failure
+
+    # ---- the appearance (v2-01) -------------------------------------------
+    def _on_theme_selected(self, value):
+        """The Settings tab's Dark/Light/System control: apply live, then save.
+
+        A pick that cannot be saved is put back to the stored theme with the
+        reason shown: the appearance never claims more than the file holds
+        (audit m4).
+        """
+        self._assert_main_thread()
+        theme = THEME_VALUES.get(value, settings.DEFAULT_THEME)
+        self.apply_theme(theme)
+        self.controller.ensure_editor_ready()   # the commands a save must keep
+        state = self.controller.editor_state()
+        if state["errors"]:
+            reason = THEME_BROKEN_SETTINGS
+        elif self.apply_running:
+            reason = THEME_SAVE_RUNNING
+        elif not state["commands"]:
+            reason = THEME_NOT_LOADED
+        else:
+            reason = None
+        if reason is not None:
+            # Never save over a broken file (the settings.py rule) and never
+            # interleave a second save (L32): go back to what the file holds.
+            self.apply_theme(self.controller.theme or settings.DEFAULT_THEME)
+            self._render_theme_message(reason)
+            return
+        self._render_theme_message("")
+        self._start_apply(list(state["commands"]), dict(state, theme=theme),
+                          closes_form=False)
+
+    def _render_theme_message(self, message):
+        self._assert_main_thread()
+        if self.theme_message == message:
+            return
+        self.theme_message = message
+        self.theme_notice_label.configure(text=message)
+
+    def apply_theme(self, theme):
+        """Apply an appearance mode now; the widgets read tuple colours.
+
+        CustomTkinter accepts "system" but get_appearance_mode() only reports
+        the resolved "Light"/"Dark" (customtkinter/__init__.py:60-65).
+        """
+        self._assert_main_thread()
+        self.current_theme = theme
+        ctk.set_appearance_mode(theme)
+        if self.theme_selector is not None:
+            self.theme_selector.set(THEME_LABELS.get(
+                theme, THEME_LABELS[settings.DEFAULT_THEME]))
 
     def _on_close(self):
         self.hide()

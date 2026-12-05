@@ -30,18 +30,23 @@ def tray(controller):
 
 
 def test_images_are_64_square_and_differ_per_state():
-    """Green, grey and red at the centre -- the icon says which state it is in."""
-    centres = {}
+    """Green, amber and red on the logo's badge -- the icon says its state.
+
+    The v2 logo (icons.py) keeps the centre for the dark pill in every state, so
+    the state colour is sampled at the badge point (size//2, size//8), inside the
+    rounded square and above the pill.
+    """
+    colours = {}
     for state in ("listening", "paused", "error"):
         image = IMAGES[state]
         assert image.size == (tray_module.ICON_SIZE, tray_module.ICON_SIZE)
         assert image.mode == "RGBA"
-        centres[state] = image.getpixel((tray_module.ICON_SIZE // 2,
-                                         tray_module.ICON_SIZE // 2))
+        colours[state] = image.getpixel((tray_module.ICON_SIZE // 2,
+                                         tray_module.ICON_SIZE // 8))
 
-    assert len(set(centres.values())) == 3
-    assert centres["listening"][1] > centres["listening"][0]      # green dominates
-    assert centres["error"][0] > centres["error"][1]              # red dominates
+    assert len(set(colours.values())) == 3
+    assert colours["listening"][1] > colours["listening"][0]      # green dominates
+    assert colours["error"][0] > colours["error"][1]              # red dominates
 
 
 def test_menu_has_status_listening_autostart_open_and_exit(tray, controller):

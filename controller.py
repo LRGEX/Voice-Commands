@@ -394,6 +394,18 @@ class AppController:
         if not failed:
             self._start_model_load(model_path)
 
+    @property
+    def theme(self):
+        """The loaded settings' theme, or None before any settings were read.
+
+        The window must not resolve the settings path itself (the tests forbid
+        the real %APPDATA% path, and reading it on the Tk thread is the wrong
+        place anyway): the theme arrives with the settings the controller loads.
+        """
+        with self._run_lock:
+            config = self.settings
+        return None if config is None else config.theme
+
     def editor_state(self):
         """A COPY of the loaded settings for the editor; safe from any thread."""
         with self._run_lock:
@@ -401,10 +413,11 @@ class AppController:
             errors = tuple(self.settings_errors)
         if config is None:
             return {"commands": (), "errors": errors, "version": None,
-                    "mic_device": None, "model_path": None}
+                    "mic_device": None, "model_path": None,
+                    "theme": settings.DEFAULT_THEME}
         return {"commands": tuple(config.commands), "errors": errors,
                 "version": config.version, "mic_device": config.mic_device,
-                "model_path": config.model_path}
+                "model_path": config.model_path, "theme": config.theme}
 
     def _start_model_load(self, model_path):
         """Start the ONE `vcv-model` load for `model_path`; returns at once.

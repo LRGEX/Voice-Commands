@@ -35,6 +35,10 @@ dist\VoiceCommands\vosk-model-small-en-us-0.15\   a COPY of the model
 build\                                        PyInstaller's working files
 ```
 
+The .exe's icon (also the window and tray logo) is drawn at build time by
+`icons.py` into the work folder and passed to PyInstaller with `--icon`; no image
+file is kept in the repo.
+
 `build\` and `dist\` are gitignored. The build copies the source model folder and
 never changes it.
 
@@ -54,7 +58,7 @@ dist\VoiceCommands\VoiceCommands.exe --self-test --report "%TEMP%\vcv-self-test.
 Exit code 0 means every check passed. The report lists one line per check:
 
 ```
-OK imports -- 10 modules
+OK imports -- 12 modules
 OK settings -- C:\Users\...\settings.json (1 command(s))
 OK model -- C:\Users\...\dist\VoiceCommands\vosk-model-small-en-us-0.15
 OK grammar -- 1 phrase(s) + [unk]
