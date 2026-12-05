@@ -123,10 +123,11 @@ def test_window_lists_every_command_from_settings(tmp_path, model, windows):
 
         rows = editor_helpers.row_texts(window)
         assert len(rows) == 2, rows
-        assert PHRASE in rows[0] and "alt+c" in rows[0]
-        assert "the weather is nice today" in rows[1] and "ctrl+f1" in rows[1]
+        assert PHRASE in rows[0] and "Alt + C" in rows[0]
+        assert "\u201cthe weather is nice" in rows[1]
+        assert "Ctrl + F1" in rows[1]
         # confidence and cooldown are the settings' numbers, read-only.
-        assert "0.90" in rows[0] and "3s" in rows[0]
+        assert "90% min" in rows[0] and "3 s cooldown" in rows[0]
         assert all(row.strip() for row in rows)
     finally:
         controller.exit()

@@ -116,7 +116,7 @@ def test_add_a_second_command_through_the_form_EDITOR_REG(tmp_path, model, windo
 
         editor_helpers.open_commands(window)          # the tab: loads file + model
         assert len(window.editor_rows) == 1
-        assert "alt+c" in editor_helpers.row_texts(window)[0]
+        assert "Alt + C" in editor_helpers.row_texts(window)[0]
 
         editor_helpers.add_command(window, EDITOR_PHRASE, "ctrl+f1")
         assert window.form_save_button.cget("state") == "normal"
@@ -137,7 +137,8 @@ def test_add_a_second_command_through_the_form_EDITOR_REG(tmp_path, model, windo
         window.drain()
         rows = editor_helpers.row_texts(window)
         assert len(rows) == 2, rows
-        assert EDITOR_PHRASE in rows[1] and "ctrl+f1" in rows[1]
+        assert "\u201cthe weather is nice" in rows[1]
+        assert "Ctrl + F1" in rows[1]
         assert window.form_open is False
     finally:
         controller.exit()
@@ -194,9 +195,10 @@ def test_delete_removes_a_command_and_the_last_row_cannot_be_deleted(tmp_path, m
 
         editor_helpers.require_editor(window)
         window.delete_command_clicked(1)
-        # the confirm lives in the tab: a label names the command, no OS dialog
+        # the confirm lives in the card: "Delete?" beside Delete/Keep, no dialog
         assert window.pending_delete == 1
-        assert window.confirm_label.cget("text") == f"Delete {EDITOR_PHRASE!r}?"
+        assert window.editor_rows[1]["confirm"].cget("text") == "Delete?"
+        assert window.editor_rows[0]["confirm"] is None
         window.confirm_delete_clicked()
         assert window.apply_running is True
         editor_helpers.wait_for_apply(window, controller)
@@ -264,7 +266,8 @@ def test_each_bad_field_is_shown_under_it_and_disables_save(tmp_path, model, win
         assert "zzqx" in window.phrase_problem_label.cget("text")
         assert window.form_save_button.cget("state") == "disabled"
         window.phrase_var.set("clip the kitchen")
-        assert window.phrase_problem_label.cget("text") == ""
+        assert window.phrase_problem_label.cget("text") == \
+            "All words known to the speech model"
         assert window.form_save_button.cget("state") == "normal"
 
         # a valid form is not saved by looking at it
@@ -421,7 +424,7 @@ def test_a_save_while_paused_keeps_paused_and_the_status_tab_follows(tmp_path, m
         window.drain()
         rows = editor_helpers.row_texts(window)
         assert len(rows) == 2, rows
-        assert EDITOR_PHRASE in rows[1]
+        assert "\u201cthe weather is nice" in rows[1]
         # L19 after an apply made outside the dispatcher: tray and window agree
         assert tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX]
         assert window.status_text == controller.status_text
@@ -557,7 +560,8 @@ def test_the_commands_tab_never_waits_for_a_model_load_in_flight(tmp_path, model
         # the editor validates against the model the listener runs with
         editor_helpers.add_command(window, EDITOR_PHRASE, "ctrl+f1")
         assert window.form_save_button.cget("state") == "normal"
-        assert window.phrase_problem_label.cget("text") == ""
+        assert window.phrase_problem_label.cget("text") == \
+            "All words known to the speech model"
     finally:
         controller.exit()
 
@@ -650,7 +654,8 @@ def test_a_failed_model_load_is_retried_without_a_restart(tmp_path, model, windo
         assert controller.model_error is None
         assert flaky.calls == 2
         window.check_model()                     # the painter the timer would run
-        assert window.phrase_problem_label.cget("text") == ""
+        assert window.phrase_problem_label.cget("text") == \
+            "All words known to the speech model"
         assert window.form_save_button.cget("state") == "normal"
     finally:
         controller.exit()
