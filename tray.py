@@ -38,14 +38,16 @@ v0-05 hands them window/controller REQUESTS that only put something into a queue
 (`window.request`): no Tk call, no join, nothing that can wait for the main
 thread is done from this thread.
 
-Pillow (icons are drawn in code, no image files):
+Pillow images (the v2 logo, icons.py: a rounded square in the state colour
+with a dark pill in the centre -- design/ui-v2.html `.titlebar .logo`):
   Image.new -- https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.new
-  ImageDraw.Draw / ellipse -- https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html
+  ImageDraw.rounded_rectangle
+      -- https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html#PIL.ImageDraw.ImageDraw.rounded_rectangle
 """
 
 import threading
 
-from PIL import Image, ImageDraw
+import icons as icons_module
 import pystray
 
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
@@ -53,18 +55,17 @@ from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
 ICON_SIZE = 64
 TITLE_MAX = 120          # szTip is 128 wide; leave room, never raise in the setter
 READY_TIMEOUT = 2.0      # the stop budget when the loop has not come up yet
+# The design's state colours (ui_theme ok/warn/bad): listening, paused, error.
 COLOURS = {
-    STATE_LISTENING: (46, 160, 67, 255),    # green: listening
-    STATE_PAUSED: (140, 140, 140, 255),     # grey: paused
-    STATE_ERROR: (200, 40, 40, 255),        # red: error / no command left
+    STATE_LISTENING: (53, 201, 122, 255),    # ok: listening
+    STATE_PAUSED: (242, 177, 62, 255),       # warn: paused
+    STATE_ERROR: (239, 93, 93, 255),         # bad: error / no command left
 }
 
 
 def icon_image(colour):
-    """A plain filled circle on a transparent 64x64 canvas."""
-    image = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (0, 0, 0, 0))
-    ImageDraw.Draw(image).ellipse((4, 4, ICON_SIZE - 5, ICON_SIZE - 5), fill=colour)
-    return image
+    """The v2 logo in `colour` on a transparent 64x64 canvas."""
+    return icons_module.logo(ICON_SIZE, colour)
 
 
 IMAGES = {state: icon_image(colour) for state, colour in COLOURS.items()}

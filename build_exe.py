@@ -23,6 +23,11 @@ https://pyinstaller.org/en/stable/usage.html):
                  (#cmdoption-onedir); one-file mode is not used here
   --windowed     no console window on Windows (#cmdoption-windowed)
   --name         name of the program and its folder (#cmdoption-name)
+  --icon         the executable's icon, a Windows .ico (#cmdoption-icon); it is
+                 drawn by icons.py into the work folder at build time (the same
+                 logo the tray and the window show), so the .exe, the Start-menu
+                 shortcut and Apps & features show it -- the installer's
+                 UninstallDisplayIcon already points at the .exe
   --collect-all  collect a package's submodules, data AND binaries; vosk's native
                  DLLs (libvosk.dll, libstdc++-6.dll, libgcc_s_seh-1.dll,
                  libwinpthread-1.dll) live in its package folder and are loaded
@@ -53,6 +58,7 @@ import shutil
 import subprocess
 import sys
 
+import icons
 from settings import MODEL_PATH as MODEL_DIR
 
 REPO = os.path.dirname(os.path.abspath(__file__))
@@ -78,10 +84,13 @@ def build(dist=None, work=None, spec=None, model=None, entry=None):
     if not os.path.isdir(model):
         raise SystemExit(f"the model folder is missing: {model}")
     os.makedirs(spec, exist_ok=True)
+    os.makedirs(work, exist_ok=True)      # the icon is written there before PyInstaller
+    icon = icons.write_ico(os.path.join(work, NAME + ".ico"))
 
     command = [sys.executable, "-m", "PyInstaller",
                "--noconfirm", "--clean",
                "--onedir", "--windowed", "--name", NAME,
+               "--icon", icon,
                "--collect-all", "vosk",
                "--distpath", dist, "--workpath", work, "--specpath", spec]
     for module in EXCLUDES:
