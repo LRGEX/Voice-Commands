@@ -169,6 +169,56 @@ def test_the_recorder_maps_letters_function_keys_and_modifiers(recorder):
         no_hook_installed()
 
 
+def test_space_is_recorded_as_the_named_key(recorder):
+    """A real Space press carries keysym 'space' AND char ' ' (measured).
+
+    The `keyboard` name is 'space', never the character ' ': the recorder must
+    show a Space keycap and must never store a binary-looking " " hotkey.
+    """
+    window, root = recorder
+    editor_helpers.require_recorder(window)
+    widgets = app_helpers.tray_module("widgets")
+    for state, expected, caps in ((0, "space", ["Space"]),
+                                  (CTRL, "ctrl+space", ["Ctrl", "Space"]),
+                                  (ALT, "alt+space", ["Alt", "Space"])):
+        arm(window)
+        press(root, "space", state)
+        assert window.hotkey_var.get() == expected
+        keyboard.parse_hotkey(expected)
+        assert widgets.keycap_texts(
+            window.recorder_body.winfo_children()[0]) == caps
+        no_hook_installed()
+
+
+def test_clear_hide_and_save_each_disarm_the_recorder(recorder):
+    """Every exit path unbinds: the Clear link, Save's apply and hide()."""
+    window, root = recorder
+    editor_helpers.require_recorder(window)
+    window.phrase_var.set("clip the kitchen")
+    window.hotkey_var.set("alt+m")
+
+    arm(window)
+    window.clear_hotkey_clicked()
+    assert window.recording is False
+    assert window.root.bind("<KeyPress>") in ("", None)
+    assert window.hotkey_var.get() == ""
+    assert window.form_save_button.cget("state") == "disabled"
+
+    window.hotkey_var.set("alt+m")
+    arm(window)
+    assert editor_helpers.save_form(window, window.controller) == ""
+    assert window.recording is False
+    assert window.root.bind("<KeyPress>") in ("", None)
+
+    window.add_command_clicked()
+    arm(window)
+    window.hide()
+    assert window.recording is False
+    assert window.root.bind("<KeyPress>") in ("", None)
+    root.deiconify()                           # the module root stays mapped
+    no_hook_installed()
+
+
 def test_escape_cancels_and_keeps_the_old_hotkey(recorder):
     """Esc disarms the recorder without touching the value."""
     window, root = recorder

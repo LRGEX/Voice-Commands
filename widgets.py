@@ -110,17 +110,19 @@ def is_modifier_key(keysym):
 def key_name(keysym, char):
     """The `keyboard` name for one Tk KeyPress, or None if it cannot be named.
 
-    Printable keys come from `ev.char` when Tk set it (measured: a punctuation
-    key reports keysym 'minus' with char '-'), and from a single-character
-    keysym otherwise (a generated KeyPress has an empty char, and Shift+K
-    reports keysym 'K'). Named keys use the table above.
+    A named key wins over `ev.char`: a real Space press carries keysym 'space'
+    AND char ' ' (measured), and its `keyboard` name is 'space', never ' '.
+    Printable keys then come from `ev.char` when Tk set it (measured: a
+    punctuation key reports keysym 'minus' with char '-'), and from a
+    single-character keysym otherwise (a generated KeyPress has an empty char,
+    and Shift+K reports keysym 'K').
     """
+    if keysym in NAMED_KEYSYMS:
+        return NAMED_KEYSYMS[keysym]
     if char and len(char) == 1 and char.isprintable():
         return char.lower() if char.isascii() and char.isalpha() else char
     if len(keysym) == 1 and keysym.isprintable():
         return keysym.lower() if keysym.isalpha() else keysym
-    if keysym in NAMED_KEYSYMS:
-        return NAMED_KEYSYMS[keysym]
     lower = keysym.lower()
     if len(lower) > 1 and lower[0] == "f" and lower[1:].isdigit():
         if 1 <= int(lower[1:]) <= 12:
