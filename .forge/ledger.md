@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v2.1 in progress (v2-05 accepted; next v2-06 meter, v2-07 sound, then release v2.1.0). Installed app is still 2.0.0. Suite 264 pass + 2 slow skipped. `main` empty.
+- 2026-12-06: v2.1 in progress (v2-05, v2-06 accepted; next v2-07 sound, then release v2.1.0). Installed app is still 2.0.0. Suite 283 pass + 2 slow skipped (263 s). `main` empty.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -20,7 +20,7 @@
   3. Every item requires the builder to cite the library docs (URL or installed-package path) for each NEW external API call.
 - GitHub CI (user 2026-12-06): NO workflow on push. Tests run locally per item. ONE workflow `.github/workflows/release.yml` runs only on a `v*` tag the user asks for: tag == version.py, full tests, build exe + setup, exe self-test, GitHub Release with the setup attached. No `ci` block in runner.config.json (nothing to watch per push).
 - Research (pi one-shots, saved): `.forge/research/2026-12-04-deepseek-v4.1-flash.md`, `.forge/research/2026-12-04-glm-5.4.md` (model choice for the roles; GLM 5.4 rejected as too slow).
-- Spot checks so far: v0-03b, v0-05, v1-02, v2-03 — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06 — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -42,6 +42,8 @@
 
 - I17 2026-12-05 user: reboot OK, commands trigger, "the new UI is perfect, although its responsiveness is somewhat lacking" → backlog. Level meter: "I want it to be smooth … so the user knows when he's talking" → "Approved on all": v2-06 = 0.1 s mic blocks for the level, rejoined into the SAME 8000-frame chunks for Vosk (recognizer input byte-identical) + fast-rise/slow-fall bar. Release to main approved + exe on GitHub Releases; CI only on release tags (no per-push run).
 - I18 2026-12-05 user: "sound on trigger … didn't sound anything". Architect measured: click call OK (175 ms) but inaudible; SystemAsterisk + a 400 ms tone heard on the HyperX headset; the click right after the tone NOT heard → the 30 ms cue itself. Approved as a new item v2-07 (~150 ms cue + a Test button), run fully.
+- I19 2026-12-06 user: "an ever growing set of tests is not the way to go" + "prune run should be a full run with gates … so it gets opus judgment" + likes a toggle setting. Verdict: accept. Project item v2-09-test-hygiene = TIER 1 (Opus gates), after the release (first item of the next plan): measure durations, fold duplicates (parametrize), remove only with mutation proof, keep every REG test; metric = suite wall time + test lines. Forge inbox: 2 bullets (test-growth + amendment: `testHygiene.every` toggle, never tier 0).
+- I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -89,10 +91,12 @@
 | v2.6 | item | v2-06-smooth-meter | v2.5 | | 0.1 s mic blocks for the level, rejoined to 8000-frame chunks for Vosk (byte-identical), smoothed bar. Tier 2, risk: high, hard. |
 | v2.7 | item | v2-07-audible-sound | v2.6 | | ~150 ms audible cue + Test button. Tier 1. |
 | v2.8 | release | (Architect) | v2.7 | | version 2.1.0, release.yml, install here (user OK, not while gaming), user in-game test, merge dev → main, tag v2.1.0 → GitHub Release. |
+| v2.9 | item | v2-09-test-hygiene | v2.1.CP | | first item of the next plan: durations, fold duplicates, remove only with mutation proof, keep REG tests, fix the load-dependent mic-picker Refresh budget. Tier 1 (Opus gates, user I19). |
 | v2.1.CP | checkpoint | | v2.8 | | USER: hear the new cue, see the smooth meter, clips still trigger in game. |
 
 ## Backlog
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
+- `tests/test_mic_picker.py` Refresh-click 100 ms budget is machine-load dependent (v2-06 11-auditor: 4/5 failures on 9b43003) → v2-09.
 - Release workflow later: make `main` the GitHub default branch (today `dev`).
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
@@ -101,7 +105,7 @@
 
 ## Next action
 HANDOFF (user 2026-12-05 I17/I18: "approved as a new item and run fully"; user is gaming — no install meanwhile):
-1. Run v2-06-smooth-meter (item drafted; Architect writes it into .forge/items).
+1. DONE v2-06-smooth-meter (accepted; Architect mutation check, no leak).
 2. Run v2-07-audible-sound.
 3. Then STOP for the user: (a) Architect plays the new cue once, user confirms by ear; (b) user OK to install (the setup quits the running app — never while the user plays); (c) set version.py 2.1.0, add .github/workflows/release.yml (draft: .forge/drafts/release.yml), build + install + verify, user in-game test; (d) merge dev → main (no force), push tag v2.1.0 → GitHub builds and publishes the release.
 4. After that: a planning session for the app's future features (user).
@@ -127,3 +131,4 @@ HANDOFF (user 2026-12-05 I17/I18: "approved as a new item and run fully"; user i
 - 2026-12-05 · v2-04-settings-tab · 261 pass + 2 slow skipped · ~50 min wall · first-pass accept.
 - 2026-12-05 · v2-04b-setup-dir · 262 pass + 2 slow skipped · tier 0 · Architect-found (setup landed in the app folder).
 - 2026-12-05 · v2-05-mic-error-on-settings · 264 pass + 2 slow skipped · ~28 min wall · gates Opus G1 $0.73 + G2 $0.65 · first-pass accept.
+- 2026-12-06 · v2-06-smooth-meter · 283 pass + 2 slow skipped (263 s) · ~1 h 54 min wall · gates Opus G1 $0.57 + G2 $0.60 · hard (2 investigators) · 1 correction round (CTk mainloop-prelude race in a test).

@@ -123,3 +123,5 @@
   Setup over the 179 MB dist = 62 MB, ~47 s. (v2-00)
 - L48 A mutation prints that it APPLIED before its test result is read (a CRLF mismatch silently skipped one). The
   Architect cannot screenshot CTk off-screen (PrintWindow shows stale/white canvases) or on a locked screen. (spot v1-02)
+- L44 pystray bakes menu `text/checked/enabled` at menu build: a window-side change shows in the tray at the next
+  click (no `update_menu()`, which may destroy an open HMENU). (v1-03)
