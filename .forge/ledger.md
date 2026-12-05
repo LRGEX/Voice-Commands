@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v2-03-commands-ui ACCEPTED (370b4dd); 237 pass + 2 slow skipped (Architect 2/2 green, -rf); no global keyboard hook (grep). Next: v2-04-settings-tab, then the real install.
+- 2026-12-05: v2-04-settings-tab ACCEPTED (5b35ee2); 261 pass + 2 slow skipped (Architect 2/2 green, -rf). v2 build complete. Next: the Architect's real install via the setup (I14).
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -81,7 +81,6 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect (user away, I14): run v2-04-settings-tab.
 2. Architect after v2-04: build the setup, Exit the running app, install with the setup over the manual install, verify (one instance, Run value, Start menu, Apps & features entry, settings kept), leave the app running.
 3. Then USER checkpoint v2.CP.
 - QUESTION for the user (not a blocker): the level meter updates ~2/s because the mic block is 0.5 s (blocksize 8000, frozen recognition plumbing since v0). Smaller blocks (e.g. 1600 = 0.1 s) would make it smooth but change how audio reaches Vosk — needs the user's OK + a re-test of recognition.
@@ -104,3 +103,4 @@
 - 2026-12-05 · v2-01-ui-shell · 193 pass + 2 slow skipped · ~57 min wall · 1 correction round (tokens not applied to the shell chrome; no start segment).
 - 2026-12-05 · v2-02-activity · 219 pass + 2 slow skipped · ~81 min wall · 1 correction round (mic card named the missing device, not the default in use).
 - 2026-12-05 · v2-03-commands-ui · 237 pass + 2 slow skipped · ~78 min wall · 1 correction round (Space mis-mapped; stored cooldown > 60 showed no error).
+- 2026-12-05 · v2-04-settings-tab · 261 pass + 2 slow skipped · ~50 min wall · first-pass accept.
