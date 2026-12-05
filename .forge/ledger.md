@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05 03:51: v0-06-startup ACCEPTED (a805593); 105/105 green. Old console listener stopped; real Startup VBS rewritten (style 0); tray app running via Start.bat (pythonw PID 20856, ~200 MB, settings.json created). v0 build complete. Waiting: USER checkpoint v0.CP.
+- 2026-12-05: v0 DONE — user checkpoint v0.CP passed ("all works"; autostart-at-login not yet tested). Tray app running. Next: user's go for v1.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -25,6 +25,7 @@
 - I3 2026-12-04 user: "add the window in v0" — verdict: accept; v0 = tray + status window (status, recent clips); settings editing stays v1.
 - I4 2026-12-04 user: "add other phrases and hotkeys … make it a general app" — verdict: accept; settings = list of commands, grammar = all phrases + [unk], vocabulary check; non-hotkey actions → backlog.
 - I5 2026-12-04 user: "Locked" — the v0/v1 roadmap above is the locked spec; later changes need the user's OK.
+- I6 2026-12-05 user, checkpoint v0.CP: "all works" (steps 1-5); the optional logout/login autostart test was NOT done.
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -41,7 +42,7 @@
 | v0.4 | item | v0-04-tray-app | v0.3b | | app.py + tray.py: listener thread, on/off, status (icon colour + tooltip), exit; single-instance lock. Tier 2, risk: high (threads). |
 | v0.5 | item | v0-05-window-status | v0.4 | | window.py (CustomTkinter): status, command list (read-only), recent triggers; opened from the tray. Tier 2, risk: high (Tk main thread + queue). |
 | v0.6 | item | v0-06-startup | v0.5 | | Start.bat / Enable-Startup run `pythonw app.py`; deps customtkinter pystray pillow. Tier 1. |
-| v0.CP | checkpoint | | v0.6 | open | USER tests in WoW: one listener, no console, window + tray work, clip works, RAM ~200 MB. |
+| v0.CP | checkpoint | | v0.6 | done | USER tests in WoW: one listener, no console, window + tray work, clip works, RAM ~200 MB. |
 
 ### v1 — edit commands in the window
 | Step | Type | Items | Depends | Status | Note |
@@ -54,8 +55,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. USER checkpoint v0.CP: test in WoW — one listener, no console, tray + window work, "discord clip that" clips, RAM ~200 MB. Release: the user reports the result.
-2. Architect after v0.CP: mark v0.CP done; small fix candidates: hidden-window `pause` on pip failure (Start.bat) waits invisibly; gitignore `start-error.log`. Then v1 (user's go).
+1. USER: go for v1 (v1-01 edit commands in the window + mic picker; v1-02 optional .exe). Release: the user says go.
+2. Architect, first item of v1 or a tier-0 item: Start.bat hidden-window `pause` on pip failure waits invisibly; gitignore `start-error.log`.
+3. Unverified: autostart at login (user skipped the optional test).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
