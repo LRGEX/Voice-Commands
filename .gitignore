@@ -1,10 +1,9 @@
 .forge/runner.local.json
 
-# Vosk model (Start.bat downloads it)
+# Vosk model (~40 MB, downloaded once; see BUILD.md)
 vosk-model-small-en-us-0.15/
 __pycache__/
 .pytest_cache/
-start-error.log
 
 # build_exe.py output (PyInstaller)
 build/
