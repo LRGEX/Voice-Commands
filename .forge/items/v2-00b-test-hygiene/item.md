@@ -1,7 +1,6 @@
 ITEM: v2-00b test hygiene — fix the flaky tooltip test (it asserts before the event that sets the value) and make every test that runs app.main() use test-only quit-event names
 TIER: 0
 KIND: code
-TEST-ONLY: true
 TEST-CMD: py -3 -m pytest -q
 
 SYMPTOM (measured by the Architect, 2026-12-05, 3 full-suite runs at cdeba1c):
