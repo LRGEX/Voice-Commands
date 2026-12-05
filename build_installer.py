@@ -121,9 +121,11 @@ def main(argv=None):
 
     exe = build_exe.build(options.dist, options.work, options.spec, options.model,
                           options.entry)
-    setup_dir = os.path.dirname(exe) if options.setup_dir is None else options.setup_dir
+    app_dir = os.path.dirname(exe)        # what ISCC packs (Source: {#SourceDir}\*)
+    setup_dir = (os.path.dirname(app_dir) if options.setup_dir is None
+                 else options.setup_dir)
     path = build_installer(exe=exe, iscc=find_iscc(options.iscc),
-                           source_dir=os.path.dirname(exe), output_dir=setup_dir)
+                           source_dir=app_dir, output_dir=setup_dir)
     size = os.path.getsize(path) / (1024 * 1024)
     print(f"built: {path}")
     print(f"size: {size:.0f} MB")

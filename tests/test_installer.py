@@ -171,6 +171,67 @@ def test_one_version_in_version_py_the_iscc_call_and_the_report(tmp_path):
     assert "RESULT: ok" in report
 
 
+# ---- main()'s wiring, without a build ---------------------------------------
+def fake_main_builds(tmp_path, monkeypatch):
+    """Replace main()'s build + ISCC with recorders; returns (installer, calls).
+
+    `build_exe.build` is faked (a real one runs PyInstaller), `find_iscc` returns
+    a string (no Inno Setup needed) and `build_installer.build_installer` writes a
+    stub setup file, because main() calls os.path.getsize on its return value.
+    """
+    installer = app_helpers.tray_module("build_installer")
+    calls = []
+
+    def fake_build(dist=None, work=None, spec=None, model=None, entry=None):
+        root = Path(dist) if dist is not None else tmp_path / "dist"
+        app_dir = root / build_exe.NAME
+        app_dir.mkdir(parents=True, exist_ok=True)
+        exe = app_dir / (build_exe.NAME + ".exe")
+        exe.write_bytes(b"MZ")
+        return str(exe)
+
+    def fake_installer(exe=None, iscc=None, version=None, source_dir=None,
+                       output_dir=None, output_base=None, defines=None):
+        calls.append({"exe": exe, "source_dir": source_dir,
+                      "output_dir": output_dir})
+        base = (f"{build_exe.NAME}Setup-{version}" if output_base is None
+                else output_base)
+        os.makedirs(output_dir, exist_ok=True)
+        path = os.path.join(output_dir, base + ".exe")
+        Path(path).write_bytes(b"setup")
+        return path
+
+    monkeypatch.setattr(build_exe, "build", fake_build)
+    monkeypatch.setattr(installer, "build_installer", fake_installer)
+    monkeypatch.setattr(installer, "find_iscc", lambda explicit=None: "ISCC.exe")
+    return installer, calls
+
+
+# REGRESSION: v2-04b -- no-option main() put the setup in the app folder
+# (ISCC packs SourceDir\* recursively, so the next setup would sweep it in).
+def test_main_writes_the_setup_beside_the_app_folder_V204B_REG(tmp_path,
+                                                               monkeypatch):
+    """The setup goes into the --dist folder; the app folder stays the SOURCE."""
+    installer, calls = fake_main_builds(tmp_path, monkeypatch)
+
+    assert installer.main([]) == 0
+    default = calls[-1]
+    assert default["output_dir"] == str(tmp_path / "dist")
+    assert default["source_dir"] == str(tmp_path / "dist" / build_exe.NAME)
+
+    # An explicit --dist: the setup sits beside ITS app folder, not inside it.
+    assert installer.main(["--dist", str(tmp_path / "other")]) == 0
+    other = calls[-1]
+    assert other["output_dir"] == str(tmp_path / "other")
+    assert other["source_dir"] == str(tmp_path / "other" / build_exe.NAME)
+
+    # --setup-dir still wins outright; the source is untouched.
+    assert installer.main(["--setup-dir", str(tmp_path / "out")]) == 0
+    explicit = calls[-1]
+    assert explicit["output_dir"] == str(tmp_path / "out")
+    assert explicit["source_dir"] == str(tmp_path / "dist" / build_exe.NAME)
+
+
 # ---- the silent install / uninstall (slow) ---------------------------------
 def run_key_values():
     """The real HKCU Run key's (name, data) pairs -- READ only."""
