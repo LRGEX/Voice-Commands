@@ -223,6 +223,9 @@ LAST_EMPTY = "Say one of your commands. It shows here."
 RECENT_EMPTY = "No activity yet"
 LEVEL_OFF = "off"            # the meter's dB cell while not listening
 LEVEL_HOT = 0.85             # above this share the meter turns warn
+METER_TAU = 0.08             # s: how fast the bar falls toward a LOWER level
+METER_SNAP = 0.005           # a gap this small is drawn as settled
+_meter_clock = time.monotonic  # the smoothing's clock (a test seam)
 RECENT_PHRASE_MAX = 24       # characters before a Recent phrase is ellipsized
 
 REQUEST_REFRESH = "refresh"
@@ -320,6 +323,7 @@ class StatusWindow:
         self._poll_job = None
         self._editor_key = None
         self._rendered = {}
+        self._meter_state = {}          # per meter cache key: {level, time}
         self._running = False
         self._closed = False
         self._dirty = True
@@ -2444,8 +2448,8 @@ class StatusWindow:
         """Poll the controller's LATEST level (a plain attribute, no snapshot).
 
         Called from drain while the Activity tab is on screen, so up to 10 times
-        a second: one `set()` and one label, never a whole _render (measured
-        47.6 ms). `self._listening` is the state the last render showed.
+        a second: one smoothed `set()` and one label, never a whole _render
+        (measured 47.6 ms). `self._listening` is the state the last render showed.
         """
         self._assert_main_thread()
         self._render_meter("level", self.level_bar, self.level_db_label)
@@ -2463,9 +2467,35 @@ class StatusWindow:
                            self.settings_level_db_label)
 
     def _render_meter(self, cache_key, bar, label):
-        """Draw one meter pair from the controller's latest level (cached)."""
+        """Draw one meter pair, smoothed: fast rise, slow fall (cached).
+
+        The controller hands over the LATEST 0.1 s level (up to 10/s). The bar
+        jumps at once to a HIGHER level and decays toward a lower one with
+        `METER_TAU` per elapsed second, snapping when the gap is below
+        `METER_SNAP`; on the existing 100 ms drain that settles in ~0.4 s, so no
+        faster timer chain exists while a meter is visible and none otherwise.
+        The cache key is the DRAWN value, so each step of a fall repaints and a
+        settled meter costs one dict lookup. Not listening draws "off" at once
+        and forgets the drawn level.
+        """
         self._assert_main_thread()
-        level = self.controller.level if self._listening else None
+        target = self.controller.level if self._listening else None
+        now = _meter_clock()
+        state = self._meter_state.setdefault(cache_key, {"level": 0.0, "time": now})
+        if target is None:
+            level = None
+            state["level"] = 0.0
+        elif target >= state["level"]:
+            level = target                 # fast rise: no delay at all
+            state["level"] = level
+        else:
+            elapsed = now - state["time"]
+            gap = state["level"] - target
+            level = target + gap * math.exp(-max(0.0, elapsed) / METER_TAU)
+            if level - target < METER_SNAP:
+                level = target
+            state["level"] = level
+        state["time"] = now
         key = None if level is None else round(level, 4)
         if key == self._rendered.get(cache_key):
             return

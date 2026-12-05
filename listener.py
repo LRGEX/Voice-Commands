@@ -66,13 +66,16 @@ SetLogLevel(-1)
 # How long a read waits before re-checking the stop event. A timeout never loses
 # a chunk of audio: nothing arrived, so there is nothing to skip.
 READ_TIMEOUT = 0.25
-MIC_BLOCKSIZE = 8000                   # frames per mic callback (16000 int16 bytes)
+MIC_BLOCKSIZE = 8000                   # frames per recognizer chunk (16000 int16 bytes)
+MIC_BLOCK_FRAMES = 1600                # frames per mic callback (3200 int16 bytes)
 END_OF_AUDIO = object()                # sentinel: the injected source is exhausted
-# The level meter's cap: 1600 frames are 0.1 s of 16 kHz audio, so at most 10
-# level events per second however fast the chunks arrive (the real 8000-frame
-# callback gives 2/s; a WAV fixture decodes faster than real time, so counting
-# FRAMES is the only cap a fixture can measure).
-LEVEL_FRAMES = 1600
+# The level meter's unit: 1600 frames are 0.1 s of 16 kHz audio, so at most 10
+# level events per second however fast the chunks arrive (a WAV fixture decodes
+# faster than real time, so counting FRAMES is the only cap a fixture can
+# measure). One event per FULL block: a trailing partial block emits none.
+LEVEL_FRAMES = MIC_BLOCK_FRAMES
+LEVEL_BYTES = LEVEL_FRAMES * 2         # 3200 bytes: one level block
+RECOGNIZER_BYTES = MIC_BLOCKSIZE * 2   # 16000 bytes: one AcceptWaveform chunk
 FULL_SCALE = 32768                     # int16 samples: -32768..32767
 
 
@@ -227,9 +230,9 @@ class Listener:
       {"type": "warning", "phrase": str | absent, "message": str}   (a
        phrase with a word this model does not know: left out of the grammar;
        the microphone warning has no phrase at all)
-      {"type": "level", "rms": float}   (the input level of the chunk just
-       read, 0..1, at most 10 times per second; the meter only, it changes no
-       decision and every other consumer ignores it)
+      {"type": "level", "rms": float}   (the input level of the 0.1 s block
+       just read, 0..1, at most 10 times per second; the meter only, it changes
+       no decision and every other consumer ignores it)
       {"type": "error", "message": str}
       {"type": "stopped"}                (always the last event of a run)
 
@@ -279,7 +282,8 @@ class Listener:
                                  "commands": [{"phrase": command.phrase,
                                                "hotkey": command.hotkey}
                                               for command in active]})
-                frames = 0
+                level_tail = b""
+                chunk_tail = b""
                 while True:
                     if self.stop_event.is_set():
                         break
@@ -288,40 +292,58 @@ class Listener:
                     except queue.Empty:
                         continue
                     if chunk is END_OF_AUDIO:
+                        # A short tail (< 0.5 s) is passed to the recognizer
+                        # exactly as it always was: the pre-v2-06 loop read the
+                        # real mic in 8000-frame blocks and handed the last
+                        # partial chunk to AcceptWaveform too.
+                        if chunk_tail:
+                            self._accept(rec, chunk_tail, by_phrase, last_fire)
                         break
-                    # The level of this very chunk, on the SAME bytes that go to
-                    # AcceptWaveform below: no second stream, no extra mic
+                    # The level of each 0.1 s block, on the SAME bytes that go
+                    # to AcceptWaveform below: no second stream, no extra mic
                     # access, and recognition is untouched.
-                    frames += len(chunk) // 2
-                    if frames >= LEVEL_FRAMES:
-                        frames = 0
+                    level_tail += chunk
+                    while len(level_tail) >= LEVEL_BYTES:
+                        block = level_tail[:LEVEL_BYTES]
+                        level_tail = level_tail[LEVEL_BYTES:]
                         self.events.put({"type": "level",
-                                         "rms": input_level(chunk)})
-                    if not rec.AcceptWaveform(chunk):
-                        continue
-                    result = json.loads(rec.Result())
-                    words = result.get("result", [])
-                    # Exact text equality with one command phrase: a result holding
-                    # two phrases or extra words fires nothing (load-bearing).
-                    command = by_phrase.get(result.get("text"))
-                    if command is None or not words:
-                        continue
-                    conf = min(w["conf"] for w in words)
-                    if conf < command.min_confidence:
-                        self._ignore(command, conf, "low-confidence")
-                        continue
-                    now = time.time()
-                    if now - last_fire[command.phrase] <= command.cooldown_sec:
-                        self._ignore(command, conf, "cooldown")
-                        continue
-                    self._send_key(command.hotkey)
-                    last_fire[command.phrase] = now
-                    self.events.put({"type": "triggered", "phrase": command.phrase,
-                                     "hotkey": command.hotkey, "confidence": conf})
+                                         "rms": input_level(block)})
+                    # Rejoin the blocks into the recognizer's 0.5 s chunks, so
+                    # its input (bytes AND boundaries) is what the 8000-frame
+                    # stream gave before.
+                    chunk_tail += chunk
+                    while len(chunk_tail) >= RECOGNIZER_BYTES:
+                        piece = chunk_tail[:RECOGNIZER_BYTES]
+                        chunk_tail = chunk_tail[RECOGNIZER_BYTES:]
+                        self._accept(rec, piece, by_phrase, last_fire)
         except Exception as exc:                      # noqa: BLE001 - reported as an event
             self.events.put({"type": "error", "message": str(exc)})
         finally:
             self.events.put({"type": "stopped"})
+
+    def _accept(self, rec, chunk, by_phrase, last_fire):
+        """Feed ONE recognizer chunk and run today's fire path on its result."""
+        if not rec.AcceptWaveform(chunk):
+            return
+        result = json.loads(rec.Result())
+        words = result.get("result", [])
+        # Exact text equality with one command phrase: a result holding
+        # two phrases or extra words fires nothing (load-bearing).
+        command = by_phrase.get(result.get("text"))
+        if command is None or not words:
+            return
+        conf = min(w["conf"] for w in words)
+        if conf < command.min_confidence:
+            self._ignore(command, conf, "low-confidence")
+            return
+        now = time.time()
+        if now - last_fire[command.phrase] <= command.cooldown_sec:
+            self._ignore(command, conf, "cooldown")
+            return
+        self._send_key(command.hotkey)
+        last_fire[command.phrase] = now
+        self.events.put({"type": "triggered", "phrase": command.phrase,
+                         "hotkey": command.hotkey, "confidence": conf})
 
     def _known_commands(self, model):
         """The commands whose every word this model knows; one warning each other.
@@ -353,7 +375,7 @@ class Listener:
             device, warning = resolve_input_device(self.mic_device)
             if warning is not None:
                 self.events.put({"type": "warning", "message": warning})
-            return sd.RawInputStream(samplerate=16000, blocksize=MIC_BLOCKSIZE,
+            return sd.RawInputStream(samplerate=16000, blocksize=MIC_BLOCK_FRAMES,
                                      dtype="int16", channels=1, device=device,
                                      callback=lambda indata, frames, time_info, status:
                                      audio.put(bytes(indata)))
