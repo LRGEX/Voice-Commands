@@ -72,7 +72,8 @@
 | v2.2 | item | v2-02-activity | v2.1 | | last-trigger card, recent rows with chips, banners (error + Try again, missing mic, skipped phrase), live mic level meter (listener emits throttled level events). Tier 2, risk: high. |
 | v2.3 | item | v2-03-commands-ui | v2.2 | | command cards with keycaps, inline editor, hotkey recorder, delete confirm, last command undeletable. Tier 2, risk: high. |
 | v2.4 | item | v2-04-settings-tab | v2.3 | | mic select + refresh + test meter, Start with Windows, sound on trigger, theme, About + Open settings folder; tray menu as designed. Tier 1, risk: high. |
-| v2.CP | checkpoint | | v2.4 | open | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
+| v2.4b | item | v2-04b-setup-dir | v2.4 | | Architect: build_installer.py main() defaults the setup into dist\VoiceCommands (the app folder) instead of dist\. Tier 0. |
+| v2.CP | checkpoint | | v2.4b | open | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
 
 ## Backlog
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
