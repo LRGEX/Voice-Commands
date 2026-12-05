@@ -17,8 +17,9 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - `instance_lock.py`: Windows named mutex. `app.py` AND `discord_clip_voice.py` take it, so a second start prints "already running" and exits 0. A console listener started before 2026-12-04 23:00 does not hold it: restart it before using the tray app.
 - `model_locator.py`: test support only. Finds the Vosk model from any checkout; a git worktree has no model, so it falls back to the main checkout via `git rev-parse --git-common-dir`. Product code never imports it.
 - `tests/`: pytest on the real Vosk model (suite-wide guards in `tests/conftest.py`) with Windows-TTS fixtures (`tests/fixtures/make_fixtures.ps1`). Run `py -3 -m pytest -q`. Tests never send real keys or open the mic.
-- `Start.bat`: finds Python (`py -3`, installs 3.12 via winget if missing), downloads the model if missing, pip-installs `vosk sounddevice keyboard`, runs the listener.
-- `Enable-Startup.bat` / `Disable-Startup.bat`: add or remove `DiscordClipVoice.vbs` in the user's Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`). That file runs Start.bat minimized at login.
+- `Start.bat`: finds Python (`py -3`, installs 3.12 via winget if missing), downloads the model if missing, pip-installs the 6 runtime packages (`requirements.txt`), then starts the tray app with no console (`pyw -3 app.py`). A pip failure pauses and writes `start-error.log`. `VCV_DRY_RUN=1` prints the commands only (tests).
+- `Start-Console.bat`: the old console listener (`discord_clip_voice.py`) for debugging.
+- `Enable-Startup.bat` / `Disable-Startup.bat`: add or remove `DiscordClipVoice.vbs` in the user's Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`). That file runs Start.bat HIDDEN (window style 0) at login. Rewritten 2026-12-05.
 - Never run two listeners at once (e.g. autostart plus a manual Start.bat). Each presses Alt+C, giving double clips.
 
 ## How the user wants you to work

@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v0-05-window-status ACCEPTED (040fa81): CustomTkinter status window, Tk on the main thread, queue-only bridge; 101/101 green; window adds +2.6 MB (app ~187 MB with listener). Next: v0-06-startup, then USER checkpoint v0.CP.
+- 2026-12-05 03:51: v0-06-startup ACCEPTED (a805593); 105/105 green. Old console listener stopped; real Startup VBS rewritten (style 0); tray app running via Start.bat (pythonw PID 20856, ~200 MB, settings.json created). v0 build complete. Waiting: USER checkpoint v0.CP.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -9,10 +9,10 @@
 - Roles: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`): all roles at pi's `defaultThinkingLevel: high` (~/.pi/agent/settings.json). User wants investigator high / builder medium / auditor high (2026-12-04), but the `:<level>` model suffix HANGS pi with this provider (measured: `…-1017:medium` and `:high` >90 s no output; plain id 3 s; `--thinking medium` 1 s) and Forge passes no `--thinking` flag, so per-role levels are blocked until Forge supports them. GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token; a medium test task ran >8 min).
 - Measured 2026-12-04 (DeepSeek, medium task, no level suffix): 65 s wall, 56 s reasoning, 11.9k tokens, ~184 tok/s, $0.006. Intermittent stalls seen on the Morph host (2 calls hung >120 s, not reproduced).
 - Recognition logic (grammar trick, confidence cutoff, cooldown) is frozen except as the locked roadmap changes it (v0.3 multi-command, user I4). v0.1 moves it AS-IS. New UI code goes in new files.
-- Autostart: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\DiscordClipVoice.vbs` EXISTS (runs Start.bat, window style 7). Roles never touch the real Startup folder.
+- Autostart: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\DiscordClipVoice.vbs` EXISTS (runs Start.bat, window style 0 since 2026-12-05). Roles never touch the real Startup folder.
 - Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
 - Items must state: the builder never edits `CLAUDE.md` or `.forge/**` (runner-forbidden), even if a gate note allows it; docs go in the result as DOCS FOR ARCHITECT.
-- The user's running listener (Start.bat, started 22:02, PID 51088) runs the OLD code and does NOT hold the single-instance mutex: never start app.py beside it (double Alt+C). Roles must not start app.py with listening ON.
+- The user's tray app runs (pythonw app.py, holds the mutex). Roles must not start app.py with listening ON.
 - Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04 (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
@@ -54,7 +54,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: run v0-06-startup; after accept, with the user's OK, rewrite the REAL Startup VBS (hidden window) and stop the old console listener PID 51088 so the tray app starts alone. Then v0.CP then continue v0 in roadmap order to v0.CP (user: full auto). Next spot check: the runner names it.
+1. USER checkpoint v0.CP: test in WoW — one listener, no console, tray + window work, "discord clip that" clips, RAM ~200 MB. Release: the user reports the result.
+2. Architect after v0.CP: mark v0.CP done; small fix candidates: hidden-window `pause` on pip failure (Start.bat) waits invisibly; gitignore `start-error.log`. Then v1 (user's go).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -63,3 +64,4 @@
 - 2026-12-04 · v0-03b-model-in-worktree · 56/56 pass · ~9 min wall · tier 0 (no gates) · first-pass accept.
 - 2026-12-04 · v0-04-tray-app · 83/83 pass · ~88 min wall · gates Opus G1 $0.56 + G2 $0.48 · 2 correction rounds (untested guards; stale tray after self-ended run).
 - 2026-12-05 · v0-05-window-status · 101/101 pass · ~87 min wall · gates Opus G1 $0.49 + G2 $0.64 · 1 correction round (thread REG too weak; switch desync on refused start).
+- 2026-12-05 · v0-06-startup · 105/105 pass · ~20 min wall · first-pass accept · auditor probe popped 2 GUI dialogs (L27).
