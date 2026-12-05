@@ -97,9 +97,11 @@ def test_from_source_the_switch_is_unavailable_and_enable_refuses(
 
 # ---- the migration -------------------------------------------------------
 
-def test_migration_moves_the_start_bat_vbs_to_the_run_key(
+def test_migration_moves_the_start_bat_vbs_to_the_run_key_V103_REG(
         autostart_test_key, tmp_path):
-    """The migration writes the Run value for this .exe and deletes the .vbs.
+    """REGRESSION: V103_REG - the old .vbs becomes this .exe's Run value.
+
+    The migration writes the Run value for this .exe and deletes the .vbs.
 
     Before v1-03 the login entry was a Startup-folder .vbs that ran Start.bat and
     nothing in the app looked at the Run key: the .vbs stayed and no value was

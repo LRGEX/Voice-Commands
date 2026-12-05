@@ -172,9 +172,9 @@ def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
     assert app_helpers.listener_threads() == []
 
 
-def test_app_main_migrates_the_old_start_bat_vbs_V103_REG(
+def test_app_main_migrates_the_old_start_bat_vbs(
         autostart_test_key, tmp_path, unique_lock_name, monkeypatch):
-    """REGRESSION: V103_REG - app.main() itself moves the old Startup .vbs.
+    """app.main() itself moves the old Startup .vbs (the wiring pin).
 
     The migration has exactly ONE production caller: `app.main()` calls
     `controller.migrate_autostart()` after the controller exists and before the
@@ -183,6 +183,9 @@ def test_app_main_migrates_the_old_start_bat_vbs_V103_REG(
     so this test drives the REAL `app.main()` with a frozen build, a tmp Startup
     folder and a throwaway Run key, then asserts the artifacts: the .vbs is gone,
     the Run value points at the running .exe and the status line is kept.
+
+    The item's REGRESSION test is the migration unit test in test_autostart.py
+    (one labelled test only); this one keeps the call site pinned.
 
     Only `frozen` is a declared seam; everything else is the production code.
     """
