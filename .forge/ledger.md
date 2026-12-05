@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05 21:20: v2 BUILT + INSTALLED. v2-04b-setup-dir ACCEPTED (2ef0386); 262 pass + 2 slow skipped. Setup VoiceCommandsSetup-2.0.0.exe (62 MB) installed silently over the manual install: 1 instance (191 MB), installed self-test RESULT ok (v2.0.0, autostart on), Apps & features entry, Start-menu shortcut, Run value kept (11 values), settings.json byte-identical to the backup. Waiting: USER checkpoint v2.CP.
+- 2026-12-05: v2 DONE — user checkpoint v2.CP passed ("working as intended"; most things tested). Installed v2.0.0 running. No item in flight.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -35,6 +35,7 @@
 - I13 2026-12-05 user: "everything approved the logo and everything" — design/ui-v2.html is the LOCKED UI spec for v2 (tokens, layout, Activity / Commands / Settings tabs, keycaps, hotkey recorder, level meter, sound on trigger, theme, tray menu with Start with Windows, logo).
 - I14 2026-12-05 user: "Approve anything necessary for this job to finish until the checkpoint of V2 install and then install and everything. So everything is working. I'm going out." + "only stop … per rules on blockers". Full auto through v2.4, then the Architect builds the setup, installs it over the manual install, verifies; v2.CP stays the user's test.
 - I15 2026-12-05 user: "uninstall voiceattack you have approval" + "approved the cleanup" — done by the Architect: VoiceAttack 2.2.0.0 (winget), orphan Run value VoiceAttack2, Speech Platform Runtime x64 + TELE en-US (msiexec). Run key 11 values after.
+- I16 2026-12-05 user, checkpoint v2.CP: "amazing. I tested it, it's working as intended. Most of the things that I tested" — v2 accepted by the user; not every point reported (reboot/autostart at login unconfirmed).
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -73,7 +74,7 @@
 | v2.3 | item | v2-03-commands-ui | v2.2 | | command cards with keycaps, inline editor, hotkey recorder, delete confirm, last command undeletable. Tier 2, risk: high. |
 | v2.4 | item | v2-04-settings-tab | v2.3 | | mic select + refresh + test meter, Start with Windows, sound on trigger, theme, About + Open settings folder; tray menu as designed. Tier 1, risk: high. |
 | v2.4b | item | v2-04b-setup-dir | v2.4 | | Architect: build_installer.py main() defaults the setup into dist\VoiceCommands (the app folder) instead of dist\. Tier 0. |
-| v2.CP | checkpoint | | v2.4b | open | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
+| v2.CP | checkpoint | | v2.4b | done | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
 
 ## Backlog
 - v2-04 auditor: a failed mic-change save shows its error on the Commands tab, not Settings (minor).
@@ -83,7 +84,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. USER checkpoint v2.CP: use every tab of the installed app (Activity, Commands incl. the hotkey recorder, Settings incl. Sound on trigger + theme), check the look (the Architect could not: screen locked, L48), reboot once (Run-key autostart at login is still untested), optionally uninstall/reinstall via Apps & features + the setup in dist\. Release: the user reports.
+1. (done 2026-12-05, user: working as intended) USER checkpoint v2.CP: use every tab of the installed app (Activity, Commands incl. the hotkey recorder, Settings incl. Sound on trigger + theme), check the look (the Architect could not: screen locked, L48), reboot once (Run-key autostart at login is still untested), optionally uninstall/reinstall via Apps & features + the setup in dist\. Release: the user reports.
 2. QUESTION for the user (not a blocker): the level meter updates ~2/s because the mic block is 0.5 s (blocksize 8000, recognition plumbing frozen since v0). Smaller blocks (e.g. 0.1 s) would make it smooth but change how audio reaches Vosk — needs the user's OK + a recognition re-test.
 3. Watch: 1 unnamed intermittent suite failure in 7 runs after v2-01 (L25 suspect); every later run (-rf, 8 runs) was green.
 4. Backlog (v2-04 auditor): a failed mic-change save may show its error on the Commands tab instead of Settings.
