@@ -119,15 +119,26 @@ class TrayIcon:
             self.icon.title = title
 
     def _menu(self):
+        """The design's menu order (design/ui-v2.html `renderTray`, :507-511).
+
+        status (disabled), separator, Open window (default), Listening,
+        Start with Windows, separator, Exit. `pystray.Menu.SEPARATOR` is one
+        shared `MenuItem('- - - -', None)` (_base.py:607); `Menu.__iter__`
+        keeps interior separators and drops head/tail or consecutive ones
+        (_visible_items, _base.py:657-691), and Windows draws it as
+        MFT_SEPARATOR (_win32.py:301-305).
+        """
         return pystray.Menu(
             pystray.MenuItem(lambda item: self.controller.status_text, None,
                              enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Open window", self._open, default=True),
             pystray.MenuItem("Listening", self._toggle,
                              checked=lambda item: self.controller.listening),
             pystray.MenuItem("Start with Windows", self._autostart,
                              checked=lambda item: self.controller.autostart_enabled,
                              enabled=lambda item: self.controller.autostart_available),
-            pystray.MenuItem("Open window", self._open, default=True),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("Exit", self._exit))
 
     def _setup(self, icon):

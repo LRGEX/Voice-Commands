@@ -37,6 +37,9 @@ DEFAULT_VERSION = 1
 # __init__.py:60-65), so "system" is remembered here and resolved by Tk.
 THEMES = ("dark", "light", "system")
 DEFAULT_THEME = "dark"
+# A short click when a command fires (v2-04). Off by default, and an old file
+# without the key means off too.
+DEFAULT_SOUND_ON_TRIGGER = False
 SETTINGS_FOLDER = "VoiceCommands"
 SETTINGS_FILE = "settings.json"
 # lowercase letters, single spaces, apostrophes; anchored by fullmatch below.
@@ -53,6 +56,7 @@ class Settings:
     mic_device: int | str | None = MIC_DEVICE
     model_path: str = MODEL_PATH
     theme: str = DEFAULT_THEME
+    sound_on_trigger: bool = DEFAULT_SOUND_ON_TRIGGER
 
 
 def default_path():
@@ -107,6 +111,13 @@ def _theme_problem(value):
     if value in THEMES:
         return None
     return f"must be one of {', '.join(THEMES)}, using the default"
+
+
+def _sound_problem(value):
+    """One rule: sound_on_trigger is a JSON boolean (anything else -> default)."""
+    if isinstance(value, bool):
+        return None
+    return "must be true or false, using false"
 
 
 def _mic_problem(value):
@@ -221,11 +232,18 @@ def load(path=None):
                         mic_device=data.get("mic_device", MIC_DEVICE),
                         model_path=data.get("model_path", MODEL_PATH),
                         # an old file without the key loads as the default (v2-01)
-                        theme=data.get("theme", DEFAULT_THEME))
+                        theme=data.get("theme", DEFAULT_THEME),
+                        # an old file without the key loads as false (v2-04)
+                        sound_on_trigger=data.get("sound_on_trigger",
+                                                  DEFAULT_SOUND_ON_TRIGGER))
     theme_problem = _theme_problem(settings.theme)
     if theme_problem is not None:
         errors.append(f"theme {theme_problem}")
         settings.theme = DEFAULT_THEME
+    sound_problem = _sound_problem(settings.sound_on_trigger)
+    if sound_problem is not None:
+        errors.append(f"sound_on_trigger {sound_problem}")
+        settings.sound_on_trigger = DEFAULT_SOUND_ON_TRIGGER
     mic_problem = _mic_problem(settings.mic_device)
     if mic_problem is not None:
         errors.append(f"mic_device {mic_problem}, using the default")
@@ -264,5 +282,6 @@ def _as_dict(settings):
         "mic_device": settings.mic_device,
         "model_path": settings.model_path,
         "theme": settings.theme,
+        "sound_on_trigger": settings.sound_on_trigger,
         "commands": [dataclasses.asdict(command) for command in settings.commands],
     }

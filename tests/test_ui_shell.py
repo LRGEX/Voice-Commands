@@ -205,7 +205,8 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
         write_settings(bad_path, ONE_COMMAND)
         tray = app_helpers.make_tray(error_controller)
         try:
-            item = list(tray.icon.menu)[1]
+            item = next(entry for entry in tray.icon.menu
+                        if entry.text == "Listening")
             worker = threading.Thread(target=item, args=(tray.icon,))
             worker.start()
             worker.join(timeout=15)
@@ -335,7 +336,7 @@ def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
         assert window.theme_selector.cget("fg_color") == tokens.SURFACE_2
         assert window.theme_selector.cget("selected_color") == tokens.SURFACE_3
         assert window.theme_selector.cget("corner_radius") == tokens.RADIUS_S
-        assert window.mic_apply_button.cget("hover_color") == tokens.ACCENT_2
+        assert window.add_button.cget("hover_color") == tokens.ACCENT_2
         # the one-pixel footer rule carries --border
         rules = [child for child in window.root.winfo_children()
                  if child.cget("height") == 1]

@@ -362,7 +362,8 @@ def test_the_switch_click_returns_at_once_and_follows_the_state(controller, wind
     tray_module = app_helpers.tray_module("tray")
     tray = app_helpers.make_tray(controller)
     try:
-        listening_item = list(tray.icon.menu)[1]
+        listening_item = next(entry for entry in tray.icon.menu
+                              if entry.text == "Listening")
         worker = threading.Thread(target=listening_item, args=(tray.icon,))
         worker.start()
         worker.join(timeout=10)

@@ -43,8 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MIC_DEFAULT = "Windows default"
 ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3}]
-MIC_COLUMNS = ("mic_menu", "mic_apply_button", "mic_refresh_button",
-               "mic_notice_label")
+MIC_COLUMNS = ("mic_menu", "mic_refresh_button", "mic_notice_label")
 
 
 # ---- what this PC really has ---------------------------------------------
@@ -111,6 +110,16 @@ def require_picker(window):
         if not hasattr(window, name):
             pytest.fail("the microphone picker is not built yet", pytrace=False)
     return window
+
+
+def pick(window, value):
+    """A real dropdown pick (v2-04: the pick IS the apply).
+
+    MEASURED (customtkinter 6.0.0, ctk_optionmenu.py:365-395): `set()` writes
+    the shown value and runs no command, while `_dropdown_callback` is what a
+    real pick runs -- it sets the value AND calls `command=`.
+    """
+    window.mic_menu._dropdown_callback(value)
 
 
 # ---- files ----------------------------------------------------------------
@@ -340,7 +349,12 @@ def test_the_picker_preselects_the_saved_name(tmp_path, model, windows):
 
 def test_a_missing_saved_name_shows_not_connected_and_apply_keeps_it(tmp_path, model,
                                                                     windows):
-    """The "(not connected)" label is display only: Apply saves the NAME again."""
+    """The "(not connected)" label is display only: nothing is saved for it.
+
+    A pick of that label changes nothing (gate 1: the label stands for the value
+    already saved, so no write, no restart); the retained apply path still maps
+    it back to the NAME, never to the label.
+    """
     saved = "Microphone (gone)"
     path = write_settings(tmp_path / "settings.json", mic_device=saved)
     controller = make_controller(path, model)
@@ -354,12 +368,18 @@ def test_a_missing_saved_name_shows_not_connected_and_apply_keeps_it(tmp_path, m
         assert label in window.mic_menu.cget("values")
         assert label not in input_device_names()
 
-        window.mic_apply_clicked()
-        editor_helpers.wait_for_apply(window, controller)
+        pick(window, label)                    # a real dropdown pick
+        window.drain()
 
         assert written(path)["mic_device"] == saved
         assert controller.snapshot()["listening"] is False   # paused stays paused
         assert app_helpers.listener_threads() == []
+        assert window.apply_running is False                 # no apply was started
+
+        window.mic_apply_clicked()             # the one apply path, on the label
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert written(path)["mic_device"] == saved
         assert window.mic_message == ""                      # a clean apply
     finally:
         controller.exit()
@@ -378,7 +398,12 @@ def test_a_legacy_index_is_shown_as_a_label_and_apply_keeps_it(tmp_path, model,
         assert window.mic_menu.get() == "device 4 (legacy index)"
         assert window.mic_menu.get() in window.mic_menu.cget("values")
 
-        window.mic_apply_clicked()
+        pick(window, "device 4 (legacy index)")   # already saved: a no-op
+        window.drain()
+        assert written(path)["mic_device"] == 4
+        assert window.apply_running is False
+
+        window.mic_apply_clicked()                 # the retained apply path
         editor_helpers.wait_for_apply(window, controller)
 
         assert written(path)["mic_device"] == 4
@@ -405,10 +430,8 @@ def test_apply_while_listening_restarts_one_listener_with_that_microphone(tmp_pa
         require_picker(window)
         assert window.mic_menu.get() == MIC_DEFAULT
 
-        # a dropdown pick writes the shown value and runs no command; set() is
-        # the same write without the command (ctk_optionmenu.py:365-395)
-        window.mic_menu.set(name)
-        window.mic_apply_clicked()
+        # a real dropdown pick (v2-04: no Apply button any more)
+        pick(window, name)
         editor_helpers.wait_for_apply(window, controller)
 
         assert written(path)["mic_device"] == name
@@ -671,7 +694,7 @@ def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
     try:
         window.show_commands_tab()
         require_picker(window)
-        window.mic_menu.set(name)              # picked, not applied yet
+        window.mic_menu.set(name)              # shown, not applied yet
 
         window.refresh_microphones_clicked()
         wait_for_refresh(window)
@@ -680,7 +703,7 @@ def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
         assert written(path).get("mic_device") is None
         assert window.mic_message == "microphones refreshed"
 
-        window.mic_apply_clicked()
+        pick(window, name)                     # the real pick applies it
         editor_helpers.wait_for_apply(window, controller)
 
         assert written(path)["mic_device"] == name
@@ -690,7 +713,11 @@ def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
 
 
 def test_a_microphone_apply_keeps_an_open_command_draft(tmp_path, model, windows):
-    """A mic Apply is not the form's Save: an open draft must survive it."""
+    """A mic pick is not the form's Save: an open draft must survive it."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
     path = write_settings(tmp_path / "settings.json")
     controller = make_controller(path, model)
     window = windows(controller)
@@ -700,9 +727,10 @@ def test_a_microphone_apply_keeps_an_open_command_draft(tmp_path, model, windows
         editor_helpers.add_command(window, "clip that now", "ctrl+shift+k")
         assert window.form_open is True
 
-        window.mic_apply_clicked()
+        pick(window, name)                     # a mic pick is not the form's Save
         editor_helpers.wait_for_apply(window, controller)
 
+        assert written(path)["mic_device"] == name
         assert window.form_open is True
         assert window.phrase_var.get() == "clip that now"
         assert window.hotkey_var.get() == "ctrl+shift+k"
@@ -744,3 +772,56 @@ def test_the_console_wrapper_prints_a_phraseless_warning(tmp_path, unique_lock_n
     assert code == 0
     assert 'Skipped "discord clip that": ignoring this command' in out
     assert message in out
+
+
+# ---- v2-04: the dropdown pick IS the apply --------------------------------
+
+def test_a_pick_of_the_device_in_use_starts_no_apply(tmp_path, model, windows):
+    """Gate 1: a pick that changes nothing writes nothing and restarts nothing."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json", mic_device=name)
+    before = path.read_text(encoding="utf-8")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        assert window.mic_menu.get() == name
+
+        pick(window, name)
+
+        assert window.apply_running is False, "a pick of the device in use applied"
+        window.drain()
+        assert path.read_text(encoding="utf-8") == before
+        assert window.apply_message == ""
+    finally:
+        controller.exit()
+
+
+def test_a_pick_while_paused_saves_the_file_and_keeps_it_paused(tmp_path, model,
+                                                               windows):
+    """Gate 1: the pick applies through the one path; a paused app stays paused."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json")          # mic_device: null
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        assert controller.listening is False
+
+        pick(window, name)
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert written(path)["mic_device"] == name
+        assert controller.listening is False
+        assert controller.snapshot()["state"] == "paused"
+        assert app_helpers.listener_threads() == []
+    finally:
+        controller.exit()

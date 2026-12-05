@@ -60,7 +60,7 @@ def _check_imports():
 
     names = ("listener", "settings", "controller", "tray", "window",
              "instance_lock", "autostart", "keyboard", "quit_request",
-             "version", "icons", "ui_theme")
+             "version", "icons", "ui_theme", "sounds")
     for name in names:
         importlib.import_module(name)
     return f"{len(names)} modules"

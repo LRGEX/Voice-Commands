@@ -30,6 +30,7 @@ import time
 
 import autostart
 import settings
+import sounds
 from listener import (Listener, Model, input_device_names, reinitialize_audio,
                       resolve_model_path)
 
@@ -38,6 +39,7 @@ JOIN_TIMEOUT = 2.0    # the stop budget for a listener or dispatcher thread
 LISTENER_THREAD = "vcv-listener"
 DISPATCH_THREAD = "vcv-dispatch"
 MODEL_THREAD = "vcv-model"
+SOUND_THREAD = "vcv-sound"     # the click: blocking SND_MEMORY, never the listener
 HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
@@ -142,6 +144,11 @@ class AppController:
         self._model_loaded = model is not None
         self._model_thread = None
         self._model_lock = threading.Lock()
+        # "Sound on trigger" (v2-04): the real player unless a test injects one
+        # (use_sound_player), and the loaded setting, both set by a start.
+        self._sound = sounds.SoundPlayer()
+        self._sound_error_logged = False
+        self.sound_on_trigger = False
         self._dispatcher = threading.Thread(target=self._dispatch,
                                             name=DISPATCH_THREAD, daemon=True)
         self._dispatcher.start()
@@ -301,6 +308,7 @@ class AppController:
             self.commands = _command_rows(config.commands)
             self.settings = config
             self.settings_errors = list(errors)
+            self.sound_on_trigger = bool(config.sound_on_trigger)
         thread.start()
         return True
 
@@ -379,6 +387,10 @@ class AppController:
         """Why the model could not be loaded, or None."""
         return self._model_error
 
+    def use_sound_player(self, player):
+        """Play the trigger click through `player` (the tests record the calls)."""
+        self._sound = player
+
     def use_model(self, model):
         """Adopt an already loaded model instead of loading one (the tests)."""
         with self._model_lock:
@@ -386,6 +398,36 @@ class AppController:
             self._model_path = _ANY_MODEL
             self._model_error = None
             self._model_loaded = True
+
+    def ensure_settings_ready(self):
+        """Load settings.json ONCE for the Settings tab; NEVER load the model.
+
+        The Settings tab only shows the saved values (the sound switch, the
+        About card, the picker): it needs the file, not the 121 MB model, so
+        this is `ensure_editor_ready` without its `vcv-model` request. The file
+        is read on the calling thread (measured 1 ms), and a file that already
+        failed keeps its errors and is never written over.
+        """
+        with self._run_lock:
+            if self.settings is not None:
+                return
+        config, errors = settings.load(self.settings_path)
+        with self._run_lock:
+            if self.settings is None:          # another caller may have won
+                self.settings = config
+                self.settings_errors = list(errors)
+
+    @property
+    def settings_file(self):
+        """The settings path this app reads and writes (the About card).
+
+        An explicit path wins; only the production app (built with no path) asks
+        `settings.default_path()` -- the tests pass their own, so the real
+        %APPDATA% file is never resolved (tests/conftest.py forbids it).
+        """
+        if self.settings_path is not None:
+            return str(self.settings_path)
+        return settings.default_path()
 
     def ensure_editor_ready(self):
         """Load settings.json ONCE and start the model load; returns at once.
@@ -426,10 +468,12 @@ class AppController:
         if config is None:
             return {"commands": (), "errors": errors, "version": None,
                     "mic_device": None, "model_path": None,
-                    "theme": settings.DEFAULT_THEME}
+                    "theme": settings.DEFAULT_THEME,
+                    "sound_on_trigger": settings.DEFAULT_SOUND_ON_TRIGGER}
         return {"commands": tuple(config.commands), "errors": errors,
                 "version": config.version, "mic_device": config.mic_device,
-                "model_path": config.model_path, "theme": config.theme}
+                "model_path": config.model_path, "theme": config.theme,
+                "sound_on_trigger": config.sound_on_trigger}
 
     def _start_model_load(self, model_path):
         """Start the ONE `vcv-model` load for `model_path`; returns at once.
@@ -518,6 +562,7 @@ class AppController:
                          and self._listener_thread.is_alive())
                 self.settings = new_settings
                 self.settings_errors = []
+                self.sound_on_trigger = bool(new_settings.sound_on_trigger)
                 # The file changed, so the window's list follows it right away
                 # (gate: the Status tab agrees with the file after every apply).
                 self.commands = _command_rows(new_settings.commands)
@@ -618,6 +663,13 @@ class AppController:
                                  "time": time.time()}
             self._remember(event["phrase"], event.get("hotkey"),
                            event["confidence"], "fired")
+            if self.sound_on_trigger:
+                # A FIRED command only (an ignored one never reaches here) and
+                # its own daemon thread: `play_click()` is a blocking
+                # SND_MEMORY call, so the dispatcher must not wait for it and
+                # the listener's recognition path never sees it at all.
+                threading.Thread(target=self._play_click, name=SOUND_THREAD,
+                                 daemon=True).start()
         elif kind == "level":
             # The LATEST level only (the window polls this plain attribute): a
             # level arriving after a stop must not light the meter.
@@ -646,6 +698,15 @@ class AppController:
         # stop_listener / _note_end, which notify the subscribers themselves
         # (this event arrives before that change is made). "ignored" only adds a
         # history row (v0-05); the run keeps listening.
+
+    def _play_click(self):
+        """On `vcv-sound`: the click; a broken sound device is logged once."""
+        try:
+            self._sound.play_click()
+        except Exception as exc:              # noqa: BLE001 - never on the UI path
+            if not self._sound_error_logged:
+                self._sound_error_logged = True
+                self.errors.append(f"sound: {exc}")
 
     def _remember(self, phrase, hotkey, confidence, outcome):
         """One bounded history row, under the lock snapshot() reads with."""

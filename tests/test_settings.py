@@ -352,3 +352,47 @@ def drain_events(events):
             items.append(events.get_nowait())
         except queue.Empty:
             return items
+
+
+# ---- sound on trigger (v2-04) -------------------------------------------
+
+def test_sound_on_trigger_is_false_by_default_and_round_trips(tmp_path):
+    """A new file says false; save/load carries an explicit true back."""
+    path = tmp_path / "settings.json"
+
+    config, errors = settings.load(path)
+    assert errors == []
+    assert config.sound_on_trigger is False
+    assert json.loads(path.read_text(encoding="utf-8"))["sound_on_trigger"] is False
+
+    settings.save(settings.Settings(sound_on_trigger=True), path)
+    loaded, errors = settings.load(path)
+
+    assert errors == []
+    assert loaded.sound_on_trigger is True
+    assert json.loads(path.read_text(encoding="utf-8"))["sound_on_trigger"] is True
+
+
+def test_an_old_file_without_the_sound_key_loads_it_off(tmp_path):
+    """v2-03's file has no key: it loads as false, and nothing is rewritten."""
+    path = tmp_path / "settings.json"
+    before = write_settings(path, settings_dict())
+
+    config, errors = settings.load(path)
+
+    assert errors == []
+    assert config.sound_on_trigger is False
+    assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("value", [1, 0, "true", None, [], {}])
+def test_an_invalid_sound_on_trigger_is_off_with_one_error(tmp_path, value):
+    """Only a JSON boolean is accepted: anything else -> false + ONE error."""
+    path = tmp_path / "settings.json"
+    before = write_settings(path, settings_dict(sound_on_trigger=value))
+
+    config, errors = settings.load(path)
+
+    assert errors == ["sound_on_trigger must be true or false, using false"]
+    assert config.sound_on_trigger is False
+    assert path.read_text(encoding="utf-8") == before      # never rewritten

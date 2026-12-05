@@ -1,0 +1,232 @@
+"""Sound on trigger (v2-04): a FIRED command plays one click on `vcv-sound`.
+
+Everything is real except the sound itself: the real AppController, the real
+Listener on the session's real Vosk model and the WAV fixtures, and an INJECTED
+player that records its calls instead of playing (L27: a test never plays real
+sound). The player is installed through `use_sound_player`, reached through a
+guarded `getattr`, so a tree without the feature fails as a plain assertion and
+never as a load error (L18).
+
+The click itself: CPython's winsound "does not support playing from a memory
+image asynchronously, so a combination of this flag [SND_MEMORY] and SND_ASYNC
+will raise RuntimeError" (Python 3.12 docs, library/winsound.html, SND_MEMORY
+note), so `SoundPlayer.play_click()` is a BLOCKING call and the controller must
+run it on its own thread. The sleeping-player test measures that.
+"""
+
+import json
+import threading
+import time
+import wave
+import io
+
+import pytest
+
+import app_helpers
+
+ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
+                "min_confidence": 0.9, "cooldown_sec": 3}]
+
+
+def write_settings(path, **extra):
+    data = {"commands": ONE_COMMAND}
+    data.update(extra)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def make_controller(path, model, fixture):
+    """A real AppController whose Listener decodes one WAV fixture."""
+    controller_module = app_helpers.tray_module("controller")
+    listener_module = app_helpers.tray_module("listener")
+
+    def factory(config, events, stop_event):
+        return listener_module.Listener(
+            events=events, stop_event=stop_event, send_key=app_helpers.Sender(),
+            audio_source=app_helpers.wav_chunks(fixture), model=model,
+            commands=config.commands)
+
+    return controller_module.AppController(settings_path=path,
+                                           listener_factory=factory)
+
+
+class RecordingPlayer:
+    """The injected player: records the thread it ran on, never plays a sound."""
+
+    def __init__(self, sleep=0.0):
+        self.calls = []
+        self.sleep = sleep
+
+    def play_click(self):
+        self.calls.append(threading.current_thread().name)
+        if self.sleep:
+            time.sleep(self.sleep)
+
+
+class ExplodingPlayer:
+    """A sound device that refuses: the controller logs it, once."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def play_click(self):
+        self.calls += 1
+        raise RuntimeError("no sound device")
+
+
+def record(controller, sleep=0.0):
+    """Install the recording player, or fail as a plain assertion (L18)."""
+    seam = getattr(controller, "use_sound_player", None)
+    if seam is None:
+        pytest.fail("sound on trigger is not built yet", pytrace=False)
+    player = RecordingPlayer(sleep)
+    seam(player)
+    return player
+
+
+# ---- the regression ------------------------------------------------------
+
+def test_V2_04_SOUND_REG_a_fired_wav_calls_the_player_once(tmp_path, model):
+    """REGRESSION: V2_04_SOUND_REG - one fired phrase, one click, off the listener.
+
+    The settings file asks for the click; the real Listener fires the real
+    phrase fixture exactly once, and the player is called once, from the
+    controller's own `vcv-sound` thread -- never from the recognition thread.
+    """
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = make_controller(path, model, "phrase.wav")
+    player = record(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.last_trigger is not None,
+                                      timeout=10)
+        assert app_helpers.wait_until(lambda: bool(player.calls), timeout=5), (
+            "the fired command played no click")
+        time.sleep(0.2)                        # room for a second, wrong, click
+    finally:
+        controller.exit()
+
+    assert player.calls == ["vcv-sound"]
+    assert controller.sound_on_trigger is True
+
+
+def test_the_switch_off_plays_nothing(tmp_path, model):
+    """sound_on_trigger false (the default): the same fire, no player call."""
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=False)
+    controller = make_controller(path, model, "phrase.wav")
+    player = record(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.last_trigger is not None,
+                                      timeout=10)
+        time.sleep(0.3)
+        assert player.calls == []
+    finally:
+        controller.exit()
+
+
+def test_a_cooldown_repeat_plays_nothing_extra(tmp_path, model):
+    """The phrase twice inside the cooldown: one fire, one click."""
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = make_controller(path, model, "phrase_twice.wav")
+    player = record(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: len(controller.history) >= 2,
+                                      timeout=10)
+        outcomes = [entry["outcome"] for entry in controller.history]
+        assert outcomes[0] == "fired"
+        assert outcomes[1].startswith("ignored")
+        time.sleep(0.3)
+        assert player.calls == ["vcv-sound"]
+    finally:
+        controller.exit()
+
+
+def test_an_ignored_event_plays_nothing(tmp_path, model):
+    """An "ignored" event is not a fired command: no click."""
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = make_controller(path, model, "other.wav")
+    player = record(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        controller.events.put({"type": "ignored", "phrase": "discord clip that",
+                               "hotkey": "alt+c", "confidence": 0.4,
+                               "reason": "low-confidence"})
+        assert app_helpers.wait_until(lambda: len(controller.history) == 1)
+        time.sleep(0.2)
+        assert controller.history[0]["outcome"].startswith("ignored")
+        assert player.calls == []
+    finally:
+        controller.exit()
+
+
+def test_a_sleeping_player_does_not_delay_the_next_recognition(tmp_path, model):
+    """A 2 s blocking player runs on `vcv-sound`; the listener moves on at once.
+
+    The two results of `phrase_twice.wav` (a fire, then the cooldown repeat) are
+    recorded with `time.time()`; if the click ran on the recognition path the
+    second entry would trail the first by the player's 2 s sleep. Measured here:
+    0.06 s apart with the sleeping player.
+    """
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = make_controller(path, model, "phrase_twice.wav")
+    player = record(controller, sleep=2.0)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: len(controller.history) >= 2,
+                                      timeout=10)
+        entries = list(controller.history)
+        assert entries[0]["outcome"] == "fired"
+        assert entries[1]["outcome"].startswith("ignored")
+        gap = entries[1]["time"] - entries[0]["time"]
+        assert gap < 0.5, f"the next result waited {gap:.2f}s for the sound"
+        assert app_helpers.wait_until(lambda: bool(player.calls))
+        assert player.calls == ["vcv-sound"]
+    finally:
+        controller.exit()
+
+
+def test_a_player_error_is_logged_once_and_never_breaks_the_dispatch(
+        tmp_path, model):
+    """A raising player: one error line, and the next event is still dispatched."""
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = make_controller(path, model, "other.wav")
+    seam = getattr(controller, "use_sound_player", None)
+    if seam is None:
+        pytest.fail("sound on trigger is not built yet", pytrace=False)
+    player = ExplodingPlayer()
+    seam(player)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        for _ in range(2):
+            controller.events.put({"type": "triggered", "phrase": "discord clip that",
+                                   "hotkey": "alt+c", "confidence": 1.0})
+        assert app_helpers.wait_until(lambda: player.calls == 2, timeout=5)
+        controller.events.put({"type": "warning", "message": "after the sound"})
+        assert app_helpers.wait_until(
+            lambda: "after the sound" in controller.snapshot()["warnings"])
+        sound_errors = [line for line in controller.errors
+                        if line.startswith("sound: ")]
+        assert len(sound_errors) == 1, controller.errors
+    finally:
+        controller.exit()
+
+
+# ---- the WAV itself ------------------------------------------------------
+
+def test_the_generated_click_is_a_valid_wav():
+    """~30 ms of mono 16-bit audio at the listener's rate, parseable by `wave`."""
+    sounds = app_helpers.tray_module("sounds")
+    data = sounds.click_wav()
+
+    with wave.open(io.BytesIO(data), "rb") as handle:
+        assert handle.getnchannels() == 1
+        assert handle.getsampwidth() == 2
+        assert handle.getframerate() == sounds.SAMPLE_RATE
+        frames = handle.getnframes()
+    duration_ms = frames / sounds.SAMPLE_RATE * 1000
+    assert 20 <= duration_ms <= 60, f"the click is {duration_ms:.0f} ms"
+    assert len(data) == 44 + frames * 2        # the canonical WAV header is 44 B

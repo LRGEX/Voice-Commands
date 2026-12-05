@@ -89,6 +89,7 @@ The v2 shell (v2-01), MEASURED in the same CustomTkinter 6.0.0:
 
 import gc
 import math
+import os
 import queue
 import threading
 import time
@@ -101,9 +102,10 @@ import autostart
 import icons
 import settings
 import ui_theme
+import version
 import widgets
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
-from listener import input_device_names, unknown_words
+from listener import input_device_names, resolve_model_path, unknown_words
 
 TITLE = "Voice Commands"
 GEOMETRY = "480x660"       # the v2 window (design/ui-v2.html .window)
@@ -190,6 +192,30 @@ THEME_SAVE_RUNNING = ("the theme was not saved: a save is already running, so "
 THEME_NOT_LOADED = ("the theme was not saved: the settings are still loading, "
                     "so pick it again in a moment")
 
+# ---- the Settings tab (v2-04, design #p-settings) --------------------------
+SETTINGS_HELP = ("Speak to test. The bar should move; the app listens only for "
+                 "your phrases.")
+AUTOSTART_SUBTITLE = "Runs in the tray after you sign in"
+SOUND_TITLE = "Sound on trigger"
+SOUND_SUBTITLE = "A short click when a command fires"
+APPEARANCE_TITLE = "Appearance"
+ABOUT_VERSION_TITLE = "Version"
+ABOUT_MODEL_TITLE = "Speech model"
+ABOUT_SETTINGS_TITLE = "Settings file"
+ABOUT_OFFLINE = " \u00b7 offline"      # the design's `.v`: "<model> \u00b7 offline"
+OPEN_SETTINGS = "Open"
+# The .kv grid's value column, in DESIGN pixels (CTkFont sizes are unscaled
+# pixels, ctk_font.py:38-43; the widget scales both the column and the text).
+ABOUT_PATH_WIDTH = 240
+# A sound pick that cannot be saved is put back and explained, like the theme.
+SOUND_NOT_SAVED = "the sound setting was not saved"
+SOUND_BROKEN_SETTINGS = ("the sound setting was not saved: settings.json could "
+                         "not be loaded, so nothing may be written over it")
+SOUND_SAVE_RUNNING = ("the sound setting was not saved: a save is already "
+                      "running, so flip it again in a moment")
+SOUND_NOT_LOADED = ("the sound setting was not saved: the settings are still "
+                    "loading, so flip it again in a moment")
+
 # ---- the Activity tab (v2-02, design #p-activity) --------------------------
 LISTENING_STOPPED = "Listening stopped."
 TRY_AGAIN = "Try again"
@@ -238,12 +264,18 @@ AUTOSTART_UNAVAILABLE = autostart.AVAILABLE_IN_EXE   # ONE copy of the user stri
 class StatusWindow:
     """The one window of the app, for one AppController."""
 
-    def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS):
+    def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS,
+                 open_settings=None):
         self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self._assert_main_thread()
         self.controller = controller
         self.on_exit = on_exit
         self.drain_ms = drain_ms
+        # About's Open shows the settings FOLDER: `os.startfile` hands it to the
+        # shell (https://docs.python.org/3/library/os.html#os.startfile), and an
+        # injected opener keeps Explorer out of the tests (L27).
+        self._open_settings = (os.startfile if open_settings is None
+                               else open_settings)
         self.requests = queue.Queue()   # written from any thread, read by drain()
         # The Activity tab (v2-02): the banners on show, the Recent rows (built
         # once, then UPDATED in place), and the last trigger the card shows.
@@ -298,6 +330,22 @@ class StatusWindow:
         # the design's default is shown.
         self.current_theme = settings.DEFAULT_THEME
         self.theme_selector = None      # built with the Settings panel
+        # The v2-04 Settings tab: the sound switch, its notice, the About card
+        # (the real settings path, ellipsized by pixel width) and the tab's own
+        # meter pair (its cache key is "level:settings", the Activity one keeps
+        # "level").
+        self.sound_switch = None
+        self.sound_message = ""
+        self.settings_titles = []       # the three card labels (MICROPHONE...)
+        self.setting_rows = {}          # "autostart"/"sound"/"appearance" rows
+        self._sound_requested = None    # the value the last switch click asked for
+        self.settings_level_bar = None
+        self.settings_level_db_label = None
+        self.about_version_label = None
+        self.about_model_label = None
+        self.about_path_label = None
+        self.open_settings_button = None
+        self.settings_file = None       # the full path the About card names
         self._visible = False
         self._listening = False
         self._breathe_job = None
@@ -391,6 +439,10 @@ class StatusWindow:
             # reads plus a cached configure, never a whole repaint.
             self._render_level()
             self._render_age()
+        elif self._visible and self.current_tab == SETTINGS_TAB:
+            # The Settings tab's copy of the meter, polled on its OWN cache key
+            # and only while THAT tab is on screen (0 polls while hidden).
+            self._render_settings_level()
         if self._exit_requested:
             self._shutdown()
         elif self._running:
@@ -613,15 +665,7 @@ class StatusWindow:
         meter_row.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14,
                        pady=(0, 14))
         meter_row.grid_columnconfigure(0, weight=1)
-        self.level_bar = ctk.CTkProgressBar(
-            meter_row, height=8, corner_radius=4, border_width=0,
-            fg_color=ui_theme.SURFACE_2, progress_color=ui_theme.OK)
-        self.level_bar.grid(row=0, column=0, sticky="ew")
-        self.level_bar.set(0)
-        self.level_db_label = ctk.CTkLabel(
-            meter_row, text=LEVEL_OFF, width=44, anchor="e",
-            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.MUTED)
-        self.level_db_label.grid(row=0, column=1, padx=(10, 0))
+        self.level_bar, self.level_db_label = self._build_meter(meter_row)
 
         # ---- Recent ------------------------------------------------------
         recent_card = self._card(scroller, 3)
@@ -651,6 +695,26 @@ class StatusWindow:
         card.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 12))
         card.grid_columnconfigure(0, weight=1)
         return card
+
+    def _build_meter(self, row_frame):
+        """The design's .meter-row (bar + dB cell) inside `row_frame`.
+
+        ONE builder for both copies of the meter (Activity and Settings): the
+        bar height, radius and colours stay the design's, and the two views
+        differ only in which (bar, label) pair they poll and under which cache
+        key, so the Activity meter's behaviour is unchanged.
+        """
+        self._assert_main_thread()
+        bar = ctk.CTkProgressBar(
+            row_frame, height=8, corner_radius=4, border_width=0,
+            fg_color=ui_theme.SURFACE_2, progress_color=ui_theme.OK)
+        bar.grid(row=0, column=0, sticky="ew")
+        bar.set(0)
+        label = ctk.CTkLabel(
+            row_frame, text=LEVEL_OFF, width=44, anchor="e",
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.MUTED)
+        label.grid(row=0, column=1, padx=(10, 0))
+        return bar, label
 
     @staticmethod
     def _card_label(parent, text):
@@ -741,10 +805,14 @@ class StatusWindow:
         return label
 
     def _build_settings(self, tab):
-        """The Settings panel: the microphone, the App section and the theme.
+        """The Settings tab (design #p-settings): MICROPHONE, GENERAL, ABOUT.
 
-        Moved here from the v1 editor (v2-01 item 3); every widget keeps its
-        name and behaviour, only its parent frame changed.
+        The Microphone card is the v1-01b picker (a saved device NAME, the
+        Windows default, the "(not connected)" label) plus the design's refresh
+        icon and its own copy of the Activity meter; a dropdown pick applies at
+        once through the SAME serialised apply path (`mic_apply_clicked`). The
+        General card keeps the Start-with-Windows switch (v1-03) and the
+        Dark/Light/System control (v2-01) and adds Sound on trigger (v2-04).
         """
         self._assert_main_thread()
         tab.grid_columnconfigure(0, weight=1)
@@ -753,62 +821,93 @@ class StatusWindow:
         scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         scroller.grid_columnconfigure(0, weight=1)
 
-        # The Microphone section (v1-01b): one host API's input devices, the
-        # Windows default, and an Apply that goes through the SAME apply path.
-        microphone = ctk.CTkFrame(scroller, fg_color="transparent")
-        microphone.grid(row=0, column=0, sticky="ew", pady=(4, 2))
-        microphone.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(microphone, text="Microphone", anchor="w",
-                     font=ui_theme.font(12, "bold")).grid(
-            row=0, column=0, columnspan=3, sticky="ew")
-        self.mic_menu = ctk.CTkOptionMenu(microphone, values=[MIC_DEFAULT],
-                                          width=250, dynamic_resizing=False)
-        self.mic_menu.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 4))
+        # ---- Microphone --------------------------------------------------
+        microphone = self._settings_card(scroller, 0, "MICROPHONE")
+        self.mic_menu = ctk.CTkOptionMenu(
+            microphone, values=[MIC_DEFAULT], dynamic_resizing=False,
+            command=self._on_mic_selected,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            corner_radius=ui_theme.RADIUS_S,
+            fg_color=ui_theme.SURFACE_2, button_color=ui_theme.SURFACE_2,
+            button_hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            dropdown_fg_color=ui_theme.SURFACE_2,
+            dropdown_hover_color=ui_theme.SURFACE_3,
+            dropdown_text_color=ui_theme.TEXT)
+        self.mic_menu.grid(row=1, column=0, sticky="ew", padx=(14, 6))
+        # The design's .icon-btn: the refresh arrow, icon-only (no label).
         self.mic_refresh_button = ctk.CTkButton(
-            microphone, text="Refresh", width=70, fg_color=ui_theme.SURFACE_2,
-            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
-            corner_radius=ui_theme.RADIUS_S, border_width=0,
+            microphone, text="\u21bb", width=28, height=28,
+            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_BASE),
             command=self.refresh_microphones_clicked)
-        self.mic_refresh_button.grid(row=1, column=2, padx=(4, 0))
-        self.mic_apply_button = ctk.CTkButton(microphone, text="Apply", width=70,
-                                             fg_color=ui_theme.ACCENT,
-                                             hover_color=ui_theme.ACCENT_2,
-                                             text_color="#ffffff",
-                                             corner_radius=ui_theme.RADIUS_S,
-                                             command=self.mic_apply_clicked)
-        self.mic_apply_button.grid(row=2, column=0, sticky="w")
-        self.mic_notice_label = ctk.CTkLabel(microphone, text="", anchor="w",
-                                             justify="left", wraplength=260,
-                                             text_color=MUTED)
-        self.mic_notice_label.grid(row=2, column=1, columnspan=2, sticky="ew")
+        self.mic_refresh_button.grid(row=1, column=1, sticky="e", padx=(0, 14))
+        meter_row = ctk.CTkFrame(microphone, fg_color="transparent")
+        meter_row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14,
+                       pady=(10, 0))
+        meter_row.grid_columnconfigure(0, weight=1)
+        self.settings_level_bar, self.settings_level_db_label = \
+            self._build_meter(meter_row)
+        ctk.CTkLabel(microphone, text=SETTINGS_HELP, anchor="w",
+                     justify="left", wraplength=380,
+                     font=ui_theme.font(ui_theme.FONT_LABEL),
+                     text_color=ui_theme.MUTED).grid(
+            row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(6, 0))
+        self.mic_notice_label = ctk.CTkLabel(
+            microphone, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.mic_notice_label.grid(row=4, column=0, columnspan=2, sticky="ew",
+                                   padx=14, pady=(4, 12))
 
-        # The App section (v1-03): "Start with Windows" is the HKCU Run key, not
-        # a Startup-folder script. From source the switch is DISABLED (a Run key
-        # must never point at python.exe + app.py); the reason label says why.
-        application = ctk.CTkFrame(scroller, fg_color="transparent")
-        application.grid(row=1, column=0, sticky="ew", pady=(10, 2))
-        application.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(application, text="App", anchor="w",
-                     font=ui_theme.font(12, "bold")).grid(
-            row=0, column=0, columnspan=2, sticky="ew")
-        self.autostart_switch = ctk.CTkSwitch(application, text=AUTOSTART_TITLE,
-                                              command=self._on_autostart_switch)
-        self.autostart_switch.grid(row=1, column=0, sticky="w")
+        # ---- General -----------------------------------------------------
+        general = self._settings_card(scroller, 1, "GENERAL", pady=(12, 4))
+
+        # Start with Windows (v1-03): the HKCU Run key, not a Startup-folder
+        # script. From source the switch is DISABLED (a Run key must never point
+        # at python.exe + app.py); the reason label says why.
+        autostart_row = self._setting_row(general, 1, AUTOSTART_TITLE,
+                                          AUTOSTART_SUBTITLE, key="autostart")
+        self.autostart_switch = ctk.CTkSwitch(
+            autostart_row, text="", width=44, switch_width=44,
+            switch_height=24, corner_radius=12,
+            fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
+            button_color="#ffffff", button_hover_color="#ffffff",
+            command=self._on_autostart_switch)
+        self.autostart_switch.grid(row=0, column=1, rowspan=2, sticky="e",
+                                   padx=(12, 0))
         self.autostart_reason_label = ctk.CTkLabel(
-            application, text="", anchor="w", justify="left", wraplength=200,
-            text_color=MUTED)
-        self.autostart_reason_label.grid(row=1, column=1, sticky="ew", padx=(8, 0))
+            general, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.autostart_reason_label.grid(row=2, column=0, columnspan=2,
+                                         sticky="ew", padx=14, pady=(0, 4))
+        self._setting_rule(general, 3)
 
-        # The theme (v2-01 item 4): applied live, then saved through the SAME
+        # Sound on trigger (v2-04): a saved boolean; the click itself is played
+        # by the controller on `vcv-sound`, never by the window.
+        sound_row = self._setting_row(general, 4, SOUND_TITLE, SOUND_SUBTITLE,
+                                      key="sound")
+        self.sound_switch = ctk.CTkSwitch(
+            sound_row, text="", width=44, switch_width=44,
+            switch_height=24, corner_radius=12,
+            fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
+            button_color="#ffffff", button_hover_color="#ffffff",
+            command=self._on_sound_switch)
+        self.sound_switch.grid(row=0, column=1, rowspan=2, sticky="e",
+                               padx=(12, 0))
+        self.sound_notice_label = ctk.CTkLabel(
+            general, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.sound_notice_label.grid(row=5, column=0, columnspan=2,
+                                     sticky="ew", padx=14, pady=(0, 4))
+        self._setting_rule(general, 6)
+
+        # Appearance (v2-01): applied live, then saved through the SAME
         # serialised apply path (L32) so the file can never interleave.
-        appearance = ctk.CTkFrame(scroller, fg_color="transparent")
-        appearance.grid(row=2, column=0, sticky="ew", pady=(10, 2))
-        appearance.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(appearance, text="Appearance", anchor="w",
-                     font=ui_theme.font(12, "bold")).grid(
-            row=0, column=0, sticky="ew")
+        appearance_row = self._setting_row(general, 7, APPEARANCE_TITLE,
+                                           key="appearance")
         self.theme_selector = ctk.CTkSegmentedButton(
-            appearance, values=list(THEME_VALUES), command=self._on_theme_selected,
+            appearance_row, values=list(THEME_VALUES),
+            command=self._on_theme_selected,
             font=ui_theme.font(ui_theme.FONT_SUB),
             corner_radius=ui_theme.RADIUS_S,
             fg_color=ui_theme.SURFACE_2,             # the design's .seg rail
@@ -817,13 +916,84 @@ class StatusWindow:
             unselected_color=ui_theme.SURFACE_2,
             unselected_hover_color=ui_theme.SURFACE_3,
             text_color=ui_theme.MUTED)
-        self.theme_selector.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.theme_selector.grid(row=0, column=1, sticky="e", padx=(12, 0))
         self.theme_selector.set(THEME_LABELS.get(self.current_theme,
                                                  THEME_LABELS[settings.DEFAULT_THEME]))
-        self.theme_notice_label = ctk.CTkLabel(appearance, text="", anchor="w",
-                                               justify="left", wraplength=380,
-                                               text_color=MUTED)
-        self.theme_notice_label.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        self.theme_notice_label = ctk.CTkLabel(
+            general, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.theme_notice_label.grid(row=8, column=0, columnspan=2, sticky="ew",
+                                     padx=14, pady=(0, 12))
+
+        # ---- About -------------------------------------------------------
+        about = self._settings_card(scroller, 2, "ABOUT", columns=3)
+        about.grid_columnconfigure(0, weight=0, minsize=110)  # the .kv key column
+        about.grid_columnconfigure(1, weight=1)         # the .kv value column
+        self.about_version_label = self._about_row(
+            about, 1, ABOUT_VERSION_TITLE, version.VERSION)
+        self.about_model_label = self._about_row(about, 2, ABOUT_MODEL_TITLE, "")
+        self.about_path_label = self._about_row(
+            about, 3, ABOUT_SETTINGS_TITLE, "")
+        self.open_settings_button = ctk.CTkButton(
+            about, text=OPEN_SETTINGS, width=44, height=22,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.ACCENT, border_width=0,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.open_settings_folder_clicked)
+        self.open_settings_button.grid(row=3, column=2, sticky="e", padx=(6, 14),
+                                       pady=(2, 14))
+
+    def _settings_card(self, scroller, row, title, columns=2, pady=(12, 8)):
+        """One design card whose .label names it; the label is kept for tests."""
+        self._assert_main_thread()
+        card = self._card(scroller, row)
+        label = self._card_label(card, title)
+        label.grid(row=0, column=0, columnspan=columns, sticky="w", padx=14,
+                   pady=pady)
+        self.settings_titles.append(label)
+        return card
+
+    def _setting_row(self, parent, row, title, subtitle="", key=None):
+        """One design .set row: title + subtitle left, the control right."""
+        self._assert_main_thread()
+        frame = ctk.CTkFrame(parent, fg_color="transparent")
+        frame.grid(row=row, column=0, columnspan=2, sticky="ew", padx=14,
+                   pady=(8, 4))
+        frame.grid_columnconfigure(0, weight=1)
+        title_label = ctk.CTkLabel(frame, text=title, anchor="w",
+                                   font=ui_theme.font(),
+                                   text_color=ui_theme.TEXT)
+        title_label.grid(row=0, column=0, sticky="w")
+        subtitle_label = None
+        if subtitle:
+            subtitle_label = ctk.CTkLabel(
+                frame, text=subtitle, anchor="w",
+                font=ui_theme.font(ui_theme.FONT_SUB),
+                text_color=ui_theme.MUTED)
+            subtitle_label.grid(row=1, column=0, sticky="w", pady=(2, 0))
+        if key is not None:
+            self.setting_rows[key] = (title_label, subtitle_label)
+        return frame
+
+    def _setting_rule(self, parent, row):
+        """The design's `.set + .set { border-top: 1px solid var(--border) }`."""
+        self._assert_main_thread()
+        ctk.CTkFrame(parent, height=1, corner_radius=0,
+                     fg_color=ui_theme.BORDER).grid(
+            row=row, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 0))
+
+    def _about_row(self, parent, row, key, value):
+        """One `.kv` line: a muted key and its value; returns the value label."""
+        self._assert_main_thread()
+        ctk.CTkLabel(parent, text=key, anchor="w",
+                     font=ui_theme.font(ui_theme.FONT_SUB),
+                     text_color=ui_theme.MUTED).grid(
+            row=row, column=0, sticky="w", padx=(14, 10), pady=(0, 6))
+        label = ctk.CTkLabel(parent, text=value, anchor="w",
+                             font=ui_theme.font(ui_theme.FONT_SUB),
+                             text_color=ui_theme.TEXT)
+        label.grid(row=row, column=1, sticky="ew", padx=(0, 6), pady=(0, 6))
+        return label
 
     # ---- the tabs (main thread only) --------------------------------------
     def show_commands_tab(self):
@@ -839,20 +1009,33 @@ class StatusWindow:
         self._stop_recording()           # leaving or re-entering disarms it too
         self.current_tab = name
         self._show_frame(name)
+        if name == SETTINGS_TAB:
+            # The Settings tab shows saved values only: settings.json, never the
+            # 121 MB model (ensure_settings_ready), and the device list.
+            self.controller.ensure_settings_ready()
+            self._read_microphones()
+            self._paint_settings()
+            return
         if name != COMMANDS_TAB:
             return
         self.controller.ensure_editor_ready()   # settings now, model on vcv-model
-        if self.mic_names is None:
-            # Measured: sounddevice's 262 ms import is paid when this module is
-            # imported, the first query_devices() is 0.2 ms -- so the list is
-            # read here and the Tk thread never waits on a device query (L31).
-            try:
-                self.mic_names = input_device_names()
-            except Exception as exc:              # noqa: BLE001 - shown in the tab
-                self.mic_names = []
-                self.mic_message = MIC_UNREADABLE.format(exc)
+        self._read_microphones()
         self._paint_editor()
         self.check_model()
+
+    def _read_microphones(self):
+        """Read the device list ONCE (the Tk thread never waits on a query)."""
+        self._assert_main_thread()
+        if self.mic_names is not None:
+            return
+        # Measured: sounddevice's 262 ms import is paid when this module is
+        # imported, the first query_devices() is 0.2 ms -- so the list is read
+        # here and the Tk thread never waits on a device query (L31).
+        try:
+            self.mic_names = input_device_names()
+        except Exception as exc:              # noqa: BLE001 - shown in the tab
+            self.mic_names = []
+            self.mic_message = MIC_UNREADABLE.format(exc)
 
     def _show_frame(self, name):
         """Show one body panel and hide the other two."""
@@ -911,6 +1094,23 @@ class StatusWindow:
         self._render_editor(state)
         self._render_microphone(state)
         self._update_form()
+
+    def _paint_settings(self):
+        """Paint the Settings tab from the loaded settings (main thread only)."""
+        self._assert_main_thread()
+        self._render_microphone(self.controller.editor_state())
+        self._render_settings()
+
+    def _render_settings(self):
+        """The Settings tab's own values: the sound switch and the About card.
+
+        Cheap and cached: it runs on every drain, but a value that did not change
+        is never reconfigured.
+        """
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        self._render_sound(state)
+        self._render_about(state)
 
     def _render_editor(self, state):
         """Rebuild the Commands list: the editor card, then one card per command.
@@ -1715,7 +1915,8 @@ class StatusWindow:
                                                      if mic_device is _KEEP_MIC
                                                      else mic_device),
                                          model_path=state["model_path"],
-                                         theme=state["theme"])
+                                         theme=state["theme"],
+                                         sound_on_trigger=state["sound_on_trigger"])
         self.apply_running = True
         self._apply_closes_form = closes_form
         self.apply_message = ""
@@ -1784,6 +1985,7 @@ class StatusWindow:
         self._render_autostart(snapshot)
         self._sync_commands_tab(self._count_commands(snapshot))
         self._paint_editor()
+        self._render_settings()
 
     def _render_autostart(self, snapshot):
         """The App section's switch follows the REAL Run-key state (L19).
@@ -1821,8 +2023,7 @@ class StatusWindow:
         self._set_mic_notice(self.mic_message)
         wanted = "disabled" if (bool(state["errors"]) or self.apply_running
                                 or self.refreshing) else "normal"
-        for widget in (self.mic_menu, self.mic_apply_button,
-                       self.mic_refresh_button):
+        for widget in (self.mic_menu, self.mic_refresh_button):
             # Only on a change: an option menu redraws on every configure (:225-230)
             # and an idle drain must stay free.
             if widget.cget("state") != wanted:
@@ -1862,6 +2063,26 @@ class StatusWindow:
         self._assert_main_thread()
         label = self.mic_menu.get()
         return self._mic_values.get(label, label)
+
+    def _on_mic_selected(self, label):
+        """A dropdown pick applies at once, through the ONE apply path.
+
+        A pick that changes nothing does nothing -- no write, no listener
+        restart: the device already in use, or the "(not connected)" label that
+        stands for the saved name. A pick while paused saves the file and the
+        app stays paused, because `apply_settings` restarts only a run that was
+        listening. The one exception is a broken settings file / a save already
+        running: the shared guards in `mic_apply_clicked` refuse it, exactly as
+        they refused the v1 Apply button.
+        """
+        self._assert_main_thread()
+        choice = self._mic_values.get(label, label)
+        state = self.controller.editor_state()
+        if state["errors"] or self.apply_running or self.refreshing:
+            return
+        if choice == state["mic_device"]:
+            return
+        self.mic_apply_clicked()
 
     def mic_apply_clicked(self):
         """The Microphone section's Apply: save this choice via the one apply path."""
@@ -2212,20 +2433,37 @@ class StatusWindow:
         47.6 ms). `self._listening` is the state the last render showed.
         """
         self._assert_main_thread()
+        self._render_meter("level", self.level_bar, self.level_db_label)
+
+    def _render_settings_level(self):
+        """The Settings tab's meter: the same data, its OWN cache key.
+
+        A shared key would keep this copy at 0 whenever the Activity copy had
+        already drawn that level; `level:settings` is polled only while the
+        Settings tab is visible (drain does that), so a hidden tab costs zero
+        polls.
+        """
+        self._assert_main_thread()
+        self._render_meter("level:settings", self.settings_level_bar,
+                           self.settings_level_db_label)
+
+    def _render_meter(self, cache_key, bar, label):
+        """Draw one meter pair from the controller's latest level (cached)."""
+        self._assert_main_thread()
         level = self.controller.level if self._listening else None
         key = None if level is None else round(level, 4)
-        if key == self._rendered.get("level"):
+        if key == self._rendered.get(cache_key):
             return
-        self._rendered["level"] = key
+        self._rendered[cache_key] = key
         if level is None:
-            self.level_bar.set(0)
-            self.level_bar.configure(progress_color=ui_theme.OK)
-            self.level_db_label.configure(text=LEVEL_OFF)
+            bar.set(0)
+            bar.configure(progress_color=ui_theme.OK)
+            label.configure(text=LEVEL_OFF)
             return
-        self.level_bar.set(level)
-        self.level_bar.configure(
+        bar.set(level)
+        bar.configure(
             progress_color=ui_theme.WARN if level > LEVEL_HOT else ui_theme.OK)
-        self.level_db_label.configure(text=self._level_db(level))
+        label.configure(text=self._level_db(level))
 
     @staticmethod
     def _level_db(level):
@@ -2433,6 +2671,117 @@ class StatusWindow:
             return
         self.theme_message = message
         self.theme_notice_label.configure(text=message)
+
+    # ---- sound on trigger (v2-04) -----------------------------------------
+    def _on_sound_switch(self):
+        """The Sound on trigger switch: saved through the ONE apply path.
+
+        Like the theme: a pick that cannot be saved is put back to the stored
+        value with the reason shown, so the switch never claims a setting the
+        file does not hold (v2-01 audit m4).
+        """
+        self._assert_main_thread()
+        wanted = bool(self.sound_switch.get())
+        self.controller.ensure_settings_ready()   # the commands a save must keep
+        state = self.controller.editor_state()
+        if state["errors"]:
+            reason = SOUND_BROKEN_SETTINGS
+        elif self.apply_running:
+            reason = SOUND_SAVE_RUNNING
+        elif not state["commands"]:
+            reason = SOUND_NOT_LOADED
+        else:
+            reason = None
+        if reason is not None:
+            # Never save over a broken file and never interleave a second save.
+            self._render_sound(state)
+            self._render_sound_message(reason)
+            return
+        self._sound_requested = wanted
+        self._render_sound_message("")
+        self._start_apply(list(state["commands"]),
+                          dict(state, sound_on_trigger=wanted),
+                          closes_form=False)
+
+    def _render_sound(self, state):
+        """The switch follows the saved value; a LOST save reverts with a why."""
+        self._assert_main_thread()
+        if self.apply_running:
+            return                     # the worker still owns this value
+        if self._sound_requested is not None:
+            requested, self._sound_requested = self._sound_requested, None
+            if requested != bool(state["sound_on_trigger"]):
+                self._render_sound_message(SOUND_NOT_SAVED)
+            else:
+                self._render_sound_message("")
+        wanted = 1 if state["sound_on_trigger"] else 0
+        if self.sound_switch.get() != wanted:
+            if wanted:
+                self.sound_switch.select()
+            else:
+                self.sound_switch.deselect()
+
+    def _render_sound_message(self, message):
+        self._assert_main_thread()
+        if self.sound_message == message:
+            return
+        self.sound_message = message
+        self.sound_notice_label.configure(text=message)
+
+    # ---- about (v2-04) ----------------------------------------------------
+    def _render_about(self, state):
+        """Version, the model folder's name and the settings path (ellipsized).
+
+        The model label is `basename(resolve_model_path(...))`: it names the
+        folder the app really opens, so it cannot claim another model. The path
+        is the controller's own file, and it is shortened by MEASURING pixels
+        (CTkFont.measure); CTk 6.0.0 has no tooltip class, so there is no hover
+        text to fall back on.
+        """
+        self._assert_main_thread()
+        if state["model_path"] is None:
+            return                     # the settings are not loaded yet
+        model = os.path.basename(resolve_model_path(state["model_path"]))
+        model_text = model + ABOUT_OFFLINE
+        path = self.controller.settings_file
+        self.settings_file = path
+        shown = self._ellipsize_px(path, self.about_path_label.cget("font"),
+                                   ABOUT_PATH_WIDTH)
+        key = (model_text, path, shown)
+        if key == self._rendered.get("about"):
+            return
+        self._rendered["about"] = key
+        if model_text != self.about_model_label.cget("text"):
+            self.about_model_label.configure(text=model_text)
+        if shown != self.about_path_label.cget("text"):
+            self.about_path_label.configure(text=shown)
+
+    @staticmethod
+    def _ellipsize_px(text, font, width):
+        """`text` cut to `width` design pixels, ending in an ellipsis.
+
+        Measured with the REAL font (CTkFont subclasses tkinter.font.Font, so
+        `measure` is Tk's own pixel width): a character budget would be wrong
+        on a long path with narrow letters.
+        """
+        if font.measure(text) <= width:
+            return text
+        ellipsis = "\u2026"
+        while text and font.measure(text + ellipsis) > width:
+            text = text[:-1]
+        return text + ellipsis
+
+    def open_settings_folder_clicked(self):
+        """About's Open: show the settings FOLDER (the injected opener, L27).
+
+        `os.startfile` hands the folder to the shell, which opens it in Explorer
+        (https://docs.python.org/3/library/os.html#os.startfile).
+        """
+        self._assert_main_thread()
+        path = self.settings_file or self.controller.settings_file
+        self.settings_file = path
+        folder = os.path.dirname(path) or path
+        self._open_settings(folder)
 
     def apply_theme(self, theme):
         """Apply an appearance mode now; the widgets read tuple colours.

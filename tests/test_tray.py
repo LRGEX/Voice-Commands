@@ -50,19 +50,30 @@ def test_images_are_64_square_and_differ_per_state():
 
 
 def test_menu_has_status_listening_autostart_open_and_exit(tray, controller):
-    """Exactly five entries: status, the two toggles, the window and Exit."""
+    """The design's order: status, rule, Open window, the two toggles, rule, Exit.
+
+    `pystray.Menu.__iter__` keeps INTERIOR separators and drops head/tail or
+    consecutive ones (_base.py:657-691), so the two rules survive here exactly
+    as Explorer draws them (MFT_SEPARATOR, _win32.py:301-305).
+    """
+    import pystray
+
     items = list(tray.icon.menu)
 
-    assert [item.text for item in items] == ["paused", "Listening",
-                                             "Start with Windows", "Open window",
-                                             "Exit"]
+    assert [item.text for item in items] == ["paused", "- - - -", "Open window",
+                                             "Listening", "Start with Windows",
+                                             "- - - -", "Exit"]
+    assert [index for index, item in enumerate(items)
+            if item is pystray.Menu.SEPARATOR] == [1, 5]
     # "Start with Windows" is disabled here because this process is not the
     # frozen .exe (autostart.py: a Run key must never point at python.exe).
-    assert [item.enabled for item in items] == [False, True, False, True, True]
-    assert items[2].checked is False
+    assert [item.enabled for item in items] == [False, True, True, True, False,
+                                               True, True]
+    assert items[4].checked is False
     # A left click on the icon runs the default item: "Open window" (pystray's
     # Menu.__call__ picks the item whose `default` is true).
-    assert [item.default for item in items] == [False, False, False, True, False]
+    assert [item.default for item in items] == [False, False, True, False, False,
+                                                False, False]
 
 
 def test_open_window_calls_the_injected_callback(controller):
@@ -99,17 +110,21 @@ def test_exit_hands_the_shutdown_to_the_injected_callback(controller):
 
 def test_checked_follows_the_controller(tray, controller):
     """The checked state tracks `listening` without anyone rebuilding the menu."""
-    items = list(tray.icon.menu)
-    assert items[1].checked is False
+    def item(text):
+        return [entry for entry in tray.icon.menu if entry.text == text][0]
 
-    items[1](tray.icon)                          # the menu's own action: toggle on
+    listening_item = item("Listening")
+    status_item = list(tray.icon.menu)[0]
+    assert listening_item.checked is False
+
+    listening_item(tray.icon)                    # the menu's own action: toggle on
     assert app_helpers.wait_until(lambda: controller.state == "listening")
-    assert items[1].checked is True
-    assert items[0].text == "listening (1 command)"
+    assert listening_item.checked is True
+    assert status_item.text == "listening (1 command)"
 
-    items[1](tray.icon)                          # and off again
+    listening_item(tray.icon)                    # and off again
     assert app_helpers.wait_until(lambda: controller.listening is False)
-    assert items[1].checked is False
+    assert listening_item.checked is False
 
 
 def test_refresh_maps_the_error_state_to_the_red_image(controller, tray, tmp_path):
