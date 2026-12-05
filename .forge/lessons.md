@@ -4,16 +4,9 @@
   Unrelated speech can still decode as `that [unk]`, so the strict full-text equality check is load-bearing. (v0-01)
 - L3 `pytest -k` matches the test NAME, not its docstring: put the `…_REG` token in the function name, or `-k` selects
   nothing (exit 5). (v0-01)
-- L8 Suite-wide guards (no real APPDATA, no real keys, no mic) belong in `tests/conftest.py`; a guard inside one test
-  module protects only that module. (v0-02 auditor)
-- L15 Fail-before copies only test-named paths into the before tree: a NEW top-level helper imported by
-  `tests/conftest.py` is missing there and the run dies at collection (ModuleNotFoundError = load error, graded
-  indeterminate). Keep test-only helpers under `tests/`. (v0-03b auditor)
 - L16 pystray 0.19.5: `run_detached()` starts a NON-daemon thread (`_win32.py:131`); `stop()` before the loop is ready
   is a silent no-op (`_base.py:249`). Tooltip `szTip` holds 128 chars: a longer `icon.title` raises ValueError — cap it.
   No Windows API used here can see the icon; "icon appears" is checked by eye. (v0-04)
-- L17 Win32 single instance: a second `CreateMutexW` returns a valid handle with GetLastError 183; with
-  `bInitialOwner=False`, `ReleaseMutex` fails (288), so `CloseHandle` is the release. (v0-04)
 - L19 Any state change made outside the dispatcher (the listener's own `finally`, `stop_listener`) must call the
   subscribers' notify itself: the run's `stopped` event is dispatched BEFORE that change. Pin `tray.icon.title ==
   controller.tooltip` after every terminal state (EOF, error, toggle). Wait for the event that sets a value before
@@ -32,9 +25,14 @@
   `app.py` wiring. Assert thread-rule tests AFTER the dispatcher has notified. (v0-05 auditors)
 - L25 This PC's `_tkinter` intermittently reports an existing `init.tcl`/`tk.tcl` as unreadable ("Can't find a usable
   init.tcl"); plain `tkinter.Tk()` reproduces it. A one-off Tk start failure is environment, not the change. (v0-05)
-- L26 `pystray.MenuItem(default=True)` is what a left click on the tray icon runs (`_base.py:630-637`). (v0-05)
 - L27 Never run a command that opens GUI on the user's real desktop (`start` of a missing program, `explorer`,
   message boxes): `start` reports a missing program as a modal dialog. The user plays games while the loop runs. Probe
   .bat failure paths with `VCV_DRY_RUN=1` or console-only commands. (v0-06 auditor; user saw 2 dialogs)
 - L28 Start.bat launches `pyw app.py` with `start`; a caller that pipes Start.bat's output waits until the app exits
   (the app inherits the pipe). Start the real app via the Startup VBS or `Start-Process`, never through a pipe. (v0-06)
+- L29 .bat probes: Git Bash rewrites a `/hidden` argument into a Windows path (`cmd //c Start.bat /hidden` silently
+  tests the no-arg path) — run .bat files from Python `subprocess` or PowerShell. Set `VCV_DRY_RUN=1` in the SAME call
+  as every Start.bat run (a v1-00 probe forgot it and ran the real install in a temp copy). `pause` with empty stdin
+  returns at once, so it cannot prove a "no pause" path. Patch .bat copies by bytes (CRLF). (v1-00)
+- L30 Validate a dialog command without showing it: PowerShell `[Parser]::ParseFile` + reflection on the overload.
+  Never call `MessageBox.Show` in a role run (L27). (v1-00)

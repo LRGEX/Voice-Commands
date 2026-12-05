@@ -32,3 +32,13 @@
 - L18 A listener join that times out is a STATE: keep the unjoined run registered and refuse a new start, or the next
   start doubles the hotkey. A toggle test that waits for zero threads before each start cannot catch a missing join;
   pin it with a run that refuses to stop. (v0-04 auditors)
+
+## retired 2026-12-05 (after v1-00)
+- L8 Suite-wide guards (no real APPDATA, no real keys, no mic) belong in `tests/conftest.py`; a guard inside one test
+  module protects only that module. (v0-02 auditor)
+- L15 Fail-before copies only test-named paths into the before tree: a NEW top-level helper imported by
+  `tests/conftest.py` is missing there and the run dies at collection (ModuleNotFoundError = load error, graded
+  indeterminate). Keep test-only helpers under `tests/`. (v0-03b auditor)
+- L17 Win32 single instance: a second `CreateMutexW` returns a valid handle with GetLastError 183; with
+  `bInitialOwner=False`, `ReleaseMutex` fails (288), so `CloseHandle` is the release. (v0-04)
+- L26 `pystray.MenuItem(default=True)` is what a left click on the tray icon runs (`_base.py:630-637`). (v0-05)
