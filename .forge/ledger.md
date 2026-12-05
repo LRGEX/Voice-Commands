@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05 (wrap-up): v0, v1, v2 DONE (22/22 roadmap steps; user checkpoints passed). Installed: Voice Commands 2.0.0 via setup (per-user, Apps & features, Run-key autostart). Suite 262 pass + 2 slow skipped. All work on `dev` (pushed); `main` empty. No item in flight.
+- 2026-12-06: v2.1 in progress (v2-05 accepted; next v2-06 meter, v2-07 sound, then release v2.1.0). Installed app is still 2.0.0. Suite 264 pass + 2 slow skipped. `main` empty.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -18,8 +18,9 @@
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
   3. Every item requires the builder to cite the library docs (URL or installed-package path) for each NEW external API call.
+- GitHub CI (user 2026-12-06): NO workflow on push. Tests run locally per item. ONE workflow `.github/workflows/release.yml` runs only on a `v*` tag the user asks for: tag == version.py, full tests, build exe + setup, exe self-test, GitHub Release with the setup attached. No `ci` block in runner.config.json (nothing to watch per push).
 - Research (pi one-shots, saved): `.forge/research/2026-12-04-deepseek-v4.1-flash.md`, `.forge/research/2026-12-04-glm-5.4.md` (model choice for the roles; GLM 5.4 rejected as too slow).
-- Spot checks so far: v0-03b, v0-05, v1-02 — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03 — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -38,6 +39,9 @@
 - I14 2026-12-05 user: "Approve anything necessary for this job to finish until the checkpoint of V2 install and then install and everything. So everything is working. I'm going out." + "only stop … per rules on blockers". Full auto through v2.4, then the Architect builds the setup, installs it over the manual install, verifies; v2.CP stays the user's test.
 - I15 2026-12-05 user: "uninstall voiceattack you have approval" + "approved the cleanup" — done by the Architect: VoiceAttack 2.2.0.0 (winget), orphan Run value VoiceAttack2, Speech Platform Runtime x64 + TELE en-US (msiexec). Run key 11 values after.
 - I16 2026-12-05 user, checkpoint v2.CP: "amazing. I tested it, it's working as intended. Most of the things that I tested" — v2 accepted by the user; not every point reported (reboot/autostart at login unconfirmed).
+
+- I17 2026-12-05 user: reboot OK, commands trigger, "the new UI is perfect, although its responsiveness is somewhat lacking" → backlog. Level meter: "I want it to be smooth … so the user knows when he's talking" → "Approved on all": v2-06 = 0.1 s mic blocks for the level, rejoined into the SAME 8000-frame chunks for Vosk (recognizer input byte-identical) + fast-rise/slow-fall bar. Release to main approved + exe on GitHub Releases; CI only on release tags (no per-push run).
+- I18 2026-12-05 user: "sound on trigger … didn't sound anything". Architect measured: click call OK (175 ms) but inaudible; SystemAsterisk + a 400 ms tone heard on the HyperX headset; the click right after the tone NOT heard → the 30 ms cue itself. Approved as a new item v2-07 (~150 ms cue + a Test button), run fully.
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -78,19 +82,29 @@
 | v2.4b | item | v2-04b-setup-dir | v2.4 | | Architect: build_installer.py main() defaults the setup into dist\VoiceCommands (the app folder) instead of dist\. Tier 0. |
 | v2.CP | checkpoint | | v2.4b | done | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
 
+### v2.1 — fixes + smooth meter + first GitHub release (user I17, I18)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v2.5 | item | v2-05-mic-error-on-settings | v2.CP | | a failed mic save shows on the Settings tab and the picker reverts. Tier 1, risk: high. |
+| v2.6 | item | v2-06-smooth-meter | v2.5 | | 0.1 s mic blocks for the level, rejoined to 8000-frame chunks for Vosk (byte-identical), smoothed bar. Tier 2, risk: high, hard. |
+| v2.7 | item | v2-07-audible-sound | v2.6 | | ~150 ms audible cue + Test button. Tier 1. |
+| v2.8 | release | (Architect) | v2.7 | | version 2.1.0, release.yml, install here (user OK, not while gaming), user in-game test, merge dev → main, tag v2.1.0 → GitHub Release. |
+| v2.1.CP | checkpoint | | v2.8 | | USER: hear the new cue, see the smooth meter, clips still trigger in game. |
+
 ## Backlog
-- v2-04 auditor: a failed mic-change save shows its error on the Commands tab, not Settings (minor).
+- Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
+- Release workflow later: make `main` the GitHub default branch (today `dev`).
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (user 2026-12-05: "wrap up … new session and a restart. Then … the level meter, the minor backlog item, and the release to main"):
-1. DONE 2026-12-05 (Architect, after the user's restart): boot 23:41:29, logon 23:41:53; ONE VoiceCommands.exe (pid 27552) from %LOCALAPPDATA%\Programs\VoiceCommands, parent explorer, started 23:42:57. Autostart at login works. Tray icon by eye: ask the user.
-2. Level meter smoothness (v3 candidate): the meter updates ~2/s because the mic block is 0.5 s (listener blocksize 8000, frozen recognition plumbing since v0). Option: smaller blocks (e.g. 1600 = 0.1 s) — changes how audio reaches Vosk, so it needs the user's explicit OK + a recognition re-test (real-model WAV tests + the user in game). Alternative with NO recognition change: split each 0.5 s chunk into sub-block levels and replay them on the UI side at 10/s (smooth but 0.5 s delayed). Present both; the user decides.
-3. Minor backlog (v2-04 auditor 06): a failed mic-change save shows its error on the Commands tab, not Settings. Tier-1 item.
-4. Release to main: needs the user's explicit OK. Then merge dev → main (fast-forward or merge commit, no force), tag v2.0.0, push; consider making `main` the GitHub default branch (today `dev` is default).
+HANDOFF (user 2026-12-05 I17/I18: "approved as a new item and run fully"; user is gaming — no install meanwhile):
+1. Run v2-06-smooth-meter (item drafted; Architect writes it into .forge/items).
+2. Run v2-07-audible-sound.
+3. Then STOP for the user: (a) Architect plays the new cue once, user confirms by ear; (b) user OK to install (the setup quits the running app — never while the user plays); (c) set version.py 2.1.0, add .github/workflows/release.yml (draft: .forge/drafts/release.yml), build + install + verify, user in-game test; (d) merge dev → main (no force), push tag v2.1.0 → GitHub builds and publishes the release.
+4. After that: a planning session for the app's future features (user).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -112,3 +126,4 @@ HANDOFF (user 2026-12-05: "wrap up … new session and a restart. Then … the l
 - 2026-12-05 · v2-03-commands-ui · 237 pass + 2 slow skipped · ~78 min wall · 1 correction round (Space mis-mapped; stored cooldown > 60 showed no error).
 - 2026-12-05 · v2-04-settings-tab · 261 pass + 2 slow skipped · ~50 min wall · first-pass accept.
 - 2026-12-05 · v2-04b-setup-dir · 262 pass + 2 slow skipped · tier 0 · Architect-found (setup landed in the app folder).
+- 2026-12-05 · v2-05-mic-error-on-settings · 264 pass + 2 slow skipped · ~28 min wall · gates Opus G1 $0.73 + G2 $0.65 · first-pass accept.

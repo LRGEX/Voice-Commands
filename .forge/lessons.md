@@ -34,3 +34,6 @@
 - L52 A rule that applies to a STORED value needs its own up-front error (touched-only messages hide it). Measure a
   char-count ellipsis against real pixel width (CTk scaling 1.25); never derive a test's expected text from the
   constant under test. (v2-03 auditors)
+- L53 A control that moves tabs carries its ERROR sink with it; an apply path shared by several origins needs an
+  explicit origin flag (`closes_form=False` was shared by mic, theme, sound). A widget cached on its SAVED key keeps an
+  UNSAVED pick after a failed save: clear the key on failure. (v2-05)
