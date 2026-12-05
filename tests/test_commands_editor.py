@@ -676,7 +676,10 @@ def test_a_repaint_finalizes_tk_fonts_on_the_main_thread(tmp_path, model, window
         gc.collect()                   # a clean heap: only this test's fonts
         labels = [window._label(window.recent_frame, f"row {index}")
                   for index in range(5)]
-        window._place(labels)
+        # The old `_place` helper was only ever used HERE (dead in the app): grid
+        # the probe labels directly, so a repaint still has widgets to destroy.
+        for index, label in enumerate(labels):
+            label.grid(row=index, column=0, sticky="w", pady=1)
         del labels                     # the only reference to the new widgets
 
         finalized = []

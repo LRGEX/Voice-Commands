@@ -174,6 +174,22 @@ _KEEP_MIC = object()             # "use the loaded mic_device" for _start_apply
 # The Microphone section's labels; only "Windows default" and a real device name
 # can be saved -- the other two map back to the setting they show.
 MIC_DEFAULT = "Windows default"
+MIC_DEFAULT_MIC = "Windows default mic"   # the header subtitle's wording (design:374)
+
+
+def mic_display_name(name):
+    r"""A device name as the design shows it: "Microphone (X)" -> "X".
+
+    design:374/497 strip the wrapper with replace(/^Microphone \(|\)$/g, ""):
+    the prefix and the closing bracket are removed independently.
+    """
+    if name.startswith("Microphone ("):
+        name = name[len("Microphone ("):]
+    if name.endswith(")"):
+        name = name[:-1]
+    return name
+
+
 MIC_NOT_CONNECTED = "{name} (not connected)"
 MIC_LEGACY = "device {index} (legacy index)"
 MIC_REFRESHED = "microphones refreshed"
@@ -521,10 +537,10 @@ class StatusWindow:
             font=ui_theme.font(22, "bold"), text_color=ui_theme.OK)
         self.last_pct_label.grid(row=0, column=1, rowspan=2, sticky="ne",
                                  padx=(8, 0))
-        ctk.CTkLabel(self.last_detail, text="confidence", anchor="e",
-                     font=ui_theme.font(ui_theme.FONT_LABEL),
-                     text_color=ui_theme.FAINT).grid(row=1, column=1,
-                                                     sticky="ne", padx=(8, 0))
+        self.last_conf_caption = ctk.CTkLabel(
+            self.last_detail, text="confidence", anchor="e",
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.FAINT)
+        self.last_conf_caption.grid(row=1, column=1, sticky="ne", padx=(8, 0))
         self.last_meta = ctk.CTkFrame(self.last_detail, fg_color="transparent")
         self.last_meta.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self.keys_holder = ctk.CTkFrame(self.last_meta, fg_color="transparent")
@@ -1179,7 +1195,7 @@ class StatusWindow:
         self._render_status(snapshot)
         self._render_banners(snapshot)
         self._render_last(snapshot)
-        self._render_mic_card()
+        self._render_mic_card(snapshot)
         self._render_recent(snapshot["history"])
         self._render_autostart(snapshot)
         self._sync_commands_tab(self._count_commands(snapshot))
@@ -1384,15 +1400,22 @@ class StatusWindow:
             return HEADER_PAUSED_HINT
         count = snapshot["command_count"]
         suffix = "" if count == 1 else "s"
-        return f"{count} command{suffix} \u00b7 {self._mic_label()}"
+        return (f"{count} command{suffix} \u00b7 "
+                f"{self._mic_label(snapshot, MIC_DEFAULT_MIC)}")
 
-    def _mic_label(self):
-        """The saved microphone as the subtitle names it (no device query)."""
+    def _mic_label(self, snapshot, fallback=MIC_DEFAULT):
+        """The device IN USE (design:374/497), from the loaded settings.
+
+        After the v1-01b mic fallback (`mic_warning`) the device actually in use
+        is the Windows default: naming the saved, missing one would be a lie.
+        """
+        if snapshot["mic_warning"]:
+            return fallback
         device = self.controller.editor_state()["mic_device"]
         if device is None:
             return MIC_DEFAULT
         if isinstance(device, str):
-            return device
+            return mic_display_name(device)
         return MIC_LEGACY.format(index=device)
 
     # ---- the breathe (v2-01) ----------------------------------------------
@@ -1588,10 +1611,10 @@ class StatusWindow:
             return f"{age} s ago"
         return f"{age // 60} min ago"
 
-    def _render_mic_card(self):
-        """The device the app listens on (the same label the header shows)."""
+    def _render_mic_card(self, snapshot):
+        """The device in use (the same label the header's subtitle shows)."""
         self._assert_main_thread()
-        name = self._mic_label()
+        name = self._mic_label(snapshot)
         if name == self._rendered.get("mic_name"):
             return
         self._rendered["mic_name"] = name
@@ -1757,11 +1780,6 @@ class StatusWindow:
                 break
             children.pop().destroy()       # no loop variable keeps the last one
         gc.collect()
-
-    @staticmethod
-    def _place(labels):
-        for row, label in enumerate(labels):
-            label.grid(row=row, column=0, sticky="w", pady=1)
 
     @staticmethod
     def _clock(seconds):

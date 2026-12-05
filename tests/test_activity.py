@@ -144,8 +144,27 @@ def test_the_level_events_leave_the_recognition_result_alone(model):
     assert sender.calls == ["alt+c"]
 
 
+def test_the_rate_cap_counts_audio_frames_not_chunks(model):
+    """0.05 s chunks would report 20 levels a second; the frame cap holds 10."""
+    audio = b"".join(wav_chunks("phrase.wav"))
+    small = [audio[start:start + 1600]
+             for start in range(0, len(audio), 1600)]   # 800 frames each
+    assert len(small) > 10 * PHRASE_WAV_SECONDS     # per chunk would break the cap
+
+    levels = level_events(model, iter(small))
+
+    assert levels, "the split run reported no input level"
+    assert len(levels) <= 10 * PHRASE_WAV_SECONDS, (
+        f"{len(levels)} levels from {len(small)} chunks exceeds 10/s")
+    assert len(levels) < len(small), "one level per chunk: the cap did nothing"
+
+
 def test_the_level_work_is_under_a_millisecond_per_chunk():
-    """The RMS of one real 8000-frame chunk costs well under the 1 ms budget."""
+    """The RMS of one real 8000-frame chunk costs well under the 1 ms budget.
+
+    The WORST case is asserted: a min-only bound passes a regression whose mean
+    crosses the budget while one fast run stays under it.
+    """
     listener = app_helpers.tray_module("listener")
     chunk = next(iter(wav_chunks("phrase.wav")))
     assert len(chunk) == 16000              # 8000 int16 samples, the mic block
@@ -157,7 +176,9 @@ def test_the_level_work_is_under_a_millisecond_per_chunk():
         timings.append(time.perf_counter() - started)
 
     assert 0.0 < level < 1.0
-    assert min(timings) < 0.001, f"level work took {min(timings) * 1000:.2f} ms"
+    assert max(timings) < 0.001, f"level work took {max(timings) * 1000:.2f} ms"
+    assert sum(timings) / len(timings) < 0.001, (
+        f"level work averaged {sum(timings) / len(timings) * 1000:.2f} ms")
 
 
 # ---- the controller keeps the latest level, and never notifies ------------
@@ -414,16 +435,54 @@ def test_one_banner_per_skipped_phrase_names_the_unknown_word(tmp_path, model,
         controller.exit()
 
 
+def test_the_microphone_card_names_the_device_actually_in_use(tmp_path, model,
+                                                              windows):
+    """Saved "Microphone (X)" shows as "X"; after the fallback, the default.
+
+    design:497 micName = micMissing ? "Windows default" : the stripped name, and
+    design:374's subtitle = micMissing ? "Windows default mic" : the same name.
+    Naming the saved (missing) device would be a lie.
+    """
+    import json
+
+    path = tmp_path / "mic.json"
+    path.write_text(json.dumps({"commands": ONE_COMMAND,
+                                "mic_device": "Microphone (Gone Mic)"}),
+                    encoding="utf-8")
+    controller = make_quiet_controller(path, model)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True     # loads the saved mic
+        assert app_helpers.wait_until(lambda: controller.listening)
+        assert drained(window, lambda: window.status_text == controller.status_text)
+
+        # Positive control: with no fallback the SAVED device is named, without
+        # the "Microphone (" wrapper (design:374/497).
+        assert window.mic_name_label.cget("text") == "Gone Mic"
+        assert window.header_subtitle.cget("text") == (
+            "1 command \u00b7 Gone Mic")
+
+        controller.events.put({"type": "warning", "message": MIC_WARNING})
+
+        assert drained(window, lambda: window.mic_name_label.cget("text")
+                       == "Windows default")
+        assert window.header_subtitle.cget("text") == (
+            "1 command \u00b7 Windows default mic")
+    finally:
+        controller.exit()
+
+
 # ---- the Last-trigger card ----------------------------------------------
 
 def test_the_last_trigger_card_is_empty_before_any_trigger(controller, windows):
     """Before a trigger: the design's invitation, no detail row, no age."""
-    window_module = app_helpers.tray_module("window")
     window = windows(controller)
     window.drain()
 
     assert window.last_empty_label.grid_info() != {}
-    assert window.last_empty_label.cget("text") == window_module.LAST_EMPTY
+    # The design's own words (ui-v2.html:396), not the module constant that drew it.
+    assert window.last_empty_label.cget("text") == (
+        "Say one of your commands. It shows here.")
     assert window.last_detail.grid_info() == {}
     assert window.last_age_label.cget("text") == ""
 
@@ -452,6 +511,11 @@ def test_a_fired_wav_fills_the_last_trigger_card(tmp_path, model, windows):
         assert window.keys_frame is not None
         assert widgets.keycap_texts(window.keys_frame) == ["Alt", "C"]
         assert window.last_age_label.cget("text") == "just now"
+        # The design's type sizes (ui-v2.html:98-99: 22px big %, 11px caption).
+        assert window.last_phrase_label.cget("font").cget("size") == 16
+        assert window.last_pct_label.cget("font").cget("size") == 22
+        assert window.last_conf_caption.cget("text") == "confidence"
+        assert window.last_conf_caption.cget("font").cget("size") == ui_theme.FONT_LABEL
     finally:
         controller.exit()
 
@@ -499,7 +563,6 @@ def test_the_recent_chips_name_the_outcome_and_its_colour(controller, windows):
 
 def test_clear_empties_the_recent_card(controller, windows):
     """The Clear link empties the controller's history and the rows go away."""
-    window_module = app_helpers.tray_module("window")
     window = windows(controller)
     with controller._run_lock:
         controller.history.append({"time": time.time(), "phrase": PHRASE,
@@ -516,7 +579,8 @@ def test_clear_empties_the_recent_card(controller, windows):
     assert controller.snapshot()["history"] == ()
     assert window.recent_rows[0]["frame"].grid_info() == {}
     assert window.recent_empty.grid_info() != {}
-    assert window.recent_empty.cget("text") == window_module.RECENT_EMPTY
+    # The design's own words (ui-v2.html:408), not the module constant.
+    assert window.recent_empty.cget("text") == "No activity yet"
 
 
 def test_twenty_one_events_show_twenty_rows_newest_first_and_reuse_them(controller,

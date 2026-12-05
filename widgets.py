@@ -46,8 +46,9 @@ def keycaps(parent, hotkey):
     """A frame of keycap labels for one hotkey ("alt+c" -> Alt + C).
 
     One shared CTkFont for every cap (a font per label would be 2 Tk objects per
-    key); the CTkLabel pads its text by min(corner_radius, height/2), which is the
-    design's `padding: 0 7px` (ctk_label.py `_create_grid`).
+    key); the CTkLabel pads its text by min(corner_radius, height/2) -- 5 px here,
+    so a cap is slightly narrower than the design's `padding: 0 7px`
+    (ctk_label.py `_create_grid`: `padx=min(corner_radius, round(height / 2))`).
     """
     frame = ctk.CTkFrame(parent, fg_color="transparent")
     font = ui_theme.font(12, "bold")          # design: 11.5px semibold
