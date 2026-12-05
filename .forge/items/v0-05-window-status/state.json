@@ -1,0 +1,209 @@
+{
+  "state": "accepted",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 1
+  },
+  "history": [
+    {
+      "ts": "2026-12-04T23:01:43.364Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-04T23:01:43.368Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-04T23:01:43.434Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 1ef93316094cbf628b463f78c84896b9eccb1739"
+    },
+    {
+      "ts": "2026-12-04T23:01:43.440Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T23:01:43.442Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-04T23:08:39.893Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-04T23:09:19.412Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC ledger Decisions 2026-12-04 \"UI = CustomTkinter + pystray\" + \"Architecture\" (user \"approved\") + Roadmap v0.5 + I3 (user: \"add the window in v0\") + I2 (\"small, beautiful, doesn't take time\") + I5 (\"Locked\")"
+    },
+    {
+      "ts": "2026-12-04T23:09:19.414Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-04T23:09:19.444Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 1ef93316094cbf628b463f78c84896b9eccb1739"
+    },
+    {
+      "ts": "2026-12-04T23:09:19.477Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T23:09:19.479Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-04T23:50:11.827Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 1ef93316094cbf628b463f78c84896b9eccb1739..12de626612af0d6697ed35fa963563ca063fc0bc (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-04T23:50:12.028Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 12de626612af0d6697ed35fa963563ca063fc0bc"
+    },
+    {
+      "ts": "2026-12-04T23:50:12.034Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-04T23:50:12.037Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-05T00:02:09.641Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 12de626612af0d6697ed35fa963563ca063fc0bc"
+    },
+    {
+      "ts": "2026-12-05T00:02:09.647Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T00:02:09.649Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-05T00:06:01.018Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: major — the thread-rule REG never exercises a controller notify from the worker (start_listener notifies only on refusal), asserts tk_violations before the dispatcher can notify, and never asserts L20's controller.errors side effect; a Tk call in on_state_changed passes the named REG test."
+    },
+    {
+      "ts": "2026-12-05T00:06:01.020Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-05T00:06:01.052Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 12de626612af0d6697ed35fa963563ca063fc0bc"
+    },
+    {
+      "ts": "2026-12-05T00:06:01.085Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 07-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T00:06:01.087Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-05T00:17:16.810Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 12de626612af0d6697ed35fa963563ca063fc0bc..41e6ca7f2c2096b9563cc5841f9fdae2c2f797b8 (fail-before ok (base 1ef93316 = original))"
+    },
+    {
+      "ts": "2026-12-05T00:17:16.957Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 41e6ca7f2c2096b9563cc5841f9fdae2c2f797b8"
+    },
+    {
+      "ts": "2026-12-05T00:17:16.963Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 09-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T00:17:16.965Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-05T00:22:04.225Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 41e6ca7f2c2096b9563cc5841f9fdae2c2f797b8"
+    },
+    {
+      "ts": "2026-12-05T00:22:04.231Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 10-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T00:22:04.233Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline d6fdf1185522b0dcb55f20eab9ba807503e13c41b742fe6d8cffcdccc4efbbef"
+    },
+    {
+      "ts": "2026-12-05T00:28:29.181Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (11, 1 command)"
+    },
+    {
+      "ts": "2026-12-05T00:28:29.182Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-05T00:29:00.709Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 12]"
+    }
+  ]
+}
