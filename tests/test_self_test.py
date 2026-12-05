@@ -83,7 +83,8 @@ def test_cli_self_test_runs_from_a_foreign_cwd(tmp_path):
     assert (appdata / "VoiceCommands").exists() is False, "it wrote the real APPDATA"
 
 
-def test_self_test_runs_before_the_lock(tmp_path, unique_lock_name, capsys):
+def test_self_test_runs_before_the_lock(
+        tmp_path, unique_lock_name, unique_quit_event_name, capsys):
     """Both lock orders: free, then held by this test -- the self-test never waits.
 
     app.py takes the mutex as its first act; the `--self-test` branch is above it,
@@ -97,6 +98,7 @@ def test_self_test_runs_before_the_lock(tmp_path, unique_lock_name, capsys):
     held_report = tmp_path / "held.txt"
 
     assert app.main(self_test=True, lock_name=unique_lock_name,
+                    quit_event_name=unique_quit_event_name,
                     settings_path=settings_path, report_path=free_report) == 0
     assert_report_ok(free_report.read_text(encoding="utf-8"))
 
@@ -109,6 +111,7 @@ def test_self_test_runs_before_the_lock(tmp_path, unique_lock_name, capsys):
     assert holder.acquire() is True
     try:
         code = app.main(self_test=True, lock_name=unique_lock_name,
+                        quit_event_name=unique_quit_event_name,
                         settings_path=settings_path, report_path=held_report)
     finally:
         holder.release()

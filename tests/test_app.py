@@ -40,7 +40,7 @@ def test_toggle_10_cycles_ITEM04_REG_one_listener_thread(tmp_path, model):
 
 
 def test_paused_mode_brings_up_a_tray_with_no_listener(
-        tmp_path, model, unique_lock_name, monkeypatch):
+        tmp_path, model, unique_lock_name, unique_quit_event_name, monkeypatch):
     """`--paused`: the tray runs with no Listener, no mic and no settings file."""
     app = app_helpers.tray_module("app")
     settings_path = tmp_path / "VoiceCommands" / "settings.json"
@@ -70,7 +70,8 @@ def test_paused_mode_brings_up_a_tray_with_no_listener(
     monkeypatch.setattr(app, "TrayIcon", RecordingTray)
 
     paused = app._parse_args(["--paused"]).paused
-    code = app.main(start_listening=not paused, lock_name=unique_lock_name)
+    code = app.main(start_listening=not paused, lock_name=unique_lock_name,
+                    quit_event_name=unique_quit_event_name)
 
     assert paused is True
     assert code == 0
@@ -85,7 +86,7 @@ def test_paused_mode_brings_up_a_tray_with_no_listener(
 
 
 def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
-        tmp_path, model, unique_lock_name, monkeypatch):
+        tmp_path, model, unique_lock_name, unique_quit_event_name, monkeypatch):
     """REGRESSION: ITEM05_REG - app.py's own bridge never touches Tk off the main thread.
 
     The REAL `app.main()` builds the window on the main thread, the REAL tray menu
@@ -153,7 +154,8 @@ def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
     monkeypatch.setattr(app, "StatusWindow", RecordingWindow)
     monkeypatch.setattr(app.TrayIcon, "run", run_with_a_worker)
 
-    code = app.main(start_listening=False, lock_name=unique_lock_name)
+    code = app.main(start_listening=False, lock_name=unique_lock_name,
+                    quit_event_name=unique_quit_event_name)
 
     assert code == 0
     assert failures == []
@@ -173,7 +175,8 @@ def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
 
 
 def test_app_main_migrates_the_old_start_bat_vbs(
-        autostart_test_key, tmp_path, unique_lock_name, monkeypatch):
+        autostart_test_key, tmp_path, unique_lock_name, unique_quit_event_name,
+        monkeypatch):
     """app.main() itself moves the old Startup .vbs (the wiring pin).
 
     The migration has exactly ONE production caller: `app.main()` calls
@@ -225,7 +228,8 @@ def test_app_main_migrates_the_old_start_bat_vbs(
     monkeypatch.setattr(app, "AppController", make_controller)
     monkeypatch.setattr(app, "TrayIcon", RecordingTray)
 
-    code = app.main(start_listening=False, lock_name=unique_lock_name)
+    code = app.main(start_listening=False, lock_name=unique_lock_name,
+                    quit_event_name=unique_quit_event_name)
 
     assert code == 0
     assert controllers, "app.main() did not build the controller"

@@ -63,14 +63,15 @@ def test_wrapper_exits_0_without_a_listener_when_the_lock_is_held(
 
 
 def test_tray_main_exits_0_without_a_listener_when_the_lock_is_held(
-        tmp_path, unique_lock_name, capsys):
+        tmp_path, unique_lock_name, unique_quit_event_name, capsys):
     """app.main (the tray) takes the same lock first, so no icon, no listener."""
     app = app_helpers.tray_module("app")
     holder = instance_lock.InstanceLock(unique_lock_name)
     assert holder.acquire() is True
     path = tmp_path / "VoiceCommands" / "settings.json"
     try:
-        code = app.main(start_listening=True, lock_name=unique_lock_name)
+        code = app.main(start_listening=True, lock_name=unique_lock_name,
+                        quit_event_name=unique_quit_event_name)
     finally:
         holder.release()
 
@@ -79,7 +80,8 @@ def test_tray_main_exits_0_without_a_listener_when_the_lock_is_held(
     assert not path.exists()
 
 
-def test_tray_main_releases_the_lock_when_setup_fails(unique_lock_name, monkeypatch):
+def test_tray_main_releases_the_lock_when_setup_fails(
+        unique_lock_name, unique_quit_event_name, monkeypatch):
     """A failure after acquire() still releases the lock (app.main's finally)."""
     app = app_helpers.tray_module("app")
 
@@ -89,7 +91,8 @@ def test_tray_main_releases_the_lock_when_setup_fails(unique_lock_name, monkeypa
     monkeypatch.setattr(app, "TrayIcon", boom)
 
     with pytest.raises(RuntimeError, match="tray setup failed"):
-        app.main(start_listening=False, lock_name=unique_lock_name)
+        app.main(start_listening=False, lock_name=unique_lock_name,
+                 quit_event_name=unique_quit_event_name)
 
     probe = instance_lock.InstanceLock(unique_lock_name)
     assert probe.acquire() is True, "the lock outlived a failed startup"
