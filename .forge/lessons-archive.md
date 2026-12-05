@@ -125,3 +125,6 @@
   Architect cannot screenshot CTk off-screen (PrintWindow shows stale/white canvases) or on a locked screen. (spot v1-02)
 - L44 pystray bakes menu `text/checked/enabled` at menu build: a window-side change shows in the tray at the next
   click (no `update_menu()`, which may destroy an open HMENU). (v1-03)
+- L16 pystray 0.19.5: `run_detached()` starts a NON-daemon thread (`_win32.py:131`); `stop()` before the loop is ready
+  is a silent no-op (`_base.py:249`). Tooltip `szTip` holds 128 chars: a longer `icon.title` raises ValueError — cap it.
+  No Windows API used here can see the icon; "icon appears" is checked by eye. (v0-04)

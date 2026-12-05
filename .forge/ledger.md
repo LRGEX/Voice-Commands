@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v2.1 in progress (v2-05, v2-06 accepted; next v2-07 sound, then release v2.1.0). Installed app is still 2.0.0. Suite 283 pass + 2 slow skipped (263 s). `main` empty.
+- 2026-12-06: v2.1 in progress (v2-05, v2-06, v2-07 accepted; next: user ear check, install, release v2.1.0). Installed app is still 2.0.0. Suite 287 pass + 2 slow skipped (277 s). `main` empty.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -106,7 +106,7 @@
 ## Next action
 HANDOFF (user 2026-12-05 I17/I18: "approved as a new item and run fully"; user is gaming — no install meanwhile):
 1. DONE v2-06-smooth-meter (accepted; Architect mutation check, no leak).
-2. Run v2-07-audible-sound.
+2. DONE v2-07-audible-sound (accepted, first pass).
 3. Then STOP for the user: (a) Architect plays the new cue once, user confirms by ear; (b) user OK to install (the setup quits the running app — never while the user plays); (c) set version.py 2.1.0, add .github/workflows/release.yml (draft: .forge/drafts/release.yml), build + install + verify, user in-game test; (d) merge dev → main (no force), push tag v2.1.0 → GitHub builds and publishes the release.
 4. After that: a planning session for the app's future features (user).
 
@@ -132,3 +132,4 @@ HANDOFF (user 2026-12-05 I17/I18: "approved as a new item and run fully"; user i
 - 2026-12-05 · v2-04b-setup-dir · 262 pass + 2 slow skipped · tier 0 · Architect-found (setup landed in the app folder).
 - 2026-12-05 · v2-05-mic-error-on-settings · 264 pass + 2 slow skipped · ~28 min wall · gates Opus G1 $0.73 + G2 $0.65 · first-pass accept.
 - 2026-12-06 · v2-06-smooth-meter · 283 pass + 2 slow skipped (263 s) · ~1 h 54 min wall · gates Opus G1 $0.57 + G2 $0.60 · hard (2 investigators) · 1 correction round (CTk mainloop-prelude race in a test).
+- 2026-12-06 · v2-07-audible-sound · 287 pass + 2 slow skipped (277 s) · ~29 min wall · gates Opus G1 $0.50 + G2 $0.47 · first-pass accept.
