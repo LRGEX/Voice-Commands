@@ -6,6 +6,8 @@
   subscribers' notify itself: the run's `stopped` event is dispatched BEFORE that change. Pin `tray.icon.title ==
   controller.tooltip` after every terminal state (EOF, error, toggle). Wait for the event that sets a value before
   asserting it. (v0-04 auditors)
+  Fold EVERY asserted field into the one `wait_until` predicate; a guard test carries a positive control
+  (the unique name still works) beside the refusal. (v2-00b)
 - L36 A measured number in a result names its conditions (model loaded? listening? cold/warm). Never use
   `start`/GUI or a real Start.bat run in a role (old L27/L29, archived). (spot check v0-05)
 - L37 Audio on this PC: only MME (and DirectSound) accept 16000 Hz/1 ch/int16; WASAPI and WDM-KS refuse. MME cuts

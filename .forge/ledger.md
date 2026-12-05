@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v2-00-installer ACCEPTED (cdeba1c); suite 180 pass + 2 slow skipped, but test_unknown_word_warning_reaches_the_tooltip is FLAKY (1 of 3 runs, a race L19 named) → tier-0 v2-00b before v2-01. VoiceAttack + speech runtime uninstalled (user-approved).
+- 2026-12-05: v2-00b-test-hygiene ACCEPTED (38b63c6): flaky tooltip test fixed (30/30), production quit event guarded in tests; suite 181 pass + 2 slow skipped (Architect: 2/2 green). Next: v2-01-ui-shell.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -81,7 +81,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect (user away, I14): run v2-00b-test-hygiene, then v2-01 … v2-04 in order.
+1. Architect (user away, I14): run v2-01-ui-shell, then v2-02 … v2-04 in order.
 2. Architect after v2-04: build the setup, Exit the running app, install with the setup over the manual install, verify (one instance, Run value, Start menu, Apps & features entry, settings kept), leave the app running.
 3. Then USER checkpoint v2.CP.
 
@@ -99,3 +99,4 @@
 - 2026-12-05 · v1-02-exe · 158 pass + 1 slow skipped · ~24 min wall · first-pass accept · Architect build + frozen self-test OK.
 - 2026-12-05 · v1-03-exe-startup · 176 pass + 1 slow skipped · ~62 min wall · gates Opus G1 $0.59 + G2 $0.51 · 2 correction rounds (migration call unpinned; a guard test deleted the REAL Run key under mutation — restored, L42).
 - 2026-12-05 · v2-00-installer · 180 pass + 2 slow skipped (1 flaky) · ~39 min wall · first-pass accept · real state checked unchanged (Run, Uninstall, Start menu).
+- 2026-12-05 · v2-00b-test-hygiene · 181 pass + 2 slow skipped · ~58 min wall · tier 0 · flake proof 30/30 + suite 3/3 (builder) + 2/2 (Architect).
