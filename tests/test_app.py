@@ -9,6 +9,7 @@ them the test fails as an assertion ("not built yet"), never as a load error.
 """
 
 import json
+import sys
 import threading
 
 import app_helpers
@@ -169,3 +170,63 @@ def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
     assert window._closed is True
     assert app_helpers.dispatcher_threads() == []
     assert app_helpers.listener_threads() == []
+
+
+def test_app_main_migrates_the_old_start_bat_vbs_V103_REG(
+        autostart_test_key, tmp_path, unique_lock_name, monkeypatch):
+    """REGRESSION: V103_REG - app.main() itself moves the old Startup .vbs.
+
+    The migration has exactly ONE production caller: `app.main()` calls
+    `controller.migrate_autostart()` after the controller exists and before the
+    tray and the window do. Nothing else in the suite fails if that call is
+    deleted (audit v1-03: the item's headline behaviour would regress silently),
+    so this test drives the REAL `app.main()` with a frozen build, a tmp Startup
+    folder and a throwaway Run key, then asserts the artifacts: the .vbs is gone,
+    the Run value points at the running .exe and the status line is kept.
+
+    Only `frozen` is a declared seam; everything else is the production code.
+    """
+    app = app_helpers.tray_module("app")
+    autostart = app_helpers.tray_module("autostart")
+    folder = tmp_path / "Startup"
+    folder.mkdir()
+    vbs = folder / "DiscordClipVoice.vbs"
+    vbs.write_text('CreateObject("WScript.Shell").Run """C:\\\\repo\\\\Start.bat"" '
+                   '/hidden", 0, False\r\n', encoding="utf-8")
+    monkeypatch.setattr(autostart, "frozen", lambda: True)
+    monkeypatch.setattr(autostart, "startup_folder", lambda: str(folder))
+    monkeypatch.setattr(autostart, "RUN_KEY", autostart_test_key)
+    controllers = []
+    real_controller = app.AppController
+
+    def make_controller():
+        """The REAL AppController, its Run key taken from the patched RUN_KEY."""
+        made = real_controller()
+        controllers.append(made)
+        return made
+
+    class RecordingTray:
+        """No icon in the user's tray: run() only schedules the Exit click."""
+
+        def __init__(self, controller, on_exit=None, on_open=None):
+            self.controller = controller
+            self.on_exit = on_exit
+            self.on_open = on_open
+
+        def run(self):
+            threading.Timer(0.2, self.on_exit).start()
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(app, "AppController", make_controller)
+    monkeypatch.setattr(app, "TrayIcon", RecordingTray)
+
+    code = app.main(start_listening=False, lock_name=unique_lock_name)
+
+    assert code == 0
+    assert controllers, "app.main() did not build the controller"
+    assert not vbs.exists(), "app.main() never migrated the old Startup .vbs"
+    assert autostart.read_value(autostart_test_key) == f'"{sys.executable}"'
+    assert controllers[0].snapshot()["autostart_message"] == (
+        "moved autostart to VoiceCommands.exe")
