@@ -123,7 +123,8 @@ def no_hook_installed():
 
 # ---- the regression: "alt+c" comes from a real Tk key event --------------
 
-def test_the_recorder_captures_alt_c_from_real_tk_key_events(recorder):
+def test_the_recorder_captures_alt_c_from_real_tk_key_events_COMMANDS_RECORDER_REG(
+        recorder):
     """REGRESSION: COMMANDS_RECORDER_REG - a real KeyPress becomes alt+c.
 
     The form is on the Commands tab with the Add card open. The recorder is
