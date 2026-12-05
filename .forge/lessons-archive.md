@@ -13,3 +13,22 @@
 - L14 `git rev-parse --git-common-dir` prints the MAIN `.git` (absolute) from a linked worktree but `.git` (relative)
   in the main checkout; resolve it against the cwd. `model_locator.py` checks the local model folder FIRST. (v0-03b)
 - L21 Undo a hand-applied mutation with a fresh edit, never `git checkout -- <file>` (it also drops the uncommitted fix).
+
+## retired 2026-12-05 (lessons.md over 40 lines after v0-05)
+- L2 The listener's audio read must use a timeout (`queue.get(timeout=…)`): a blocking `get()` never sees the stop
+  Event. The 2 s stop test with a silent source pins this. (v0-01)
+- L6 `keyboard.parse_hotkey` accepts non-strings (`5`, `True` → raw scan codes; lists pass). A hotkey validator rejects
+  non-`str` BEFORE calling it. `""`, `"alt+"`, `"alt+nope"` raise ValueError. (v0-02)
+- L7 Phrases must be single-spaced: Vosk's result text is single-spaced, so `"a  b"` would never match. The phrase
+  validator rejects runs of spaces. (v0-02)
+- L10 Vosk silently drops grammar words the model does not know (log: `Ignoring word missing in vocabulary`); the
+  phrase then decodes as `[unk] …` and never fires. `Model.vosk_model_find_word(word)` returns -1 for an unknown word.
+  (v0-03)
+- L12 Cooldown is wall-clock, but WAV fixtures are fed faster than real time: pin cooldown semantics with events
+  ("B fires", "A twice → one ignored(cooldown)"), never with a claimed real-time gap. (v0-03 auditor)
+- L13 Fail-before runs in a worktree WITHOUT the gitignored Vosk model: a model test there dies in the `model` fixture
+  ("Failed to create a model"), which is NOT proof the test catches the bug. Fixed by v0-03b (model resolved from the
+  main repo) + `failBefore.loadErrorPatterns`. (v0-03 auditor)
+- L18 A listener join that times out is a STATE: keep the unjoined run registered and refuse a new start, or the next
+  start doubles the hotkey. A toggle test that waits for zero threads before each start cannot catch a missing join;
+  pin it with a run that refuses to stop. (v0-04 auditors)
