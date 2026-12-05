@@ -109,3 +109,17 @@
   warning crashed `discord_clip_voice.py`. Use `event.get(...)`. (v1-01b auditors)
 - L39 When a gate names an ORDER (stop → re-init → read → restart), record the state AT the guarded call and count the
   API calls; mutate each clause in a temp worktree before accepting. (v1-01b auditors)
+
+## retired 2026-12-05 (after v2-03)
+- L41 A test subprocess with `APPDATA` pointed at tmp loses the `--user` site-packages: add
+  `PYTHONPATH=site.getusersitepackages()`. A self-test needs a deliberately broken input test (exit 1). (v1-02)
+- L43 An "at app start" behaviour is pinned at its real `app.main()` call site. `dist/` is not evidence of a fresh
+  build: check the exe's mtime against the change. (v1-03 auditors)
+- L44 pystray bakes menu `text/checked/enabled` at menu build: a window-side change shows in the tray at the next
+  click (no `update_menu()`, which may destroy an open HMENU). (v1-03)
+- L45 Inno Setup: run ISCC with `MSYS2_ARG_CONV_EXCL='*'` from Git Bash; `/D` values cannot hold spaces (build
+  multi-flag strings inside the .iss); AppId needs `{{GUID}` in both `#define` and `/D`. `ValueType: none` +
+  `uninsdeletevalue` deletes exactly one Run value. The uninstaller deletes itself ~0.6 s after it returns: poll.
+  Setup over the 179 MB dist = 62 MB, ~47 s. (v2-00)
+- L48 A mutation prints that it APPLIED before its test result is read (a CRLF mismatch silently skipped one). The
+  Architect cannot screenshot CTk off-screen (PrintWindow shows stale/white canvases) or on a locked screen. (spot v1-02)
