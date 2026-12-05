@@ -31,10 +31,10 @@ RUNTIME_PACKAGES = ["vosk", "sounddevice", "keyboard", "pystray", "pillow",
                     "customtkinter"]
 # import name -> distribution name, only where they differ
 IMPORT_TO_PACKAGE = {"PIL": "pillow"}
-PRODUCT_MODULES = ["app.py", "tray.py", "window.py", "controller.py",
+PRODUCT_MODULES = ["app.py", "self_test.py", "tray.py", "window.py", "controller.py",
                    "listener.py", "settings.py", "instance_lock.py"]
 LOCAL_MODULES = {"app", "controller", "instance_lock", "listener", "model_locator",
-                 "settings", "tray", "window"}
+                 "self_test", "settings", "tray", "window"}
 TIMEOUT_SEC = 60
 
 

@@ -5,6 +5,12 @@ Run:
   py -3 app.py             start listening (the tray icon appears)
   py -3 app.py --paused    tray only, no listener, no microphone stream
   py -3 app.py --show      open the status window at startup
+  py -3 app.py --self-test --report FILE
+                           load every part once, write a report, exit (no window,
+                           no mic, no settings written; see self_test.py). The
+                           frozen VoiceCommands.exe uses the same flags; the
+                           self-test runs BEFORE the lock below, so it also works
+                           while this app is already running.
 
 One instance only: this app takes the same Windows mutex as the console wrapper
 (discord_clip_voice.py), so the two can never run together -- two listeners would
@@ -37,8 +43,16 @@ from window import StatusWindow
 START_THREAD = "vcv-start"       # never the Tk thread: the model load is 0.5 s
 
 
-def main(start_listening=True, lock_name=None, show=False):
+def main(start_listening=True, lock_name=None, show=False, self_test=False,
+         settings_path=None, report_path=None):
     """Run the tray app until Exit; returns the process exit code."""
+    if self_test:
+        # ABOVE the lock on purpose: the frozen app's own check must run while the
+        # tray app (which holds the lock) is listening. Imported lazily so app.py
+        # and self_test.py never import each other at module level.
+        import self_test as self_test_module
+        return self_test_module.run_self_test(settings_path=settings_path,
+                                              report_path=report_path)
     lock = instance_lock.InstanceLock(lock_name)
     if not lock.acquire():
         print("Voice Commands: already running")
@@ -99,9 +113,17 @@ def _parse_args(argv=None):
                         help="start with the listener off (tray only)")
     parser.add_argument("--show", action="store_true",
                         help="open the status window at startup")
+    parser.add_argument("--self-test", action="store_true",
+                        help="load every part once, write a report, exit")
+    parser.add_argument("--settings",
+                        help="settings file for --self-test (the real one is only read)")
+    parser.add_argument("--report",
+                        help="write the --self-test report to this file")
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     options = _parse_args()
-    sys.exit(main(start_listening=not options.paused, show=options.show))
+    sys.exit(main(start_listening=not options.paused, show=options.show,
+                  self_test=options.self_test, settings_path=options.settings,
+                  report_path=options.report))
