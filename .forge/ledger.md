@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05 08:55: v1-03-exe-startup ACCEPTED (66a1780); 176 passed + 1 slow skipped. INSTALLED: %LOCALAPPDATA%\Programs\VoiceCommands\VoiceCommands.exe (fresh build, self-test RESULT ok in place), Start-menu shortcut, old Startup VBS migrated away by the app, HKCU Run value VoiceCommands → installed exe; one instance, 190 MB, settings kept. Waiting: USER checkpoint v1.CP.
+- 2026-12-05: v1 DONE (user: "Perfect. I like it for now"). UI v2 design approved (design/ui-v2.html). v2 roadmap written. Next: v2-00-installer (needs Inno Setup installed — user OK pending).
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -31,6 +31,8 @@
 - I9 2026-12-05 user: "everything moves to the exe no start bat" — verdict: accept; split v1-02 (exe build + self-test + model path) and v1-03 ("Start with Windows" in the app via HKCU Run key, remove all .bat files, migrate the old VBS).
 - I10 2026-12-05 user: model bundled (self-sufficient exe; Architect recommended bundle over download) + "same as any exe app" → "approved": per-user install %LOCALAPPDATA%\Programs\VoiceCommands, Start-menu shortcut, Run-key autostart, settings stay in %APPDATA%\VoiceCommands. The Architect performs install + migration after v1-03.
 - I11 2026-12-05 user: "going to sleep, finish everything unless a blocker arrives, per rules" + "do everything necessary, I want to wake up to a working exe if no blockers".
+- I12 2026-12-05 user (v1.CP partial): "Perfect. I like it for now" — v1 accepted by the user (Exit + restart from the exe works; editor/mic/reboot not separately reported). Installer requested: "first stage is the installer", then "the UI modification … build me a perfect UI … better than what we have".
+- I13 2026-12-05 user: "everything approved the logo and everything" — design/ui-v2.html is the LOCKED UI spec for v2 (tokens, layout, Activity / Commands / Settings tabs, keycaps, hotkey recorder, level meter, sound on trigger, theme, tray menu with Start with Windows, logo).
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -57,18 +59,28 @@
 | v1.1b | item | v1-01b-mic-picker | v1.1a | | microphone picker (sounddevice input devices) saved as mic_device; Apply restarts the listener. Tier 1, risk: high. |
 | v1.2 | item | v1-02-exe | v1.1b | | PyInstaller one-folder build (user I8): model bundled, model path from the app folder, `--self-test`. Tier 1. |
 | v1.3 | item | v1-03-exe-startup | v1.2 | | Start with Windows in the app (HKCU Run key); remove all .bat files; migrate the old VBS (user I9). Tier 1, risk: high. |
-| v1.CP | checkpoint | | v1.3 | open | USER: the installed exe — Start menu, Start with Windows, add a second command in the window and use it in game, switch the mic. |
+| v1.CP | checkpoint | | v1.3 | done | USER: the installed exe — Start menu, Start with Windows, add a second command in the window and use it in game, switch the mic. |
+
+### v2 — installer + UI v2 (design/ui-v2.html, user-approved I13)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v2.0 | item | v2-00-installer | v1.CP | | Inno Setup per-user installer: %LOCALAPPDATA%\Programs\VoiceCommands, Start-menu shortcut, Apps & features uninstall entry (uninstall closes the app, removes the Run value, asks to keep settings). Build script makes the setup .exe. Tier 1, risk: high. |
+| v2.1 | item | v2-01-ui-shell | v2.0 | | design tokens from ui-v2.html, header (status orb + master switch), segmented tabs Activity/Commands/Settings, footer, Dark/Light/System theme, the logo as .ico for exe + tray. Tier 2, risk: high. |
+| v2.2 | item | v2-02-activity | v2.1 | | last-trigger card, recent rows with chips, banners (error + Try again, missing mic, skipped phrase), live mic level meter (listener emits throttled level events). Tier 2, risk: high. |
+| v2.3 | item | v2-03-commands-ui | v2.2 | | command cards with keycaps, inline editor, hotkey recorder, delete confirm, last command undeletable. Tier 2, risk: high. |
+| v2.4 | item | v2-04-settings-tab | v2.3 | | mic select + refresh + test meter, Start with Windows, sound on trigger, theme, About + Open settings folder; tray menu as designed. Tier 1, risk: high. |
+| v2.CP | checkpoint | | v2.4 | open | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
 
 ## Backlog
-- Real installer (Inno Setup) with an Apps & features uninstall entry (I10, later).
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. USER checkpoint v1.CP: open Voice Commands from the Start menu (it already runs in the tray); add a second command in the Commands tab and use it in game; switch the microphone; check Start with Windows is on; reboot once (autostart via the Run key, never tested at login yet). Release: the user reports.
-2. Then: CLAUDE.md pending tasks 1-2 (uninstall VoiceAttack + its speech runtime; VoiceAttack2 still autostarts) — with the user's OK.
+1. USER: OK to install Inno Setup 6.7.3 (winget, per-user if possible). Release: the user says OK.
+2. Architect: write + run v2-00-installer, then v2.1 … v2.4 in order (full auto).
+3. Open: CLAUDE.md pending tasks 1-2 (uninstall VoiceAttack + speech runtime) — user OK needed.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).

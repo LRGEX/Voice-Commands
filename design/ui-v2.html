@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Commands — UI v2 design</title>
+<style>
+/* Design tokens. Every value maps 1:1 to a CustomTkinter colour/size, so the app can copy them. */
+:root {
+  --backdrop: #0b0d10;
+  --win: #15171c;          /* CTk root fg_color */
+  --surface: #1c1f26;      /* CTkFrame fg_color */
+  --surface-2: #242832;    /* raised rows, inputs */
+  --surface-3: #2c313c;    /* hover */
+  --border: #2f3440;
+  --text: #e9ebf0;
+  --muted: #9ba2ae;
+  --faint: #6b7280;
+  --accent: #4c9eff;       /* buttons, slider, focus */
+  --accent-2: #3a86e8;     /* button hover */
+  --ok: #35c97a;           /* listening, fired */
+  --warn: #f2b13e;         /* paused, cooldown */
+  --bad: #ef5d5d;          /* error, low confidence, delete */
+  --radius: 10px;          /* CTk corner_radius */
+  --radius-s: 7px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+:root.light {
+  --backdrop: #dfe3ea; --win: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --surface-3: #e6e9ee;
+  --border: #dde1e7; --text: #1b1e24; --muted: #5d6573; --faint: #8a919c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--backdrop); color: var(--text); font: 13px/1.4 var(--font);
+  display: flex; gap: 28px; align-items: flex-start; justify-content: center; padding: 32px 20px; flex-wrap: wrap;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- the app window (480 x 660 logical px) ---------- */
+.window {
+  width: 480px; height: 660px; background: var(--win); border: 1px solid var(--border);
+  border-radius: 9px; display: flex; flex-direction: column; overflow: hidden;
+}
+.titlebar { height: 34px; display: flex; align-items: center; padding-left: 12px; color: var(--muted); font-size: 12px; gap: 8px; flex: none; }
+.titlebar .logo { width: 14px; height: 14px; border-radius: 4px; background: var(--ok); display: grid; place-items: center; }
+.titlebar .logo::after { content: ""; width: 4px; height: 7px; border-radius: 2px; background: var(--win); }
+.titlebar .sp { flex: 1; }
+.titlebar .wbtn { width: 44px; height: 34px; border: 0; background: none; color: var(--muted); }
+.titlebar .wbtn:hover { background: var(--surface-3); }
+.titlebar .wbtn.close:hover { background: #c42b1c; color: #fff; }
+
+.header { padding: 6px 18px 14px; display: flex; align-items: center; gap: 14px; flex: none; }
+.status-orb { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--ok) 16%, transparent); flex: none; }
+.status-orb .core { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); }
+.status-orb.paused { background: color-mix(in srgb, var(--warn) 16%, transparent); } .status-orb.paused .core { background: var(--warn); }
+.status-orb.error { background: color-mix(in srgb, var(--bad) 16%, transparent); } .status-orb.error .core { background: var(--bad); }
+.status-orb.listening .core { animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(.72); opacity: .75; } }
+.header .titles { flex: 1; min-width: 0; }
+.header h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: .1px; }
+.header .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* switch = CTkSwitch */
+.switch { position: relative; width: 44px; height: 24px; border-radius: 12px; border: 0; background: var(--surface-3); flex: none; padding: 0; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #c9ced8; transition: left .15s; }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]::after { left: 23px; background: #fff; }
+.switch:disabled { opacity: .45; cursor: not-allowed; }
+
+/* segmented tabs = CTkSegmentedButton */
+.tabs { margin: 0 18px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); border-radius: var(--radius); padding: 3px; flex: none; }
+.tabs button { border: 0; background: none; height: 30px; border-radius: var(--radius-s); color: var(--muted); font-weight: 500; }
+.tabs button[aria-selected="true"] { background: var(--surface-3); color: var(--text); }
+.tabs .count { color: var(--faint); font-weight: 400; margin-left: 4px; }
+
+.body { flex: 1; overflow-y: auto; padding: 14px 18px 12px; }
+.body::-webkit-scrollbar { width: 8px; } .body::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 4px; }
+.panel { display: none; } .panel.on { display: block; }
+.footer { flex: none; padding: 8px 18px 10px; color: var(--faint); font-size: 11px; display: flex; justify-content: space-between; border-top: 1px solid var(--border); }
+
+.card { background: var(--surface); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+.label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+.label .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+
+/* keycaps */
+.keys { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.kbd { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); border-bottom-width: 2px; font-size: 11.5px; font-weight: 600; display: inline-grid; place-items: center; }
+.plus { color: var(--faint); font-size: 11px; }
+
+/* last trigger */
+.last { display: flex; align-items: center; gap: 12px; }
+.last .phrase { font-size: 16px; font-weight: 600; }
+.last .meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.last .grow { flex: 1; min-width: 0; }
+.big-pct { font-size: 22px; font-weight: 600; color: var(--ok); }
+.big-pct small { display: block; font-size: 11px; color: var(--faint); font-weight: 400; text-align: right; }
+.empty { color: var(--faint); text-align: center; padding: 18px 0; }
+
+/* level meter = CTkProgressBar */
+.meter { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 4px; transition: width .08s linear; }
+.meter-row { display: flex; align-items: center; gap: 10px; }
+.meter-row .meter { flex: 1; }
+.meter-row .db { width: 44px; text-align: right; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* banner */
+.banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius); margin-bottom: 12px; font-size: 12.5px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.banner.err { background: color-mix(in srgb, var(--bad) 12%, var(--surface)); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.banner .ic { width: 16px; height: 16px; border-radius: 50%; background: var(--warn); color: #1a1a1a; font-weight: 700; font-size: 11px; display: grid; place-items: center; flex: none; margin-top: 1px; }
+.banner.err .ic { background: var(--bad); color: #fff; }
+.banner .x { margin-left: auto; border: 0; background: none; color: var(--muted); padding: 0 2px; }
+
+/* activity rows */
+.rows { display: flex; flex-direction: column; gap: 2px; }
+.row { display: grid; grid-template-columns: 58px 1fr auto auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: var(--radius-s); }
+.row:hover { background: var(--surface-2); }
+.row .t { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.row .p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .c { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; width: 34px; text-align: right; }
+.chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.chip.fired { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.chip.cooldown { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.chip.low { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.row.ignored .p { color: var(--muted); }
+
+/* buttons = CTkButton */
+.btn { height: 32px; padding: 0 14px; border-radius: var(--radius-s); border: 0; background: var(--accent); color: #fff; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { background: var(--accent-2); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn.ghost { background: var(--surface-2); color: var(--text); font-weight: 500; }
+.btn.ghost:hover { background: var(--surface-3); }
+.btn.danger { background: var(--bad); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.icon-btn { width: 30px; height: 30px; border-radius: var(--radius-s); border: 0; background: none; color: var(--muted); display: grid; place-items: center; }
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.icon-btn.del:hover { color: var(--bad); }
+svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* commands list */
+.cmd { background: var(--surface); border-radius: var(--radius); padding: 12px 10px 12px 14px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+.cmd .grow { flex: 1; min-width: 0; }
+.cmd .phrase { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd .phrase::before { content: "\201C"; color: var(--faint); } .cmd .phrase::after { content: "\201D"; color: var(--faint); }
+.cmd .meta { color: var(--muted); font-size: 11.5px; margin-top: 5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmd .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); }
+.cmd.warn { outline: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); }
+.cmd .warnline { color: var(--warn); font-size: 11.5px; margin-top: 5px; }
+.confirm { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.list-head .h { font-weight: 600; font-size: 14px; } .list-head .h span { color: var(--faint); font-weight: 400; margin-left: 6px; }
+
+/* editor */
+.editor { background: var(--surface); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.editor h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+.field { margin-bottom: 14px; }
+.field > .fl { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.field > .fl b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.input { width: 100%; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--border); background: var(--surface-2); padding: 0 10px; }
+.input:focus { outline: none; border-color: var(--accent); }
+.input.bad { border-color: var(--bad); }
+.help { color: var(--faint); font-size: 11.5px; margin-top: 5px; }
+.err-t { color: var(--bad); font-size: 11.5px; margin-top: 5px; }
+.okline { color: var(--ok); font-size: 11.5px; margin-top: 5px; }
+.recorder { width: 100%; min-height: 34px; border-radius: var(--radius-s); border: 1px dashed var(--border); background: var(--surface-2); padding: 5px 10px; display: flex; align-items: center; gap: 8px; text-align: left; }
+.recorder.rec { border-style: solid; border-color: var(--accent); }
+.recorder .ph { color: var(--faint); }
+.recorder .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: breathe 1s infinite; }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 18px; }
+.stepper { display: inline-flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); height: 34px; }
+.stepper button { width: 32px; height: 100%; border: 0; background: none; color: var(--muted); font-size: 16px; }
+.stepper button:hover { color: var(--text); }
+.stepper input { width: 52px; border: 0; background: none; text-align: center; height: 100%; font-variant-numeric: tabular-nums; }
+.stepper input:focus { outline: none; }
+.two { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: end; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* settings rows */
+.set { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.set + .set { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 8px; }
+.set .grow { flex: 1; min-width: 0; }
+.set .t1 { font-weight: 500; } .set .t2 { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.select { flex: 1; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--border); background: var(--surface-2); padding: 0 8px; min-width: 0; }
+.seg { display: inline-grid; grid-auto-flow: column; background: var(--surface-2); border-radius: var(--radius-s); padding: 2px; }
+.seg button { border: 0; background: none; height: 26px; padding: 0 12px; border-radius: 5px; color: var(--muted); font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.kv { display: grid; grid-template-columns: 110px 1fr auto; gap: 6px 10px; align-items: center; font-size: 12px; }
+.kv .k { color: var(--muted); } .kv .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 12px; }
+
+/* ---------- prototype side panel (not part of the app) ---------- */
+.side { width: 300px; display: flex; flex-direction: column; gap: 16px; }
+.side .box { background: #12141a; border: 1px solid #262a33; border-radius: 10px; padding: 14px; color: #c9cdd6; }
+:root.light .side .box { background: #fff; border-color: #d5dae2; color: #333; }
+.side h2 { margin: 0 0 4px; font-size: 13px; } .side p { margin: 0 0 10px; color: #8a919c; font-size: 12px; }
+.side .grid { display: grid; gap: 6px; }
+.side .btn { width: 100%; justify-content: center; }
+.tray { background: #2b2b2b; color: #f0f0f0; border-radius: 8px; padding: 4px; font: 13px "Segoe UI", system-ui; border: 1px solid #3a3a3a; }
+:root.light .tray { background: #f9f9f9; color: #1a1a1a; border-color: #ddd; }
+.tray div { padding: 6px 10px 6px 30px; border-radius: 4px; position: relative; cursor: default; }
+.tray div:hover:not(.dis):not(.sepr) { background: rgba(127,127,127,.18); }
+.tray .dis { color: #8a8a8a; }
+.tray .chk::before { content: "\2713"; position: absolute; left: 11px; }
+.tray .def { font-weight: 600; }
+.tray .sepr { height: 1px; padding: 0; margin: 4px 8px; background: rgba(127,127,127,.3); }
+.tray-icon { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #8a919c; font-size: 12px; }
+.tray-icon i { width: 16px; height: 16px; border-radius: 4px; display: inline-grid; place-items: center; background: var(--ok); }
+.tray-icon i::after { content: ""; width: 4px; height: 8px; border-radius: 2px; background: #111; }
+.notes li { margin-bottom: 6px; font-size: 12px; color: #9aa1ad; }
+</style>
+</head>
+<body>
+
+<main class="window" aria-label="Voice Commands window">
+  <div class="titlebar">
+    <span class="logo" aria-hidden="true"></span><span>Voice Commands</span><span class="sp"></span>
+    <button class="wbtn" aria-label="Minimize">&#x2013;</button>
+    <button class="wbtn close" aria-label="Close (hides to tray)" title="Close hides the window; the app keeps running in the tray">&#x2715;</button>
+  </div>
+
+  <header class="header">
+    <div class="status-orb listening" id="orb"><span class="core"></span></div>
+    <div class="titles">
+      <h1 id="stTitle">Listening</h1>
+      <div class="sub" id="stSub"></div>
+    </div>
+    <button class="switch" id="listenSw" role="switch" aria-checked="true" aria-label="Listening"></button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="activity">Activity</button>
+    <button role="tab" aria-selected="false" data-tab="commands">Commands<span class="count" id="tabCount"></span></button>
+    <button role="tab" aria-selected="false" data-tab="settings">Settings</button>
+  </nav>
+
+  <div class="body">
+    <!-- ACTIVITY -->
+    <section class="panel on" id="p-activity">
+      <div id="banners"></div>
+      <div class="card">
+        <div class="label">Last trigger <span class="hint" id="lastAgo"></span></div>
+        <div id="lastBox"></div>
+      </div>
+      <div class="card">
+        <div class="label">Microphone <span class="hint" id="micName"></span></div>
+        <div class="meter-row"><div class="meter"><i id="lvl"></i></div><span class="db" id="lvlDb">–</span></div>
+      </div>
+      <div class="card">
+        <div class="label">Recent <button class="link" id="clearBtn">Clear</button></div>
+        <div class="rows" id="recent"></div>
+      </div>
+    </section>
+
+    <!-- COMMANDS -->
+    <section class="panel" id="p-commands">
+      <div class="list-head">
+        <div class="h">Commands<span id="cmdCount"></span></div>
+        <button class="btn sm" id="addBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add command</button>
+      </div>
+      <div id="editorSlot"></div>
+      <div id="cmdList"></div>
+      <div class="help" style="margin-top:4px">Say the phrase exactly. Anything else, in any language, is ignored.</div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="panel" id="p-settings">
+      <div class="card">
+        <div class="label">Microphone</div>
+        <div class="set">
+          <select class="select" id="micSel" aria-label="Microphone"></select>
+          <button class="icon-btn" id="micRefresh" title="Refresh devices" aria-label="Refresh devices"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>
+        </div>
+        <div class="meter-row" style="margin-top:10px"><div class="meter"><i id="lvl2"></i></div><span class="db" id="lvlDb2">–</span></div>
+        <div class="help">Speak to test. The bar should move; the app listens only for your phrases.</div>
+      </div>
+      <div class="card">
+        <div class="label">General</div>
+        <div class="set">
+          <div class="grow"><div class="t1">Start with Windows</div><div class="t2">Runs in the tray after you sign in</div></div>
+          <button class="switch" id="autoSw" role="switch" aria-checked="true" aria-label="Start with Windows"></button>
+        </div>
+        <div class="set">
+          <div class="grow"><div class="t1">Sound on trigger</div><div class="t2">A short click when a command fires</div></div>
+          <button class="switch" id="soundSw" role="switch" aria-checked="false" aria-label="Sound on trigger"></button>
+        </div>
+        <div class="set">
+          <div class="grow"><div class="t1">Appearance</div></div>
+          <div class="seg" id="themeSeg">
+            <button aria-pressed="true" data-theme="dark">Dark</button>
+            <button aria-pressed="false" data-theme="light">Light</button>
+            <button aria-pressed="false" data-theme="system">System</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="label">About</div>
+        <div class="kv">
+          <span class="k">Version</span><span class="v">2.0.0</span><span></span>
+          <span class="k">Speech model</span><span class="v">vosk-model-small-en-us-0.15 · offline</span><span></span>
+          <span class="k">Settings file</span><span class="v" title="%APPDATA%\VoiceCommands\settings.json">%APPDATA%\VoiceCommands\settings.json</span><button class="link" id="openFolder">Open</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer"><span id="footL">Offline · nothing leaves this PC</span><span>Close hides to tray</span></footer>
+</main>
+
+<!-- prototype controls: NOT part of the app -->
+<aside class="side">
+  <div class="box">
+    <h2>Prototype controls</h2>
+    <p>Simulate what the listener reports. Not part of the app.</p>
+    <div class="grid" id="simBtns"></div>
+    <div class="grid" style="margin-top:6px">
+      <button class="btn ghost sm" id="simLow">Heard, confidence too low</button>
+      <button class="btn ghost sm" id="simErr">Microphone error</button>
+      <button class="btn ghost sm" id="simMicGone">Saved mic not connected</button>
+    </div>
+  </div>
+  <div class="box">
+    <h2>Tray menu</h2>
+    <p>Right-click the tray icon. Left-click opens the window.</p>
+    <div class="tray-icon"><i id="trayDot"></i><span id="trayTip"></span></div>
+    <div class="tray" id="trayMenu"></div>
+  </div>
+  <div class="box">
+    <h2>Design notes</h2>
+    <ul class="notes" style="padding-left:16px;margin:0">
+      <li>Built only from CustomTkinter widgets: CTkFrame, CTkLabel, CTkSwitch, CTkSegmentedButton, CTkButton, CTkEntry, CTkSlider, CTkOptionMenu, CTkProgressBar, CTkScrollableFrame.</li>
+      <li>Status colour is shared by the orb, the tray icon and the tray tooltip.</li>
+      <li>The hotkey field records the keys you press; typing is still possible.</li>
+      <li>New vs v1: level meter, last-trigger card, keycaps, hotkey recorder, Settings tab, sound on trigger, theme.</li>
+    </ul>
+  </div>
+</aside>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const state = {
+    listening: true, error: null, warnings: [],
+    commands: [
+      { phrase: "discord clip that", hotkey: "alt+c", conf: 0.90, cool: 3 },
+      { phrase: "open the map", hotkey: "m", conf: 0.85, cool: 2 },
+    ],
+    recent: [], last: null, lastFire: {},
+    mics: ["Windows default", "Microphone (HyperX QuadCast S)", "Headset Microphone (HyperX Cloud III S", "Line In (Realtek USB Audio)"],
+    mic: "Microphone (HyperX QuadCast S)", micMissing: false,
+    autostart: true, sound: false, theme: "dark",
+    editing: null, confirmDel: null,
+  };
+
+  // Simulated vocabulary check (the app asks the Vosk model). Unknown here: words with digits, or > 12 letters.
+  const unknownWords = p => p.split(" ").filter(w => /\d/.test(w) || w.length > 12);
+  const svg = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+  const keycaps = hk => `<span class="keys">${hk.split("+").map(k => `<span class="kbd">${pretty(k)}</span>`).join('<span class="plus">+</span>')}</span>`;
+  const pretty = k => ({ ctrl: "Ctrl", alt: "Alt", shift: "Shift", win: "Win", space: "Space", enter: "Enter", tab: "Tab", esc: "Esc" }[k] || (k.length === 1 ? k.toUpperCase() : k.replace(/^f(\d+)$/, "F$1")));
+  const clock = d => d.toTimeString().slice(0, 8);
+  const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  /* ---------- status ---------- */
+  function statusKind() { return state.error ? "error" : state.listening ? "listening" : "paused"; }
+  function renderStatus() {
+    const k = statusKind();
+    $("#orb").className = "status-orb " + k;
+    $("#stTitle").textContent = { listening: "Listening", paused: "Paused", error: "Microphone problem" }[k];
+    const n = state.commands.length;
+    $("#stSub").textContent = k === "error" ? state.error
+      : k === "paused" ? "Turn on to listen for your commands"
+      : `${n} command${n === 1 ? "" : "s"} · ${state.micMissing ? "Windows default mic" : state.mic.replace(/^Microphone \(|\)$/g, "")}`;
+    $("#listenSw").setAttribute("aria-checked", state.listening);
+    $("#listenSw").disabled = !!state.error;
+    $("#tabCount").textContent = n;
+    $("#trayDot").style.background = `var(--${k === "listening" ? "ok" : k === "paused" ? "warn" : "bad"})`;
+    $("#trayTip").textContent = `Voice Commands — ${$("#stTitle").textContent.toLowerCase()}` + (state.last ? ` · last: ${state.last.phrase}` : "");
+    renderTray();
+  }
+
+  /* ---------- activity ---------- */
+  function renderBanners() {
+    const b = [];
+    if (state.error) b.push(`<div class="banner err"><span class="ic">!</span><div><b>Listening stopped.</b> ${esc(state.error)} <button class="link" data-act="retry">Try again</button></div></div>`);
+    if (state.micMissing) b.push(`<div class="banner"><span class="ic">!</span><div>“Headset Microphone (HyperX Cloud III S” is not connected. Using the Windows default.</div><button class="x" data-act="dismissMic" aria-label="Dismiss">&#x2715;</button></div>`);
+    state.commands.filter(c => unknownWords(c.phrase).length).forEach(c =>
+      b.push(`<div class="banner"><span class="ic">!</span><div>“${esc(c.phrase)}” is skipped: the speech model does not know “${unknownWords(c.phrase).join("”, “")}”.</div></div>`));
+    $("#banners").innerHTML = b.join("");
+  }
+  function renderLast() {
+    const L = state.last;
+    $("#lastBox").innerHTML = !L ? `<div class="empty">Say one of your commands. It shows here.</div>` :
+      `<div class="last"><div class="grow"><div class="phrase">${esc(L.phrase)}</div>
+        <div class="meta">${keycaps(L.hotkey)}<span>pressed at ${clock(L.at)}</span></div></div>
+        <div class="big-pct">${Math.round(L.conf * 100)}%<small>confidence</small></div></div>`;
+    tickAgo();
+  }
+  function tickAgo() {
+    if (!state.last) { $("#lastAgo").textContent = ""; return; }
+    const s = Math.round((Date.now() - state.last.at) / 1000);
+    $("#lastAgo").textContent = s < 5 ? "just now" : s < 60 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`;
+  }
+  function renderRecent() {
+    $("#recent").innerHTML = !state.recent.length ? `<div class="empty">No activity yet</div>` :
+      state.recent.slice(0, 20).map(r => `<div class="row ${r.outcome === "fired" ? "" : "ignored"}">
+        <span class="t">${clock(r.at)}</span><span class="p" title="${esc(r.phrase)}">${esc(r.phrase)}</span>
+        <span class="c">${Math.round(r.conf * 100)}%</span>
+        <span class="chip ${r.outcome === "fired" ? "fired" : r.outcome === "cooldown" ? "cooldown" : "low"}">${r.outcome === "fired" ? "Pressed " + r.hotkey.split("+").map(pretty).join("+") : r.outcome === "cooldown" ? "Cooldown" : "Low confidence"}</span></div>`).join("");
+  }
+
+  /* ---------- commands ---------- */
+  function renderCommands() {
+    $("#cmdCount").textContent = state.commands.length;
+    $("#cmdList").innerHTML = state.commands.map((c, i) => {
+      if (state.editing && state.editing.index === i) return "";
+      const unk = unknownWords(c.phrase);
+      const last = state.commands.length === 1;
+      const right = state.confirmDel === i
+        ? `<div class="confirm">Delete? <button class="btn danger sm" data-act="delYes" data-i="${i}">Delete</button><button class="btn ghost sm" data-act="delNo">Keep</button></div>`
+        : `<button class="icon-btn" data-act="edit" data-i="${i}" title="Edit" aria-label="Edit">${svg("M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4")}</button>
+           <button class="icon-btn del" data-act="del" data-i="${i}" ${last ? 'disabled title="Keep at least one command"' : 'title="Delete"'} aria-label="Delete">${svg("M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")}</button>`;
+      return `<div class="cmd ${unk.length ? "warn" : ""}"><div class="grow">
+        <div class="phrase">${esc(c.phrase)}</div>
+        <div class="meta">${keycaps(c.hotkey)}<span class="dot"></span><span>${Math.round(c.conf * 100)}% min</span><span class="dot"></span><span>${c.cool} s cooldown</span></div>
+        ${unk.length ? `<div class="warnline">Skipped: the model does not know “${unk.join("”, “")}”</div>` : ""}
+        </div>${right}</div>`;
+    }).join("");
+    renderEditor();
+  }
+
+  function validate(d, index) {
+    const e = {};
+    const p = d.phrase;
+    if (!p) e.phrase = "Enter a phrase";
+    else if (p !== p.trim()) e.phrase = "No space at the start or end";
+    else if (/\s{2,}/.test(p)) e.phrase = "Use single spaces";
+    else if (!/^[a-z' ]+$/.test(p)) e.phrase = "Lowercase letters, spaces and apostrophes only";
+    else if (p.split(" ").length < 2) e.phrase = "Use at least two words";
+    else if (state.commands.some((c, i) => i !== index && c.phrase === p)) e.phrase = "Another command already uses this phrase";
+    else if (unknownWords(p).length) e.phrase = `The speech model does not know “${unknownWords(p).join("”, “")}”`;
+    if (!d.hotkey) e.hotkey = "Press the keys this command should send";
+    if (!(d.cool >= 0 && d.cool <= 60)) e.cool = "0 to 60 seconds";
+    return e;
+  }
+
+  function renderEditor() {
+    const E = state.editing;
+    if (!E) { $("#editorSlot").innerHTML = ""; $("#addBtn").disabled = false; return; }
+    $("#addBtn").disabled = true;
+    const d = E.draft, err = validate(d, E.index), ok = !Object.keys(err).length;
+    const html = `<div class="editor">
+      <h3>${E.index === null ? "New command" : "Edit command"}</h3>
+      <div class="field"><div class="fl"><span>Phrase</span></div>
+        <input class="input ${err.phrase && E.touched.phrase ? "bad" : ""}" id="edPhrase" value="${esc(d.phrase)}" placeholder="e.g. open the map" autocomplete="off" spellcheck="false">
+        ${err.phrase && E.touched.phrase ? `<div class="err-t">${err.phrase}</div>` : d.phrase && !err.phrase ? `<div class="okline">All words known to the speech model</div>` : `<div class="help">Two or more English words. Longer, unusual phrases trigger by mistake less often.</div>`}</div>
+      <div class="field"><div class="fl"><span>Hotkey</span>${d.hotkey ? `<button class="link" data-act="clearKey">Clear</button>` : ""}</div>
+        <button class="recorder ${E.recording ? "rec" : ""}" id="edRec">${E.recording ? `<span class="rec-dot"></span><span class="ph">Press the keys… (Esc to cancel)</span>` : d.hotkey ? keycaps(d.hotkey) : `<span class="ph">Click, then press the keys</span>`}</button>
+        ${err.hotkey && E.touched.hotkey ? `<div class="err-t">${err.hotkey}</div>` : ""}</div>
+      <div class="two">
+        <div class="field"><div class="fl"><span>Minimum confidence</span><b id="confVal">${Math.round(d.conf * 100)}%</b></div>
+          <input type="range" id="edConf" min="50" max="100" step="1" value="${Math.round(d.conf * 100)}">
+          <div class="help">Higher = fewer false triggers, may miss you</div></div>
+        <div class="field"><div class="fl"><span>Cooldown</span></div>
+          <div class="stepper"><button data-act="coolDown" aria-label="Less">&#x2212;</button><input id="edCool" value="${d.cool}" inputmode="decimal" aria-label="Cooldown seconds"><button data-act="coolUp" aria-label="More">+</button></div>
+          <div class="help">seconds</div></div>
+      </div>
+      <div class="actions"><button class="btn ghost" data-act="cancel">Cancel</button><button class="btn" data-act="save" ${ok ? "" : "disabled"}>${E.index === null ? "Add command" : "Save"}</button></div>
+    </div>`;
+    const slot = $("#editorSlot");
+    if (E.index === null) slot.innerHTML = html;
+    else { slot.innerHTML = ""; const list = $("#cmdList"); const at = list.children[E.index]; const div = document.createElement("div"); div.innerHTML = html; list.insertBefore(div.firstElementChild, at || null); }
+    const ph = $("#edPhrase");
+    ph.addEventListener("input", () => { d.phrase = ph.value; E.touched.phrase = true; const pos = ph.selectionStart; renderCommands(); const n = $("#edPhrase"); n.focus(); n.setSelectionRange(pos, pos); });
+    $("#edConf").addEventListener("input", ev => { d.conf = ev.target.value / 100; $("#confVal").textContent = ev.target.value + "%"; });
+    $("#edCool").addEventListener("change", ev => { d.cool = parseFloat(ev.target.value); renderCommands(); });
+    $("#edRec").addEventListener("click", () => { E.recording = true; renderCommands(); });
+  }
+
+  // hotkey recorder: modifiers + one key, like keyboard.parse_hotkey expects ("ctrl+shift+k")
+  document.addEventListener("keydown", ev => {
+    const E = state.editing;
+    if (!E || !E.recording) return;
+    ev.preventDefault();
+    if (ev.key === "Escape") { E.recording = false; renderCommands(); return; }
+    const mods = [ev.ctrlKey && "ctrl", ev.altKey && "alt", ev.shiftKey && "shift", ev.metaKey && "win"].filter(Boolean);
+    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ({ " ": "space", Enter: "enter", Tab: "tab" }[ev.key] || (/^F\d+$/.test(ev.key) ? ev.key.toLowerCase() : null));
+    if (["Control", "Alt", "Shift", "Meta"].includes(ev.key) || !k) return;
+    E.draft.hotkey = [...mods, k === " " ? "space" : k].join("+"); E.recording = false; E.touched.hotkey = true; renderCommands();
+  });
+
+  /* ---------- settings ---------- */
+  function renderSettings() {
+    const opts = [...state.mics]; if (state.micMissing && !opts.includes("Headset Microphone (HyperX Cloud III S")) opts.push("Headset Microphone (HyperX Cloud III S");
+    $("#micSel").innerHTML = opts.map(m => `<option ${m === state.mic ? "selected" : ""}>${esc(m)}${state.micMissing && m.startsWith("Headset") ? " (not connected)" : ""}</option>`).join("");
+    $("#micName").textContent = state.micMissing ? "Windows default" : state.mic.replace(/^Microphone \(|\)$/g, "");
+    $("#autoSw").setAttribute("aria-checked", state.autostart);
+    $("#soundSw").setAttribute("aria-checked", state.sound);
+    document.querySelectorAll("#themeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.theme === state.theme));
+    const light = state.theme === "light" || (state.theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+    document.documentElement.classList.toggle("light", light);
+  }
+
+  /* ---------- tray menu mock ---------- */
+  function renderTray() {
+    $("#trayMenu").innerHTML = `<div class="dis">${$("#stTitle").textContent}</div><div class="sepr"></div>
+      <div class="def" data-tray="open">Open window</div>
+      <div class="${state.listening ? "chk" : ""}" data-tray="listen">Listening</div>
+      <div class="${state.autostart ? "chk" : ""}" data-tray="auto">Start with Windows</div><div class="sepr"></div>
+      <div data-tray="exit">Exit</div>`;
+  }
+
+  /* ---------- events from the listener (simulated) ---------- */
+  function hear(phrase, conf) {
+    if (!state.listening || state.error) return;
+    const c = state.commands.find(x => x.phrase === phrase); if (!c || unknownWords(c.phrase).length) return;
+    const at = new Date(); let outcome = "fired";
+    if (conf < c.conf) outcome = "low";
+    else if ((at - (state.lastFire[phrase] || 0)) / 1000 <= c.cool) outcome = "cooldown";
+    if (outcome === "fired") { state.lastFire[phrase] = at; state.last = { phrase, hotkey: c.hotkey, conf, at }; }
+    state.recent.unshift({ phrase, hotkey: c.hotkey, conf, at, outcome });
+    renderAll();
+  }
+  function renderSim() {
+    $("#simBtns").innerHTML = state.commands.map(c => `<button class="btn sm" data-say="${esc(c.phrase)}">Say “${esc(c.phrase)}”</button>`).join("");
+  }
+  function renderAll() { renderStatus(); renderBanners(); renderLast(); renderRecent(); renderCommands(); renderSettings(); renderSim(); }
+
+  /* ---------- level meter (simulated mic input) ---------- */
+  let t = 0;
+  setInterval(() => {
+    t += 1;
+    const on = state.listening && !state.error;
+    const v = on ? Math.max(0, Math.min(1, 0.12 + 0.1 * Math.sin(t / 3) + (Math.random() < 0.08 ? 0.55 * Math.random() : 0.05 * Math.random()))) : 0;
+    for (const [bar, db] of [["#lvl", "#lvlDb"], ["#lvl2", "#lvlDb2"]]) {
+      $(bar).style.width = (v * 100).toFixed(0) + "%";
+      $(bar).style.background = v > 0.85 ? "var(--warn)" : "var(--ok)";
+      $(db).textContent = on ? (20 * Math.log10(Math.max(v, 0.001))).toFixed(0) + " dB" : "off";
+    }
+    if (t % 10 === 0) tickAgo();
+  }, 100);
+
+  /* ---------- wiring ---------- */
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+    document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.tab));
+  }));
+  $("#listenSw").addEventListener("click", () => { state.listening = !state.listening; renderAll(); });
+  $("#autoSw").addEventListener("click", () => { state.autostart = !state.autostart; renderAll(); });
+  $("#soundSw").addEventListener("click", () => { state.sound = !state.sound; renderAll(); });
+  document.querySelectorAll("#themeSeg button").forEach(b => b.addEventListener("click", () => { state.theme = b.dataset.theme; renderSettings(); }));
+  $("#micSel").addEventListener("change", ev => { state.mic = ev.target.value.replace(" (not connected)", ""); state.micMissing = false; renderAll(); });
+  $("#micRefresh").addEventListener("click", () => { const b = $("#micRefresh"); b.style.transform = "rotate(360deg)"; b.style.transition = "transform .5s"; setTimeout(() => { b.style.transform = ""; b.style.transition = ""; }, 520); });
+  $("#clearBtn").addEventListener("click", () => { state.recent = []; renderRecent(); });
+  $("#addBtn").addEventListener("click", () => { state.confirmDel = null; state.editing = { index: null, draft: { phrase: "", hotkey: "", conf: 0.9, cool: 3 }, touched: {}, recording: false }; renderCommands(); $("#edPhrase").focus(); });
+  $("#simLow").addEventListener("click", () => hear(state.commands[0].phrase, 0.62));
+  $("#simErr").addEventListener("click", () => { state.error = "The microphone was disconnected."; renderAll(); });
+  $("#simMicGone").addEventListener("click", () => { state.micMissing = true; renderAll(); });
+  $("#openFolder").addEventListener("click", ev => { ev.target.textContent = "Opened"; setTimeout(() => ev.target.textContent = "Open", 1200); });
+
+  document.addEventListener("click", ev => {
+    const a = ev.target.closest("[data-act]"), say = ev.target.closest("[data-say]"), tr = ev.target.closest("[data-tray]");
+    if (say) { hear(say.dataset.say, 0.9 + Math.random() * 0.1); return; }
+    if (tr) {
+      const k = tr.dataset.tray;
+      if (k === "listen") state.listening = !state.listening;
+      if (k === "auto") state.autostart = !state.autostart;
+      renderAll(); return;
+    }
+    if (!a) return;
+    const i = +a.dataset.i, E = state.editing;
+    switch (a.dataset.act) {
+      case "edit": state.confirmDel = null; state.editing = { index: i, draft: { ...state.commands[i] }, touched: {}, recording: false }; break;
+      case "del": state.confirmDel = i; break;
+      case "delNo": state.confirmDel = null; break;
+      case "delYes": state.commands.splice(i, 1); state.confirmDel = null; break;
+      case "cancel": state.editing = null; break;
+      case "clearKey": E.draft.hotkey = ""; E.touched.hotkey = true; break;
+      case "coolDown": E.draft.cool = Math.max(0, (+E.draft.cool || 0) - 0.5); break;
+      case "coolUp": E.draft.cool = Math.min(60, (+E.draft.cool || 0) + 0.5); break;
+      case "save": {
+        const d = E.draft; if (Object.keys(validate(d, E.index)).length) return;
+        const cmd = { phrase: d.phrase, hotkey: d.hotkey, conf: d.conf, cool: +d.cool };
+        if (E.index === null) state.commands.push(cmd); else state.commands[E.index] = cmd;
+        state.editing = null; break;
+      }
+      case "retry": state.error = null; break;
+      case "dismissMic": state.micMissing = false; break;
+      default: return;
+    }
+    renderAll();
+  });
+
+  // seed a little history so the screen is not empty on first open
+  const now = Date.now();
+  state.recent = [
+    { phrase: "open the map", hotkey: "m", conf: 0.93, at: new Date(now - 95e3), outcome: "fired" },
+    { phrase: "discord clip that", hotkey: "alt+c", conf: 0.71, at: new Date(now - 240e3), outcome: "low" },
+    { phrase: "discord clip that", hotkey: "alt+c", conf: 1.0, at: new Date(now - 252e3), outcome: "cooldown" },
+    { phrase: "discord clip that", hotkey: "alt+c", conf: 0.98, at: new Date(now - 254e3), outcome: "fired" },
+  ];
+  state.last = { phrase: "open the map", hotkey: "m", conf: 0.93, at: new Date(now - 95e3) };
+  renderAll();
+})();
+</script>
+</body>
+</html>
