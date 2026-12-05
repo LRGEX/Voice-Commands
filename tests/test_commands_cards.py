@@ -262,6 +262,35 @@ def test_edit_takes_the_cards_place_and_keeps_the_order(tmp_path, model, windows
         controller.exit()
 
 
+def test_the_card_phrase_is_truncated_only_past_the_cards_width(tmp_path, model,
+                                                                windows):
+    """The design's .cmd .phrase ellipsizes on OVERFLOW, not at 24 characters.
+
+    Tk has no text-overflow, so the card uses its own, wider limit; the Recent
+    tab's 24-character rule must not cut a 25-character command phrase.
+    """
+    window_module = app_helpers.tray_module("window")
+    limit = window_module.CARD_PHRASE_MAX
+    assert limit > len("the weather is nice today"), limit
+    long_phrase = ("the weather is nice today so clip that moment for me "
+                   "please right now")
+    assert len(long_phrase) > limit, len(long_phrase)
+    path = write_settings(tmp_path / "phrases.json", TWO_COMMANDS + [
+        {"phrase": long_phrase, "hotkey": "ctrl+f2",
+         "min_confidence": 0.9, "cooldown_sec": 3}])
+    controller = app_helpers.make_controller(path, model)
+    window = windows(controller)
+    try:
+        editor_helpers.open_commands(window)
+        editor_helpers.require_cards(window)
+        assert window.editor_rows[1]["phrase"].cget("text") == \
+            "\u201cthe weather is nice today\u201d"
+        shown = window.editor_rows[2]["phrase"].cget("text")
+        assert shown == "\u201c" + long_phrase[:limit - 1] + "\u2026\u201d"
+    finally:
+        controller.exit()
+
+
 # ---- the slider and the stepper -----------------------------------------
 
 def test_the_slider_and_stepper_hold_the_designs_bounds(tmp_path, model, windows):
@@ -310,6 +339,42 @@ def test_the_slider_and_stepper_hold_the_designs_bounds(tmp_path, model, windows
         window.phrase_var.set("clip the kitchen")
         window.hotkey_var.set("alt+m")
         assert window.form_save_button.cget("state") == "normal"
+    finally:
+        controller.exit()
+
+
+def test_a_stored_cooldown_above_the_cap_is_an_error_on_open(tmp_path, model,
+                                                             windows):
+    """Gate 1 note 2: a stored 90 s cooldown shows the field error at once.
+
+    The window's 0-60 s cap is a window rule (settings.py keeps its 0-or-more
+    rule), so a file the window cannot show must be reported up front -- not
+    only after the field is touched -- and never rewritten silently.
+    """
+    window_module = app_helpers.tray_module("window")
+    tokens = app_helpers.tray_module("ui_theme")
+    commands = [dict(ONE_COMMAND[0], cooldown_sec=90)]
+    path = write_settings(tmp_path / "hot.json", commands)
+    controller = app_helpers.make_controller(path, model)
+    window = windows(controller)
+    try:
+        editor_helpers.open_commands(window)
+        editor_helpers.require_cards(window)
+        window.edit_command_clicked(0)
+        editor_helpers.require_form(window)
+
+        assert window.cooldown_var.get() == "90"
+        assert window.cooldown_problem_label.cget("text") == \
+            window_module.COOLDOWN_EXTRA
+        assert window.cooldown_problem_label.cget("text_color") == tokens.BAD
+        assert window.form_save_button.cget("state") == "disabled"
+        assert written(path)["commands"][0]["cooldown_sec"] == 90
+
+        window.cooldown_var.set("60")             # the user fixes it
+        assert window.cooldown_problem_label.cget("text") == \
+            window_module.COOLDOWN_HELP
+        assert window.form_save_button.cget("state") == "normal"
+        assert written(path)["commands"][0]["cooldown_sec"] == 90
     finally:
         controller.exit()
 
