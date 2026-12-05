@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v2 DONE — user checkpoint v2.CP passed ("working as intended"; most things tested). Installed v2.0.0 running. No item in flight.
+- 2026-12-05 (wrap-up): v0, v1, v2 DONE (22/22 roadmap steps; user checkpoints passed). Installed: Voice Commands 2.0.0 via setup (per-user, Apps & features, Run-key autostart). Suite 262 pass + 2 slow skipped. All work on `dev` (pushed); `main` empty. No item in flight.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -18,6 +18,8 @@
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
   3. Every item requires the builder to cite the library docs (URL or installed-package path) for each NEW external API call.
+- Research (pi one-shots, saved): `.forge/research/2026-12-04-deepseek-v4.1-flash.md`, `.forge/research/2026-12-04-glm-5.4.md` (model choice for the roles; GLM 5.4 rejected as too slow).
+- Spot checks so far: v0-03b, v0-05, v1-02 — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -84,10 +86,11 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. (done 2026-12-05, user: working as intended) USER checkpoint v2.CP: use every tab of the installed app (Activity, Commands incl. the hotkey recorder, Settings incl. Sound on trigger + theme), check the look (the Architect could not: screen locked, L48), reboot once (Run-key autostart at login is still untested), optionally uninstall/reinstall via Apps & features + the setup in dist\. Release: the user reports.
-2. QUESTION for the user (not a blocker): the level meter updates ~2/s because the mic block is 0.5 s (blocksize 8000, recognition plumbing frozen since v0). Smaller blocks (e.g. 0.1 s) would make it smooth but change how audio reaches Vosk — needs the user's OK + a recognition re-test.
-3. Watch: 1 unnamed intermittent suite failure in 7 runs after v2-01 (L25 suspect); every later run (-rf, 8 runs) was green.
-4. Backlog (v2-04 auditor): a failed mic-change save may show its error on the Commands tab instead of Settings.
+HANDOFF (user 2026-12-05: "wrap up … new session and a restart. Then … the level meter, the minor backlog item, and the release to main"):
+1. USER restarts the PC. Architect then verifies autostart at login (never tested): one VoiceCommands.exe running from %LOCALAPPDATA%\Programs\VoiceCommands, started at login time; tray icon present (user confirms by eye).
+2. Level meter smoothness (v3 candidate): the meter updates ~2/s because the mic block is 0.5 s (listener blocksize 8000, frozen recognition plumbing since v0). Option: smaller blocks (e.g. 1600 = 0.1 s) — changes how audio reaches Vosk, so it needs the user's explicit OK + a recognition re-test (real-model WAV tests + the user in game). Alternative with NO recognition change: split each 0.5 s chunk into sub-block levels and replay them on the UI side at 10/s (smooth but 0.5 s delayed). Present both; the user decides.
+3. Minor backlog (v2-04 auditor 06): a failed mic-change save shows its error on the Commands tab, not Settings. Tier-1 item.
+4. Release to main: needs the user's explicit OK. Then merge dev → main (fast-forward or merge commit, no force), tag v2.0.0, push; consider making `main` the GitHub default branch (today `dev` is default).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
