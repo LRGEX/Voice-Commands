@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v2 roadmap locked (design/ui-v2.html approved). Inno Setup 6.7.3 installed per-user. Running v2-00-installer. User away (I14).
+- 2026-12-05: v2-00-installer ACCEPTED (cdeba1c); suite 180 pass + 2 slow skipped, but test_unknown_word_warning_reaches_the_tooltip is FLAKY (1 of 3 runs, a race L19 named) → tier-0 v2-00b before v2-01. VoiceAttack + speech runtime uninstalled (user-approved).
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -34,6 +34,7 @@
 - I12 2026-12-05 user (v1.CP partial): "Perfect. I like it for now" — v1 accepted by the user (Exit + restart from the exe works; editor/mic/reboot not separately reported). Installer requested: "first stage is the installer", then "the UI modification … build me a perfect UI … better than what we have".
 - I13 2026-12-05 user: "everything approved the logo and everything" — design/ui-v2.html is the LOCKED UI spec for v2 (tokens, layout, Activity / Commands / Settings tabs, keycaps, hotkey recorder, level meter, sound on trigger, theme, tray menu with Start with Windows, logo).
 - I14 2026-12-05 user: "Approve anything necessary for this job to finish until the checkpoint of V2 install and then install and everything. So everything is working. I'm going out." + "only stop … per rules on blockers". Full auto through v2.4, then the Architect builds the setup, installs it over the manual install, verifies; v2.CP stays the user's test.
+- I15 2026-12-05 user: "uninstall voiceattack you have approval" + "approved the cleanup" — done by the Architect: VoiceAttack 2.2.0.0 (winget), orphan Run value VoiceAttack2, Speech Platform Runtime x64 + TELE en-US (msiexec). Run key 11 values after.
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -66,7 +67,8 @@
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
 | v2.0 | item | v2-00-installer | v1.CP | | Inno Setup per-user installer: %LOCALAPPDATA%\Programs\VoiceCommands, Start-menu shortcut, Apps & features uninstall entry (uninstall closes the app, removes the Run value, asks to keep settings). Build script makes the setup .exe. Tier 1, risk: high. |
-| v2.1 | item | v2-01-ui-shell | v2.0 | | design tokens from ui-v2.html, header (status orb + master switch), segmented tabs Activity/Commands/Settings, footer, Dark/Light/System theme, the logo as .ico for exe + tray. Tier 2, risk: high. |
+| v2.0b | item | v2-00b-test-hygiene | v2.0 | | Architect: flaky tooltip test (L19 race) + tests pass test-only quit-event names (v2-00 audit). Tier 0. |
+| v2.1 | item | v2-01-ui-shell | v2.0b | | design tokens from ui-v2.html, header (status orb + master switch), segmented tabs Activity/Commands/Settings, footer, Dark/Light/System theme, the logo as .ico for exe + tray. Tier 2, risk: high. |
 | v2.2 | item | v2-02-activity | v2.1 | | last-trigger card, recent rows with chips, banners (error + Try again, missing mic, skipped phrase), live mic level meter (listener emits throttled level events). Tier 2, risk: high. |
 | v2.3 | item | v2-03-commands-ui | v2.2 | | command cards with keycaps, inline editor, hotkey recorder, delete confirm, last command undeletable. Tier 2, risk: high. |
 | v2.4 | item | v2-04-settings-tab | v2.3 | | mic select + refresh + test meter, Start with Windows, sound on trigger, theme, About + Open settings folder; tray menu as designed. Tier 1, risk: high. |
@@ -79,10 +81,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect (user away, I14): run v2-00-installer, then v2-01 … v2-04 in order.
+1. Architect (user away, I14): run v2-00b-test-hygiene, then v2-01 … v2-04 in order.
 2. Architect after v2-04: build the setup, Exit the running app, install with the setup over the manual install, verify (one instance, Run value, Start menu, Apps & features entry, settings kept), leave the app running.
 3. Then USER checkpoint v2.CP.
-4. Open: CLAUDE.md pending tasks 1-2 (uninstall VoiceAttack + speech runtime) — not covered by I14; ask the user.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -97,3 +98,4 @@
 - 2026-12-05 · v1-01b-mic-picker · 152/152 pass · ~47 min wall · gates Opus G1 $0.52 + G2 $0.53 · 1 correction round (phrase-less warning crashed the console wrapper; refresh order unpinned).
 - 2026-12-05 · v1-02-exe · 158 pass + 1 slow skipped · ~24 min wall · first-pass accept · Architect build + frozen self-test OK.
 - 2026-12-05 · v1-03-exe-startup · 176 pass + 1 slow skipped · ~62 min wall · gates Opus G1 $0.59 + G2 $0.51 · 2 correction rounds (migration call unpinned; a guard test deleted the REAL Run key under mutation — restored, L42).
+- 2026-12-05 · v2-00-installer · 180 pass + 2 slow skipped (1 flaky) · ~39 min wall · first-pass accept · real state checked unchanged (Run, Uninstall, Start menu).

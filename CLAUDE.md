@@ -21,9 +21,11 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - `instance_lock.py`: Windows named mutex. `app.py` AND `discord_clip_voice.py` take it, so a second start prints "already running" and exits 0. 
 - `model_locator.py`: test support only. Finds the Vosk model from any checkout; a git worktree has no model, so it falls back to the main checkout via `git rev-parse --git-common-dir`. Product code never imports it.
 - `tests/`: pytest on the real Vosk model (suite-wide guards in `tests/conftest.py`) with Windows-TTS fixtures (`tests/fixtures/make_fixtures.ps1`). Run `py -3 -m pytest -q`. Tests never send real keys or open the mic.
+- `version.py`: `VERSION` (one place; installer + self-test header). `quit_request.py`: `VoiceCommands.exe --quit` asks the running app to exit through its normal Exit path (named event `Local\VoiceCommands.Quit`).
+- `installer\VoiceCommands.iss` + `build_installer.py`: `py -3 build_installer.py` → `dist\VoiceCommandsSetup-<version>.exe` (~62 MB, ~45 s; ISCC at `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`). Per-user install to `%LOCALAPPDATA%\Programs\VoiceCommands`, Start-menu shortcut, Apps & features entry; setup and uninstall run `--quit` first; uninstall removes only the Run value `VoiceCommands` and asks about settings (default keep; silent keeps).
 - `autostart.py`: "Start with Windows" = the HKCU Run value `VoiceCommands` → the RUNNING exe's quoted path (switch in the tray menu and the window's Commands tab; disabled from source). At start the frozen app moves an old `DiscordClipVoice.vbs` that mentions `Start.bat` out of the Startup folder into that Run value. All .bat files were removed in v1-03.
 - INSTALLED APP (2026-12-05, by the Architect): `%LOCALAPPDATA%\Programs\VoiceCommands\VoiceCommands.exe` (copy of `dist\VoiceCommands`, model beside it), Start-menu shortcut "Voice Commands", Run value enabled. Update = build, Exit the app, `robocopy dist\VoiceCommands <install> /MIR`, start the exe.
-- Never run two listeners at once. The single-instance mutex blocks a second app; it does not know old VoiceAttack (still in the Run key as `VoiceAttack2`).
+- Never run two listeners at once. The single-instance mutex blocks a second app instance.
 
 ## How the user wants you to work
 - Do the work yourself; don't hand him steps.
@@ -31,6 +33,4 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - Keep replies short. Push back if something's a bad idea.
 
 ## Pending tasks
-1. **Uninstall VoiceAttack** (installed at `C:\Program Files\VoiceAttack`, website version not Steam; it still autostarts via the HKCU Run value `VoiceAttack2`). Try `winget uninstall VoiceAttack` or its uninstaller (`unins000.exe` in that folder, `/SILENT`). Needs admin, so the user approves the UAC prompt.
-2. **Uninstall the speech engines that only VoiceAttack used**: "Microsoft Speech Platform - Runtime (Version 11)" (64-bit) and the "Microsoft Speech Platform - Server Runtime Languages (en-US)" / en-US TELE recognizer. Find exact names with `Get-Package *Speech*` or `winget list speech`. Confirm with the user before removing anything not clearly from that pair.
-3. Done 2026-12-05: resource check (app ~190 MB, ~2.7% of one core). Done: windowless app (VoiceCommands.exe, roadmap v0-v1).
+- None open. Done 2026-12-05: VoiceAttack 2.2.0.0 uninstalled (winget) and its orphan Run value `VoiceAttack2` removed; Microsoft Server Speech Platform Runtime (x64) + TELE en-US language uninstalled (msiexec, user-approved); resource check; windowless app (VoiceCommands.exe).

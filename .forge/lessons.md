@@ -6,14 +6,6 @@
   subscribers' notify itself: the run's `stopped` event is dispatched BEFORE that change. Pin `tray.icon.title ==
   controller.tooltip` after every terminal state (EOF, error, toggle). Wait for the event that sets a value before
   asserting it. (v0-04 auditors)
-- L20 A test guard that a deleted check must break: assert the guard's side effect (e.g. `controller.errors == []`),
-  because subscriber `except` blocks swallow failures. Test helpers that turn a missing module into `pytest.fail` must
-  log the swallowed exception. (v0-04 auditors)
-- L31 One shared Vosk Model (0.51 s, 121 MB): every path asks `controller._request_model`; the Tk thread never waits on
-  the loader's lock. Pin "never block Tk" with a load ALREADY in flight, timing the caller and counting Model builds.
-  Measure the FIRST call in a fresh process (cold `keyboard.parse_hotkey` ~110 ms). (v1-01a auditors)
-- L35 Pin the PRODUCTION wiring (app.py → build_listener(model=…)), not only an injected factory; re-check an editor's
-  target at Save time (the list can change under an open form). (v1-01a auditor)
 - L36 A measured number in a result names its conditions (model loaded? listening? cold/warm). Never use
   `start`/GUI or a real Start.bat run in a role (old L27/L29, archived). (spot check v0-05)
 - L37 Audio on this PC: only MME (and DirectSound) accept 16000 Hz/1 ch/int16; WASAPI and WDM-KS refuse. MME cuts
@@ -37,3 +29,11 @@
   build: check the exe's mtime against the change. (v1-03 auditors)
 - L44 pystray bakes menu `text/checked/enabled` at menu build: a window-side change shows in the tray at the next
   click (no `update_menu()`, which may destroy an open HMENU). (v1-03)
+- L45 Inno Setup: run ISCC with `MSYS2_ARG_CONV_EXCL='*'` from Git Bash; `/D` values cannot hold spaces (build
+  multi-flag strings inside the .iss); AppId needs `{{GUID}` in both `#define` and `/D`. `ValueType: none` +
+  `uninsdeletevalue` deletes exactly one Run value. The uninstaller deletes itself ~0.6 s after it returns: poll.
+  Setup over the 179 MB dist = 62 MB, ~47 s. (v2-00)
+- L46 `--quit` success = the app's quit-event handle closed after the mutex was released; close every `OpenEventW`
+  probe handle. Tests must pass TEST-ONLY lock, quit-event, AppId and Run-value names to anything that could reach the
+  user's real app. A delete requirement needs its own positive test; "state unchanged" proves only non-interference.
+  (v2-00 auditors)

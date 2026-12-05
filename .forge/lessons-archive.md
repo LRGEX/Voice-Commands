@@ -82,3 +82,13 @@
   from another thread — grep every `root.` call site too. (v0-05 auditors)
 - L24 A test that injects its own copy of a production callback does not cover the app's wiring: drive the real
   `app.py` wiring. Assert thread-rule tests AFTER the dispatcher has notified. (v0-05 auditors)
+
+## retired 2026-12-05 (after v2-00)
+- L20 A test guard that a deleted check must break: assert the guard's side effect (e.g. `controller.errors == []`),
+  because subscriber `except` blocks swallow failures. Test helpers that turn a missing module into `pytest.fail` must
+  log the swallowed exception. (v0-04 auditors)
+- L31 One shared Vosk Model (0.51 s, 121 MB): every path asks `controller._request_model`; the Tk thread never waits on
+  the loader's lock. Pin "never block Tk" with a load ALREADY in flight, timing the caller and counting Model builds.
+  Measure the FIRST call in a fresh process (cold `keyboard.parse_hotkey` ~110 ms). (v1-01a auditors)
+- L35 Pin the PRODUCTION wiring (app.py → build_listener(model=…)), not only an injected factory; re-check an editor's
+  target at Save time (the list can change under an open form). (v1-01a auditor)
