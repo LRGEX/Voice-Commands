@@ -10,9 +10,17 @@ detached and the listener lives here):
   vcv-listener  the current Listener.run()
   vcv-dispatch  the ONLY reader of the events queue: it updates the state and
                 notifies the subscribers, and it never dies from one of them.
+  vcv-model     the ONE Vosk model load (121 MB working set: load it once, share
+                it with every run and the commands editor, never on the Tk thread)
+  vcv-apply     the window's worker: a saved settings file is applied (stop/start)
 
 An events queue is shared by every run (the Listener is handed the same queue
 each start), so turning the listener off and on never re-points a reader.
+
+Lock order: _toggle_lock -> _run_lock (never the other way round). The model has
+its own _model_lock, which no code takes while holding another lock; a start may
+hold _toggle_lock while it WAITS for a `vcv-model` load to finish (a join, not a
+lock), and the model thread itself takes nothing else.
 """
 
 import collections
@@ -21,25 +29,37 @@ import threading
 import time
 
 import settings
-from listener import Listener
+from listener import Listener, Model
 
 POLL_TIMEOUT = 0.25   # dispatcher read wait; a timeout only re-checks the stop event (L2)
 JOIN_TIMEOUT = 2.0    # the stop budget for a listener or dispatcher thread
 LISTENER_THREAD = "vcv-listener"
 DISPATCH_THREAD = "vcv-dispatch"
+MODEL_THREAD = "vcv-model"
 HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
 STATE_PAUSED = "paused"
 STATE_ERROR = "error"
 ENDED_MESSAGE = "listener ended"
+RESTART_MESSAGE = "could not restart, try again"
+CLOSED_MESSAGE = "the app is closing"
+_ANY_MODEL = object()          # the key of a model the tests supplied ready-made
 
 
-def build_listener(config, events, stop_event):
-    """The production Listener for one settings object: no model, no mic yet."""
+def build_listener(config, events, stop_event, model=None):
+    """The production Listener for one settings object: no mic yet."""
     return Listener(commands=config.commands, mic_device=config.mic_device,
-                    model_path=config.model_path, events=events,
+                    model_path=config.model_path, model=model, events=events,
                     stop_event=stop_event)
+
+
+def _command_rows(commands):
+    """The window's plain-data copy of the commands, one dict per command."""
+    return tuple({"phrase": command.phrase, "hotkey": command.hotkey,
+                  "min_confidence": command.min_confidence,
+                  "cooldown_sec": command.cooldown_sec}
+                 for command in commands)
 
 
 class AppController:
@@ -47,12 +67,18 @@ class AppController:
 
     settings_path: None means the real %APPDATA% file (settings.default_path).
     listener_factory: (config, events, stop_event) -> Listener, so the tests can
-    inject the model, a key sender and an audio source.
+    inject the model, a key sender and an audio source; None builds the real
+    Listener with the ONE shared model (build_listener).
+    model: an already loaded Vosk model, used instead of loading one (the tests
+    inject the session model; the app passes none and loads it lazily).
     errors: settings problems and runtime problems (a subscriber that raised),
     shown in the tooltip, never raised to the UI.
+    settings / settings_errors: the loaded settings, the commands editor's base.
+    Both stay None / [] until ensure_editor_ready() runs or a start loads the
+    file: building the controller must not touch settings.json.
     """
 
-    def __init__(self, settings_path=None, listener_factory=build_listener):
+    def __init__(self, settings_path=None, listener_factory=None, model=None):
         self.settings_path = settings_path
         self._factory = listener_factory
         self.events = queue.Queue()
@@ -66,14 +92,23 @@ class AppController:
         # The window's read-only view (v0-05): the last loaded commands and the
         # newest events, both written under _run_lock and copied by snapshot().
         self.commands = ()
+        self.settings = None         # the commands editor's base, loaded lazily
+        self.settings_errors = []
         self.history = collections.deque(maxlen=HISTORY_SIZE)
         self._subscribers = []
         self._toggle_lock = threading.Lock()   # one start/stop at a time
-        self._run_lock = threading.Lock()      # guards _listener / listening
+        self._run_lock = threading.Lock()      # guards _listener / listening / settings
         self._listener = None
         self._listener_thread = None
         self._closed = False
         self._done = threading.Event()
+        # The ONE Vosk model (0.5 s to load, 121 MB more working set: never two)
+        self._model = model
+        self._model_path = _ANY_MODEL if model is not None else None
+        self._model_error = None
+        self._model_loaded = model is not None
+        self._model_thread = None
+        self._model_lock = threading.Lock()
         self._dispatcher = threading.Thread(target=self._dispatch,
                                             name=DISPATCH_THREAD, daemon=True)
         self._dispatcher.start()
@@ -119,7 +154,8 @@ class AppController:
         False once exited, and while a run that missed its stop budget is still
         alive: a second listener would press the same hotkey twice.
         """
-        started = self._start_listener()
+        with self._toggle_lock:
+            started = self._start_locked()
         if not started and not self._closed:
             # A refusal changes the tooltip and no listener event will carry it
             # to the tray, so notify here (after the lock: a subscriber may
@@ -127,38 +163,56 @@ class AppController:
             self._notify()
         return started
 
-    def _start_listener(self):
-        with self._toggle_lock:
-            if self._closed:
-                return False
-            previous = self._listener_thread
-            if previous is not None and previous.is_alive():
-                # stop_listener could not join it in time: a second listener
-                # would press the same hotkey twice (two Discord clips).
-                self.errors.append("the previous listener has not stopped yet")
-                return False
+    def _start_locked(self, config=None):
+        """start_listener's body: the caller holds _toggle_lock.
+
+        config: start with these settings instead of re-reading the file (the
+        commands editor saved them). The run gets the ONE shared model, so a
+        start never loads a second copy.
+        """
+        if self._closed:
+            return False
+        previous = self._listener_thread
+        if previous is not None and previous.is_alive():
+            # stop_listener could not join it in time: a second listener
+            # would press the same hotkey twice (two Discord clips).
+            self.errors.append("the previous listener has not stopped yet")
+            return False
+        if config is None:
             config, errors = settings.load(self.settings_path)
-            self.errors = list(errors)
-            self.warnings = []
-            self.last_trigger = None
-            self.message = None
-            listener = self._factory(config, self.events, threading.Event())
-            thread = threading.Thread(target=self._run_listener, args=(listener,),
-                                      name=LISTENER_THREAD, daemon=True)
-            with self._run_lock:
-                self._listener = listener
-                self._listener_thread = thread
-                self.listening = True
-                self.command_count = len(config.commands)
-                self.state = STATE_LISTENING
-                # Kept after a stop too: the window still lists them when paused.
-                self.commands = tuple(
-                    {"phrase": command.phrase, "hotkey": command.hotkey,
-                     "min_confidence": command.min_confidence,
-                     "cooldown_sec": command.cooldown_sec}
-                    for command in config.commands)
-            thread.start()
-            return True
+        else:
+            errors = []
+        self.errors = list(errors)
+        self.warnings = []
+        self.last_trigger = None
+        self.message = None
+        try:
+            model = self._load_model(config.model_path)
+        except RuntimeError:
+            # The run must report it the way it always did: Listener.run()
+            # loads the model itself and puts the error on the events queue.
+            model = None
+        listener = self._make_listener(config, model)
+        thread = threading.Thread(target=self._run_listener, args=(listener,),
+                                  name=LISTENER_THREAD, daemon=True)
+        with self._run_lock:
+            self._listener = listener
+            self._listener_thread = thread
+            self.listening = True
+            self.command_count = len(config.commands)
+            self.state = STATE_LISTENING
+            # Kept after a stop too: the window still lists them when paused.
+            self.commands = _command_rows(config.commands)
+            self.settings = config
+            self.settings_errors = list(errors)
+        thread.start()
+        return True
+
+    def _make_listener(self, config, model):
+        """A Listener for one run: the injected factory, or the real one."""
+        if self._factory is not None:
+            return self._factory(config, self.events, threading.Event())
+        return build_listener(config, self.events, threading.Event(), model=model)
 
     def stop_listener(self):
         """Stop the listener and join its thread (<= 2 s); True when it is gone.
@@ -169,30 +223,34 @@ class AppController:
         most one listener thread exists at any time.
         """
         with self._toggle_lock:
-            with self._run_lock:
-                listener, thread = self._listener, self._listener_thread
-                self._listener = None
-                self._listener_thread = None
-                self.listening = False
-                self.command_count = 0
-                if self.state != STATE_ERROR:
-                    self.state = STATE_PAUSED
-                    self.message = None
-            if listener is None:
-                return True
-            listener.stop_event.set()
-            if thread is not None and thread is not threading.current_thread():
-                thread.join(timeout=JOIN_TIMEOUT)
-            if thread is None:
-                return True
-            with self._run_lock:
-                if thread.is_alive():
-                    # Out of budget: keep it as the current run, so the next
-                    # start refuses instead of adding a second listener.
-                    self._listener = listener
-                    self._listener_thread = thread
-                    return False
+            return self._stop_locked()
+
+    def _stop_locked(self):
+        """stop_listener's body: the caller holds _toggle_lock."""
+        with self._run_lock:
+            listener, thread = self._listener, self._listener_thread
+            self._listener = None
+            self._listener_thread = None
+            self.listening = False
+            self.command_count = 0
+            if self.state != STATE_ERROR:
+                self.state = STATE_PAUSED
+                self.message = None
+        if listener is None:
             return True
+        listener.stop_event.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=JOIN_TIMEOUT)
+        if thread is None:
+            return True
+        with self._run_lock:
+            if thread.is_alive():
+                # Out of budget: keep it as the current run, so the next
+                # start refuses instead of adding a second listener.
+                self._listener = listener
+                self._listener_thread = thread
+                return False
+        return True
 
     def toggle(self):
         """Pause or resume the listener; returns the new `listening` value."""
@@ -212,6 +270,155 @@ class AppController:
         self._done.set()
         if current is not self._dispatcher:
             self._dispatcher.join(timeout=JOIN_TIMEOUT)
+
+    # ---- the shared model and the commands editor -----------------------
+    @property
+    def model(self):
+        """The shared Vosk model, or None while it loads / after a failure."""
+        return self._model
+
+    @property
+    def model_error(self):
+        """Why the model could not be loaded, or None."""
+        return self._model_error
+
+    def use_model(self, model):
+        """Adopt an already loaded model instead of loading one (the tests)."""
+        with self._model_lock:
+            self._model = model
+            self._model_path = _ANY_MODEL
+            self._model_error = None
+            self._model_loaded = True
+
+    def ensure_editor_ready(self):
+        """Load settings.json ONCE and start the model load; returns at once.
+
+        The window calls this the first time the Commands tab is opened. The
+        file is read on the calling thread (a few ms, measured: 1 ms) and the
+        model load (0.51 s, 121 MB) starts on a `vcv-model` thread, so the Tk
+        thread never waits for it. A file that already failed to load keeps its
+        errors and starts no model: the editor must not save over it.
+        """
+        with self._run_lock:
+            if self.settings is None:
+                config, errors = settings.load(self.settings_path)
+                self.settings = config
+                self.settings_errors = list(errors)
+            model_path = self.settings.model_path
+            failed = bool(self.settings_errors)
+        if not failed:
+            self._start_model_load(model_path)
+
+    def editor_state(self):
+        """A COPY of the loaded settings for the editor; safe from any thread."""
+        with self._run_lock:
+            config = self.settings
+            errors = tuple(self.settings_errors)
+        if config is None:
+            return {"commands": (), "errors": errors, "version": None,
+                    "mic_device": None, "model_path": None}
+        return {"commands": tuple(config.commands), "errors": errors,
+                "version": config.version, "mic_device": config.mic_device,
+                "model_path": config.model_path}
+
+    def _start_model_load(self, model_path):
+        """Start the ONE `vcv-model` load for `model_path`; returns at once.
+
+        The window calls this on the Tk thread, so it must never wait for a load
+        that is already running (measured before the fix: 421-517 ms blocked on
+        the caller's thread behind a start's load, then a second Model built).
+        """
+        return self._request_model(model_path)
+
+    def _request_model(self, model_path):
+        """The ONE load registration: the `vcv-model` thread, or None if loaded.
+
+        Every path that needs the model asks here, so a load a listener start
+        began is visible to the editor and the Model is never built twice.
+        """
+        with self._model_lock:
+            if self._model_loaded and self._model_path in (model_path, _ANY_MODEL):
+                return None
+            thread = self._model_thread
+            if thread is not None and thread.is_alive():
+                return thread
+            self._model_path = model_path
+            self._model = None
+            self._model_error = None
+            self._model_loaded = False
+            thread = threading.Thread(target=self._load_model_in_background,
+                                      args=(model_path,), name=MODEL_THREAD,
+                                      daemon=True)
+            self._model_thread = thread
+            thread.start()
+            return thread
+
+    def _load_model_in_background(self, model_path):
+        """On `vcv-model`: the real load; the outcome is state, never an exception."""
+        try:
+            model = Model(model_path)
+        except Exception as exc:            # noqa: BLE001 - shown, not raised
+            with self._model_lock:
+                self._model = None
+                self._model_error = str(exc)
+                self._model_loaded = False   # a later request retries it
+            return
+        with self._model_lock:
+            self._model = model
+            self._model_error = None
+            self._model_loaded = True
+
+    def _load_model(self, model_path):
+        """The shared Model for `model_path`, waited for; raises when it failed.
+
+        Only a caller that may block uses this (a listener start on `vcv-start` /
+        `vcv-apply`, never the Tk thread): it joins the ONE `vcv-model` thread, so
+        the object a start hands the listener is the one the editor checks.
+        """
+        thread = self._request_model(model_path)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
+        with self._model_lock:
+            if self._model is not None:
+                return self._model
+            raise RuntimeError(f"{model_path}: {self._model_error}")
+
+    def apply_settings(self, new_settings):
+        """Save the editor's settings and restart the listener with them.
+
+        (ok, message). One _toggle_lock section: save, then _stop_locked, then
+        _start_locked, so no other start/stop can interleave. A refused stop
+        keeps the old run registered and reports RESTART_MESSAGE: a second
+        listener would press the same hotkey twice. While paused the file is
+        saved and the next start uses it. _notify() runs after the lock (L19).
+        """
+        with self._toggle_lock:
+            if self._closed:
+                return False, CLOSED_MESSAGE
+            try:
+                settings.save(new_settings, self.settings_path)
+            except OSError as exc:
+                return False, f"could not save the settings: {exc}"
+            with self._run_lock:
+                listening = self.listening
+                # A stop that missed its budget (v0-04) left the run registered
+                # while `listening` went False: a retry must stop it too, or it
+                # keeps pressing the OLD hotkeys while the apply says success.
+                stale = (not listening and self._listener_thread is not None
+                         and self._listener_thread.is_alive())
+                self.settings = new_settings
+                self.settings_errors = []
+                # The file changed, so the window's list follows it right away
+                # (gate: the Status tab agrees with the file after every apply).
+                self.commands = _command_rows(new_settings.commands)
+            failed = False
+            if listening or stale:
+                if not self._stop_locked():
+                    failed = True
+                elif listening and not self._start_locked(new_settings):
+                    failed = True
+        self._notify()
+        return (False, RESTART_MESSAGE) if failed else (True, None)
 
     # ---- the listener thread ---------------------------------------------
     def _run_listener(self, listener):

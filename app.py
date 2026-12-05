@@ -18,16 +18,23 @@ the main thread, reads `controller.snapshot()` and repaints. Exit is the same:
 the tray asks, and this thread stops the listener, destroys the root, stops the
 icon and releases the lock (a Ctrl+C handler asks too -- measured: an
 interrupted `mainloop()` prints the KeyboardInterrupt and keeps running).
+
+The first run loads the Vosk model (~0.5 s, 121 MB), so it is started on a
+worker thread, never on the Tk thread (the window's Listening switch does the
+same).
 """
 
 import argparse
 import signal
 import sys
+import threading
 
 import instance_lock
 from controller import AppController
 from tray import TrayIcon
 from window import StatusWindow
+
+START_THREAD = "vcv-start"       # never the Tk thread: the model load is 0.5 s
 
 
 def main(start_listening=True, lock_name=None, show=False):
@@ -59,7 +66,11 @@ def main(start_listening=True, lock_name=None, show=False):
                         on_open=lambda: window.request("open"))
         tray.run()
         if start_listening:
-            controller.start_listener()
+            # The first run loads the Vosk model, so it must not hold the Tk
+            # thread: a worker starts the listener and the tray follows through
+            # the dispatcher (the same shape as a click on the window's switch).
+            threading.Thread(target=controller.start_listener,
+                             name=START_THREAD, daemon=True).start()
         previous_sigint = signal.signal(
             signal.SIGINT, lambda number, frame: request_exit())
         window.start(show=show)

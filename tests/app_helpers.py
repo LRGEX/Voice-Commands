@@ -12,6 +12,7 @@ Vosk model (injected, so no per-toggle load) and a recording key sender. The
 audio is a plain bytes iterator, so no microphone is opened.
 """
 
+import gc
 import importlib
 import threading
 import time
@@ -75,11 +76,19 @@ def discard_window(window, root):
 
     StatusWindow.close() is the production path (it destroys its own root); the
     shared root must outlive the test, so its children and pending jobs go only.
+    The Tk objects those children own (a CTkFont per label/button) are finalized
+    HERE, on the main thread: `tkinter.font.Font.__del__` makes a Tcl call
+    (font.py:121) on whichever thread collects the cycle, and a worker doing that
+    blocked for seconds in the real suite (measured: vcv-apply -> settings.save).
     """
     window._closed = True
     window._running = False
-    for child in list(root.winfo_children()):
-        child.destroy()
+    while True:
+        children = root.winfo_children()
+        if not children:
+            break
+        children.pop().destroy()           # no loop variable keeps the last one
+    gc.collect()
     for job in root.tk.splitlist(root.tk.call("after", "info")):
         try:
             root.after_cancel(job)
@@ -149,8 +158,13 @@ def make_controller(settings_path, model, chunks=never_ending_audio, sender=None
             events=events, stop_event=stop_event, send_key=sender,
             audio_source=chunks(), model=model, commands=config.commands)
 
-    return controller_module.AppController(settings_path=settings_path,
-                                           listener_factory=factory)
+    controller = controller_module.AppController(settings_path=settings_path,
+                                                 listener_factory=factory)
+    if hasattr(controller, "use_model"):
+        # v1-01a: the commands editor checks the vocabulary with the SAME model
+        # the listeners decode with. A pre-fix controller has no such seam.
+        controller.use_model(model)
+    return controller
 
 
 class StuckListener:

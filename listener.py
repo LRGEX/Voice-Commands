@@ -64,6 +64,17 @@ class Command:
     cooldown_sec: float
 
 
+def unknown_words(model, phrase):
+    """The words of `phrase` this model's vocabulary lacks (find_word < 0).
+
+    Vosk drops a grammar word that is missing from its vocabulary without a
+    sound (SetLogLevel(-1) mutes its log), so a phrase with such a word could
+    never match. The listener and the commands editor use this one rule.
+    """
+    return [word for word in phrase.split(" ")
+            if model.vosk_model_find_word(word) < 0]
+
+
 def default_commands():
     """Today's single command, read from this module's constants."""
     return [Command(phrase=PHRASE, hotkey=HOTKEY, min_confidence=MIN_CONFIDENCE,
@@ -171,8 +182,7 @@ class Listener:
         """
         active = []
         for command in self.commands:
-            unknown = [word for word in command.phrase.split(" ")
-                       if model.vosk_model_find_word(word) < 0]
+            unknown = unknown_words(model, command.phrase)
             if unknown:
                 self.events.put({"type": "warning", "phrase": command.phrase,
                                  "message": "ignoring this command, the model does not "
