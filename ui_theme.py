@@ -11,7 +11,7 @@ surface colours, so the accents keep the dark values in both modes.
 
 Radii: `.window`/`.card`/`.tabs` use 10 px, `.input`/`.btn`/`.seg` 7 px.
 Type: `--font` is "Segoe UI Variable Text" with a "Segoe UI" fallback; body 13,
-`h1` 17, `.label` 11 bold uppercase.
+`h1` 17, `.sub` 12, `.label` 11 bold uppercase.
 
 The orb tints are `color-mix(in srgb, <state> 16%, transparent)` over the window
 colour, precomputed with the same arithmetic the browser does
@@ -52,6 +52,7 @@ FONT_FAMILY = "Segoe UI Variable Text"
 FONT_FALLBACK = "Segoe UI"
 FONT_BASE = 13
 FONT_H1 = 17
+FONT_SUB = 12
 FONT_LABEL = 11
 
 TOKENS = {"win": WIN, "surface": SURFACE, "surface-2": SURFACE_2,
@@ -62,25 +63,26 @@ TOKENS = {"win": WIN, "surface": SURFACE, "surface-2": SURFACE_2,
 _family = None
 
 
-def family():
+def family(root=None):
     """The design family when Tk can see it installed, else its fallback.
 
-    tkinter.font.families() needs a Tk root (it asks Tk for the list), so the
-    answer is cached for the process and read lazily -- at import time there may
-    be no root (window.py imports this before it creates one).
+    `tkinter.font.families(root)` asks Tk for the list, so it needs a live root
+    (tkinter.font.families calls tkinter._get_default_root and raises
+    RuntimeError when there is none --
+    https://docs.python.org/3/library/tkinter.font.html#tkinter.font.families).
+    window.py imports this before it creates a root, so a call that finds no root
+    answers with the fallback and caches NOTHING: a cached guess would pin the
+    fallback for the whole process even after a root exists.
     """
     global _family
-    if _family is None:
-        root = tkinter._default_root
-        installed = set()
-        if root is not None:
-            try:
-                installed = {name.lower()
-                             for name in tkinter.font.families(root)}
-            except tkinter.TclError:
-                installed = set()
-        _family = (FONT_FAMILY if FONT_FAMILY.lower() in installed
-                   else FONT_FALLBACK)
+    if _family is not None:
+        return _family
+    try:
+        installed = {name.lower() for name in tkinter.font.families(root)}
+    except (RuntimeError, tkinter.TclError):
+        return FONT_FALLBACK          # no root yet (or no font list): don't cache
+    _family = (FONT_FAMILY if FONT_FAMILY.lower() in installed
+               else FONT_FALLBACK)
     return _family
 
 

@@ -299,3 +299,21 @@ def model():
     gitignored, so a worktree has none of its own: the main checkout is used).
     """
     return Model(str(model_path(MODEL_PATH)))
+
+
+@pytest.fixture(autouse=True, scope="session")
+def discard_the_temp_window_icon():
+    """Remove the one `.ico` temp folder a window writes per process (m3).
+
+    StatusWindow.close() discards it (Gate 1 note 4), but a test window built on
+    the shared root is torn down with app_helpers.discard_window(), so without
+    this each pytest process would leave one `vcv-icon-*` folder in %TEMP%.
+    Imported inside the fixture: a tree without icons.py must not fail to load.
+    """
+    yield
+    try:
+        import icons
+
+        icons.discard_window_icon()
+    except Exception:                       # noqa: BLE001 - cleanup is best effort
+        pass

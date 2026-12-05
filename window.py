@@ -146,6 +146,16 @@ CORE_COLOURS = {STATE_LISTENING: ui_theme.OK, STATE_PAUSED: ui_theme.WARN,
 # The Settings tab's theme control: label -> the stored value.
 THEME_VALUES = {"Dark": "dark", "Light": "light", "System": "system"}
 THEME_LABELS = {value: label for label, value in THEME_VALUES.items()}
+# A theme pick is applied live and saved through the serialised apply (L32); when
+# it cannot be saved the live mode is put back and the reason is shown, so the
+# window never claims a theme the file does not hold (audit m4).
+THEME_NOT_SAVED = "the theme was not saved"
+THEME_BROKEN_SETTINGS = ("the theme was not saved: settings.json could not be "
+                         "loaded, so nothing may be written over it")
+THEME_SAVE_RUNNING = ("the theme was not saved: a save is already running, so "
+                      "pick it again in a moment")
+THEME_NOT_LOADED = ("the theme was not saved: the settings are still loading, "
+                    "so pick it again in a moment")
 NO_COMMANDS = "No commands loaded yet \u2014 turn Listening on"
 NOTHING_YET = "nothing yet"
 
@@ -218,11 +228,14 @@ class StatusWindow:
         self._breathe_job = None
         self._breathe_step = 0
         self._breathe_size = CORE_SIZE
+        self._theme_loaded = False      # the loaded theme was adopted once
+        self.theme_message = ""         # a theme pick that could not be saved
         # The appearance mode must be set before a CTk root exists (CTk reads it
         # when it builds); the saved one follows on the first render that sees
         # the loaded settings.
         ctk.set_appearance_mode(self.current_theme)
-        self.root = ctk.CTk() if root is None else root
+        # The design's --win is the CTk root's fg_color (ui-v2.html:12).
+        self.root = ctk.CTk(fg_color=ui_theme.WIN) if root is None else root
         self.root.title(TITLE)
         self.root.geometry(GEOMETRY)
         self.root.minsize(*MIN_SIZE)
@@ -384,29 +397,56 @@ class StatusWindow:
                                      fg_color=CORE_COLOURS[STATE_PAUSED])
         self.orb_core.grid(row=0, column=0)
         self.header_title = ctk.CTkLabel(header, text=TITLE_PAUSED, anchor="w",
-                                         font=ui_theme.font(ui_theme.FONT_H1, "bold"))
+                                         font=ui_theme.font(ui_theme.FONT_H1, "bold"),
+                                         text_color=ui_theme.TEXT)
         self.header_title.grid(row=0, column=1, sticky="w")
         self.header_subtitle = ctk.CTkLabel(header, text="", anchor="w",
                                             justify="left", wraplength=300,
+                                            font=ui_theme.font(ui_theme.FONT_SUB),
                                             text_color=ui_theme.MUTED)
         self.header_subtitle.grid(row=1, column=1, sticky="w")
+        # The design's .switch: 44 x 24, surface-3 rail when off, accent when on.
         self.listening_switch = ctk.CTkSwitch(header, text="",
+                                              width=44, switch_width=44,
+                                              switch_height=24, corner_radius=12,
+                                              fg_color=ui_theme.SURFACE_3,
+                                              progress_color=ui_theme.ACCENT,
+                                              button_color="#ffffff",
+                                              button_hover_color="#ffffff",
                                               command=self._on_switch)
         self.listening_switch.grid(row=0, column=2, rowspan=2, sticky="e")
 
     def _build_tabs(self, parent):
-        """The segmented control that swaps the three body frames."""
+        """The segmented control that swaps the three body frames (design .tabs).
+
+        MEASURED (customtkinter 6.0.0): a new CTkSegmentedButton has
+        `_current_value == ""` (ctk_segmented_button.py:60) and nothing is drawn
+        selected until a `set()`, so the start tab is selected here explicitly.
+        """
         self._assert_main_thread()
         self.tabs = ctk.CTkSegmentedButton(
             parent,
             values=[ACTIVITY_TAB, self._commands_label(0), SETTINGS_TAB],
-            command=self._on_tab_changed)
+            command=self._on_tab_changed,
+            font=ui_theme.font(),
+            corner_radius=ui_theme.RADIUS,
+            fg_color=ui_theme.SURFACE,               # the rail behind the segments
+            selected_color=ui_theme.SURFACE_3,
+            selected_hover_color=ui_theme.SURFACE_3,
+            unselected_color=ui_theme.SURFACE,
+            unselected_hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED)
         self.tabs.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 4))
+        self.tabs.set(ACTIVITY_TAB)
 
     def _build_footer(self, parent):
         self._assert_main_thread()
+        # The design's .footer has border-top: 1px solid var(--border); a Tk frame
+        # has no per-side border, so the rule is its own one-pixel frame.
+        ctk.CTkFrame(parent, height=1, corner_radius=0,
+                     fg_color=ui_theme.BORDER).grid(row=3, column=0, sticky="ew")
         footer = ctk.CTkFrame(parent, fg_color="transparent")
-        footer.grid(row=3, column=0, sticky="ew", padx=18, pady=(6, 10))
+        footer.grid(row=4, column=0, sticky="ew", padx=18, pady=(6, 10))
         footer.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(footer, text=FOOTER_OFFLINE, anchor="w",
                      font=ui_theme.font(ui_theme.FONT_LABEL),
@@ -588,10 +628,16 @@ class StatusWindow:
                                           width=250, dynamic_resizing=False)
         self.mic_menu.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 4))
         self.mic_refresh_button = ctk.CTkButton(
-            microphone, text="Refresh", width=70, fg_color="transparent",
-            border_width=1, command=self.refresh_microphones_clicked)
+            microphone, text="Refresh", width=70, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            corner_radius=ui_theme.RADIUS_S, border_width=0,
+            command=self.refresh_microphones_clicked)
         self.mic_refresh_button.grid(row=1, column=2, padx=(4, 0))
         self.mic_apply_button = ctk.CTkButton(microphone, text="Apply", width=70,
+                                             fg_color=ui_theme.ACCENT,
+                                             hover_color=ui_theme.ACCENT_2,
+                                             text_color="#ffffff",
+                                             corner_radius=ui_theme.RADIUS_S,
                                              command=self.mic_apply_clicked)
         self.mic_apply_button.grid(row=2, column=0, sticky="w")
         self.mic_notice_label = ctk.CTkLabel(microphone, text="", anchor="w",
@@ -625,10 +671,22 @@ class StatusWindow:
                      font=ui_theme.font(12, "bold")).grid(
             row=0, column=0, sticky="ew")
         self.theme_selector = ctk.CTkSegmentedButton(
-            appearance, values=list(THEME_VALUES), command=self._on_theme_selected)
+            appearance, values=list(THEME_VALUES), command=self._on_theme_selected,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            corner_radius=ui_theme.RADIUS_S,
+            fg_color=ui_theme.SURFACE_2,             # the design's .seg rail
+            selected_color=ui_theme.SURFACE_3,
+            selected_hover_color=ui_theme.SURFACE_3,
+            unselected_color=ui_theme.SURFACE_2,
+            unselected_hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.MUTED)
         self.theme_selector.grid(row=1, column=0, sticky="w", pady=(4, 0))
         self.theme_selector.set(THEME_LABELS.get(self.current_theme,
                                                  THEME_LABELS[settings.DEFAULT_THEME]))
+        self.theme_notice_label = ctk.CTkLabel(appearance, text="", anchor="w",
+                                               justify="left", wraplength=380,
+                                               text_color=MUTED)
+        self.theme_notice_label.grid(row=2, column=0, sticky="ew", pady=(4, 0))
 
     def _form_message_label(self, row):
         label = ctk.CTkLabel(self.form_frame, text="", anchor="w", justify="left",
@@ -1183,13 +1241,23 @@ class StatusWindow:
         self._sync_breathe()
 
     def _render_theme(self):
-        """Adopt the loaded settings' theme (never while a save is in flight)."""
+        """Adopt the loaded settings' theme once; a LOST save reverts with a why.
+
+        The first adoption (the saved theme arrives with the loaded settings) is
+        silent; a change the file does not hold is never left applied without a
+        message, which is what the audit's m4 measured.
+        """
         self._assert_main_thread()
         if self.apply_running:
             return
         theme = self.controller.theme
-        if theme is not None and theme != self.current_theme:
+        if theme is None:
+            return
+        if theme != self.current_theme:
             self.apply_theme(theme)
+            if self._theme_loaded:
+                self._render_theme_message(THEME_NOT_SAVED)
+        self._theme_loaded = True
 
     def _render_header(self, snapshot):
         """The v2 header: orb (tint + core), title and subtitle (design .header)."""
@@ -1399,18 +1467,41 @@ class StatusWindow:
 
     # ---- the appearance (v2-01) -------------------------------------------
     def _on_theme_selected(self, value):
-        """The Settings tab's Dark/Light/System control: apply live, then save."""
+        """The Settings tab's Dark/Light/System control: apply live, then save.
+
+        A pick that cannot be saved is put back to the stored theme with the
+        reason shown: the appearance never claims more than the file holds
+        (audit m4).
+        """
         self._assert_main_thread()
         theme = THEME_VALUES.get(value, settings.DEFAULT_THEME)
         self.apply_theme(theme)
         self.controller.ensure_editor_ready()   # the commands a save must keep
         state = self.controller.editor_state()
-        if state["errors"] or self.apply_running or not state["commands"]:
-            # Never save over a broken file (the settings.py rule); the live
-            # mode still changed, so the user sees what they picked.
+        if state["errors"]:
+            reason = THEME_BROKEN_SETTINGS
+        elif self.apply_running:
+            reason = THEME_SAVE_RUNNING
+        elif not state["commands"]:
+            reason = THEME_NOT_LOADED
+        else:
+            reason = None
+        if reason is not None:
+            # Never save over a broken file (the settings.py rule) and never
+            # interleave a second save (L32): go back to what the file holds.
+            self.apply_theme(self.controller.theme or settings.DEFAULT_THEME)
+            self._render_theme_message(reason)
             return
+        self._render_theme_message("")
         self._start_apply(list(state["commands"]), dict(state, theme=theme),
                           closes_form=False)
+
+    def _render_theme_message(self, message):
+        self._assert_main_thread()
+        if self.theme_message == message:
+            return
+        self.theme_message = message
+        self.theme_notice_label.configure(text=message)
 
     def apply_theme(self, theme):
         """Apply an appearance mode now; the widgets read tuple colours.

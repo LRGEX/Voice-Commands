@@ -15,8 +15,12 @@ assertion (L18). The header test therefore fails there as
 """
 
 import json
+import os
+import subprocess
+import sys
 import threading
 import tkinter
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -34,7 +38,10 @@ ADDED_PHRASE = "the weather is nice today"
 SHELL_API = ("header_title", "header_subtitle", "status_orb", "orb_core",
              "listening_switch", "tabs", "activity_tab", "commands_tab",
              "settings_tab", "theme_selector", "current_theme", "breathe_tick",
-             "_breathe_job")
+             "theme_notice_label", "_breathe_job")
+TOKEN_API = ("WIN", "SURFACE", "SURFACE_2", "SURFACE_3", "BORDER", "TEXT",
+             "MUTED", "ACCENT", "ACCENT_2", "RADIUS", "RADIUS_S",
+             "FONT_SUB")
 
 
 def write_settings(path, commands, **extra):
@@ -52,10 +59,20 @@ def require_shell(window):
     module = app_helpers.tray_module("window")
     for name in ("ACTIVITY_TAB", "COMMANDS_TAB", "SETTINGS_TAB",
                  "HEADER_PAUSED_HINT", "CORE_SIZE", "BREATHE_MS",
-                 "BREATHE_FRAMES", "BREATHE_MIN"):
+                 "BREATHE_FRAMES", "BREATHE_MIN", "THEME_NOT_SAVED",
+                 "THEME_BROKEN_SETTINGS"):
         if not hasattr(module, name):
             pytest.fail("the v2 header is not built yet", pytrace=False)
     return window
+
+
+def require_tokens():
+    """The design tokens, or a plain assertion on a tree without them."""
+    module = app_helpers.tray_module("ui_theme")
+    for name in TOKEN_API:
+        if not hasattr(module, name):
+            pytest.fail("the design tokens are not built yet", pytrace=False)
+    return module
 
 
 def drained(window, predicate, timeout=10.0):
@@ -263,6 +280,70 @@ def test_the_segmented_tabs_swap_the_panels_and_count_the_commands(tmp_path, mod
         controller.exit()
 
 
+# ---- the design tokens on the real widget tree ----------------------------
+
+def test_the_segmented_control_starts_on_the_activity_segment(tmp_path, model,
+                                                             windows):
+    """Right after build one segment IS selected (audit M2).
+
+    MEASURED (customtkinter 6.0.0): a fresh CTkSegmentedButton has
+    `_current_value == ""` (ctk_segmented_button.py:60), so without an explicit
+    `set()` the Activity panel is shown with no segment highlighted at all.
+    """
+    window_module = app_helpers.tray_module("window")
+    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
+    controller = app_helpers.make_controller(path, model)
+    window = windows(controller)
+    try:
+        require_shell(window)
+        assert window.tabs.get() == window_module.ACTIVITY_TAB
+        window.drain()
+        assert window.tabs.get() == window_module.ACTIVITY_TAB
+        assert window.activity_tab.grid_info() != {}
+    finally:
+        controller.exit()
+
+
+def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
+    """The approved palette IS what the chrome paints (audit M1, measured).
+
+    A green `ui_theme` module can coexist with a shell painted entirely by CTk's
+    defaults, so every token group the shell uses is read back from the real
+    widget: the root (--win), the tab rail/selected segment (.tabs + --radius),
+    the header title/.sub (--text/--muted + 12 px) and the footer rule
+    (--border).
+    """
+    tokens = require_tokens()
+    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
+    controller = app_helpers.make_controller(path, model)
+    window = windows(controller, own_root=True)     # --win is the root's fg_color
+    try:
+        require_shell(window)
+        window.drain()
+        assert window.root.cget("fg_color") == tokens.WIN
+        assert window.tabs.cget("fg_color") == tokens.SURFACE
+        assert window.tabs.cget("selected_color") == tokens.SURFACE_3
+        assert window.tabs.cget("selected_hover_color") == tokens.SURFACE_3
+        assert window.tabs.cget("unselected_color") == tokens.SURFACE
+        assert window.tabs.cget("unselected_hover_color") == tokens.SURFACE_2
+        assert window.tabs.cget("text_color") == tokens.MUTED
+        assert window.tabs.cget("corner_radius") == tokens.RADIUS
+        assert window.header_title.cget("text_color") == tokens.TEXT
+        assert window.header_subtitle.cget("text_color") == tokens.MUTED
+        assert window.header_subtitle.cget("font").cget("size") == tokens.FONT_SUB
+        assert window.listening_switch.cget("progress_color") == tokens.ACCENT
+        assert window.theme_selector.cget("fg_color") == tokens.SURFACE_2
+        assert window.theme_selector.cget("selected_color") == tokens.SURFACE_3
+        assert window.theme_selector.cget("corner_radius") == tokens.RADIUS_S
+        assert window.mic_apply_button.cget("hover_color") == tokens.ACCENT_2
+        # the one-pixel footer rule carries --border
+        rules = [child for child in window.root.winfo_children()
+                 if child.cget("height") == 1]
+        assert [rule.cget("fg_color") for rule in rules] == [tokens.BORDER]
+    finally:
+        controller.exit()
+
+
 # ---- the theme ------------------------------------------------------------
 
 def test_the_theme_is_dark_by_default_and_light_is_applied_and_saved(tmp_path, model,
@@ -347,6 +428,35 @@ def test_old_settings_load_as_dark_and_an_invalid_theme_as_dark_plus_one_error(
     assert config.theme in settings.THEMES
 
 
+def test_a_theme_pick_that_cannot_be_saved_is_put_back_and_reported(tmp_path, model,
+                                                                   windows):
+    """A theme pick is never left applied when the file cannot take it (m4)."""
+    import customtkinter
+
+    window_module = app_helpers.tray_module("window")
+    path = tmp_path / "broken.json"
+    path.write_text("{ this is not json", encoding="utf-8")
+    controller = app_helpers.make_controller(path, model)
+    window = windows(controller)
+    try:
+        require_shell(window)
+        window.drain()
+        select_tab(window, 2)
+        window.theme_selector.set("Light", from_button_callback=True)
+
+        # back to the stored theme, with the reason on screen
+        assert window.current_theme == "dark"
+        assert customtkinter.get_appearance_mode() == "Dark"
+        assert window.theme_selector.get() == "Dark"
+        assert window.theme_notice_label.cget("text") == \
+            window_module.THEME_BROKEN_SETTINGS
+        # and nothing was written over the broken file
+        assert path.read_text(encoding="utf-8") == "{ this is not json"
+        assert window.apply_running is False
+    finally:
+        controller.exit()
+
+
 # ---- the logo -------------------------------------------------------------
 
 def test_the_logo_draws_the_badge_with_the_dark_pill_and_the_ico_holds_six_sizes(
@@ -385,7 +495,11 @@ def test_the_logo_draws_the_badge_with_the_dark_pill_and_the_ico_holds_six_sizes
 
 def test_the_breathe_is_slow_and_stops_when_the_window_is_hidden(tmp_path, model,
                                                                  windows):
-    """The orb breathes <= 10 frames/s while visible+listening, then stops."""
+    """The orb breathes <= 10 frames/s while visible+listening, then stops.
+
+    The frame size is read from the WIDGET (`orb_core.cget("width")`), never from
+    the window's own counter: a no-op `_set_core_size` must fail here (audit m2).
+    """
     window_module = app_helpers.tray_module("window")
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
     controller = app_helpers.make_controller(path, model)
@@ -407,7 +521,7 @@ def test_the_breathe_is_slow_and_stops_when_the_window_is_hidden(tmp_path, model
         window.request("refresh")
         window.drain()
         assert window._breathe_job is not None
-        assert window._breathe_size == window_module.CORE_SIZE
+        assert window.orb_core.cget("width") == window_module.CORE_SIZE
 
         sizes = []
         for _ in range(window_module.BREATHE_FRAMES // 2):
@@ -417,13 +531,14 @@ def test_the_breathe_is_slow_and_stops_when_the_window_is_hidden(tmp_path, model
             # The replaced job is gone: `after info <id>` raises TclError.
             with pytest.raises(tkinter.TclError):
                 window.root.tk.call("after", "info", previous)
-            sizes.append(window._breathe_size)
+            sizes.append(window.orb_core.cget("width"))
         assert min(sizes) == round(window_module.CORE_SIZE * window_module.BREATHE_MIN)
+        assert max(sizes) == window_module.CORE_SIZE
 
         armed = window._breathe_job
         window.hide()                                    # close hides to tray
         assert window._breathe_job is None
-        assert window._breathe_size == window_module.CORE_SIZE
+        assert window.orb_core.cget("width") == window_module.CORE_SIZE
         jobs = window.root.tk.splitlist(window.root.tk.call("after", "info"))
         assert armed not in jobs
 
@@ -431,3 +546,48 @@ def test_the_breathe_is_slow_and_stops_when_the_window_is_hidden(tmp_path, model
         assert window._breathe_job is None
     finally:
         controller.exit()
+
+
+# ---- the generated window icon (Gate 1 note 4) ----------------------------
+
+def test_the_window_icon_is_written_once_and_its_temp_folder_is_discarded():
+    """The .ico lives in ONE temp folder per process and is removed on discard."""
+    icons = app_helpers.tray_module("icons")
+
+    first = icons.window_icon_path()
+    assert os.path.isfile(first)
+    assert icons.window_icon_path() == first          # written once, not per call
+    folder = os.path.dirname(first)
+    with Image.open(first) as handle:
+        assert handle.ico.sizes() == {(16, 16), (24, 24), (32, 32), (48, 48),
+                                      (64, 64), (256, 256)}
+
+    icons.discard_window_icon()
+    assert os.path.exists(folder) is False
+    assert icons.window_icon_path() != first          # a fresh one is drawn
+    icons.discard_window_icon()
+    icons.discard_window_icon()                       # a second discard is a no-op
+
+
+def test_the_font_family_is_not_frozen_before_a_root_exists():
+    """A `family()` call with no root must not cache the fallback (audit m6)."""
+    tokens = require_tokens()
+    repo = Path(__file__).resolve().parent.parent
+    script = ("import tkinter.font\n"
+              "import ui_theme\n"
+              "print(ui_theme.family())\n"
+              "import customtkinter\n"
+              "root = customtkinter.CTk()\n"
+              "installed = ui_theme.FONT_FAMILY.lower() in "
+              "{name.lower() for name in tkinter.font.families()}\n"
+              "print('installed' if installed else 'missing')\n"
+              "print(ui_theme.family())\n"
+              "root.destroy()\n")
+    result = subprocess.run([sys.executable, "-c", script], cwd=str(repo),
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, "the font-family check could not run"
+    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    before, installed, after = lines
+    assert before == tokens.FONT_FALLBACK             # no root yet: the fallback
+    assert after == (tokens.FONT_FAMILY if installed == "installed"
+                     else tokens.FONT_FALLBACK)       # a root was seen: no stale cache
