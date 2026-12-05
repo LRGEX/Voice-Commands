@@ -52,3 +52,17 @@
   (the app inherits the pipe). Start the real app via the Startup VBS or `Start-Process`, never through a pipe. (v0-06)
 - L30 Validate a dialog command without showing it: PowerShell `[Parser]::ParseFile` + reflection on the overload.
   Never call `MessageBox.Show` in a role run (L27). (v1-00)
+
+## retired 2026-12-05 (after v1-01b)
+- L27 Never run a command that opens GUI on the user's real desktop (`start` of a missing program, `explorer`,
+  message boxes): `start` reports a missing program as a modal dialog. The user plays games while the loop runs. Probe
+  .bat failure paths with `VCV_DRY_RUN=1` or console-only commands. (v0-06 auditor; user saw 2 dialogs)
+- L29 .bat probes: Git Bash rewrites a `/hidden` argument into a Windows path (`cmd //c Start.bat /hidden` silently
+  tests the no-arg path) — run .bat files from Python `subprocess` or PowerShell. Set `VCV_DRY_RUN=1` in the SAME call
+  as every Start.bat run (a v1-00 probe forgot it and ran the real install in a temp copy). `pause` with empty stdin
+  returns at once, so it cannot prove a "no pause" path. Patch .bat copies by bytes (CRLF). (v1-00)
+- L23 CustomTkinter 6.0.0: `CTkSwitch.toggle()` runs its command, `select()/deselect()` do not; render a self-flipping
+  widget from its own state (`widget.get()`), never from a cached snapshot (a refused toggle desyncs it).
+  `mainloop()/update()` deiconify a root: `--show` must deiconify after the loop runs. `cget("text_color")` returns a
+  (light, dark) tuple. (v0-05)
+- L34 Two WAV fixtures back to back merge into ONE utterance; put >= 1 s of silence between them. (v1-01a)

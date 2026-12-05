@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v1-01a-commands-editor ACCEPTED (5b90af9); 124/124 green; Tk-thread block 0.5-0.7 ms; one shared Model. The user's running tray app is still the v0 code (needs a restart to get the editor). Next: v1-01b-mic-picker.
+- 2026-12-05: v1-01b-mic-picker ACCEPTED (4e1b8de); 152/152 green. Spot check v0-05 done (no leak). User asleep: finish v1 to an installed, working VoiceCommands.exe unless a blocker.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -13,7 +13,7 @@
 - Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
 - Items must state: the builder never edits `CLAUDE.md` or `.forge/**` (runner-forbidden), even if a gate note allows it; docs go in the result as DOCS FOR ARCHITECT.
 - The user's tray app runs (pythonw app.py, holds the mutex). Roles must not start app.py with listening ON.
-- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04 (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
+- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04; PyInstaller 6.22.3 --user 2026-12-05 (run `py -3 -m PyInstaller`) (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
@@ -27,6 +27,10 @@
 - I5 2026-12-04 user: "Locked" — the v0/v1 roadmap above is the locked spec; later changes need the user's OK.
 - I6 2026-12-05 user, checkpoint v0.CP: "all works" (steps 1-5); the optional logout/login autostart test was NOT done.
 - I7 2026-12-05 user: "go v1". Architect split v1.1 into v1.1a (editor) + v1.1b (mic picker) for builder-run length (v0-04/05 ran ~90 min); added v1.0 fix + v1.CP. No spec change.
+- I8 2026-12-05 user: "also do the exe you have approval" — v1.2 approved (was optional).
+- I9 2026-12-05 user: "everything moves to the exe no start bat" — verdict: accept; split v1-02 (exe build + self-test + model path) and v1-03 ("Start with Windows" in the app via HKCU Run key, remove all .bat files, migrate the old VBS).
+- I10 2026-12-05 user: model bundled (self-sufficient exe; Architect recommended bundle over download) + "same as any exe app" → "approved": per-user install %LOCALAPPDATA%\Programs\VoiceCommands, Start-menu shortcut, Run-key autostart, settings stay in %APPDATA%\VoiceCommands. The Architect performs install + migration after v1-03.
+- I11 2026-12-05 user: "going to sleep, finish everything unless a blocker arrives, per rules" + "do everything necessary, I want to wake up to a working exe if no blockers".
 
 ## Decisions
 - 2026-12-04 · UI = CustomTkinter (window) + pystray (tray), run by pythonw · ~15-25 MB extra RAM (estimate), pure Python, fast to build · rejected PySide6 (~150 MB install, 60-100 MB RAM), pywebview + Flet (WebView2/Flutter runtime ~80-150 MB RAM: too heavy beside WoW). User: "approved".
@@ -51,17 +55,21 @@
 | v1.0 | item | v1-00-start-hidden-errors | v0.CP | | Start.bat in hidden (autostart) mode never waits at an invisible `pause`; errors → start-error.log + one visible message; gitignore start-error.log. Tier 1. |
 | v1.1a | item | v1-01a-commands-editor | v1.0 | | Commands tab: add / edit / delete (phrase, hotkey, confidence, cooldown), live validation incl. vocabulary; Save = atomic settings.save + listener restart. Tier 2, risk: high. |
 | v1.1b | item | v1-01b-mic-picker | v1.1a | | microphone picker (sounddevice input devices) saved as mic_device; Apply restarts the listener. Tier 1, risk: high. |
-| v1.2 | item | v1-02-exe | v1.1b | | OPTIONAL. PyInstaller one-folder build; only if the user wants it. Tier 1. |
-| v1.CP | checkpoint | | v1.1b | open | USER: add a second command in the window, use it in game; switch the mic. |
+| v1.2 | item | v1-02-exe | v1.1b | | PyInstaller one-folder build (user I8): model bundled, model path from the app folder, `--self-test`. Tier 1. |
+| v1.3 | item | v1-03-exe-startup | v1.2 | | Start with Windows in the app (HKCU Run key); remove all .bat files; migrate the old VBS (user I9). Tier 1, risk: high. |
+| v1.CP | checkpoint | | v1.3 | open | USER: the installed exe — Start menu, Start with Windows, add a second command in the window and use it in game, switch the mic. |
 
 ## Backlog
+- Real installer (Inno Setup) with an Apps & features uninstall entry (I10, later).
+- controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
+- `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Architect: run v1-01b-mic-picker, then restart the user's tray app (Exit + Start.bat via Start-Process, L28) so it runs the v1 code (user: "go v1" + "you do it", 2026-12-05).
-2. Then USER checkpoint v1.CP.
-3. Unverified: autostart at login (user skipped the optional test).
+1. Architect (user asleep, I11): run v1-02-exe, then v1-03-exe-startup.
+2. Architect after v1-03: build; install to %LOCALAPPDATA%\Programs\VoiceCommands; Start-menu shortcut; exe --self-test; stop the running pythonw tray app; start the installed exe (Start-Process, L28); enable Start with Windows (Run key) and remove the old VBS (the app's migration or by hand); verify one instance, RAM, settings kept.
+3. Then USER checkpoint v1.CP.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -73,3 +81,4 @@
 - 2026-12-05 · v0-06-startup · 105/105 pass · ~20 min wall · first-pass accept · auditor probe popped 2 GUI dialogs (L27).
 - 2026-12-05 · v1-00-start-hidden-errors · 108/108 pass · ~20 min wall · first-pass accept · builder probe ran a real Start.bat in a temp copy (disclosed, cleaned; L29).
 - 2026-12-05 · v1-01a-commands-editor · 124/124 pass · ~2 h 18 min wall · gates Opus G1 $0.62 + G2 $0.50 · 1 correction round (Tk blocked 0.35-0.57 s on a double model load). Known edge: an in-flight load for a DIFFERENT model path is reused (model_path is not editable yet).
+- 2026-12-05 · v1-01b-mic-picker · 152/152 pass · ~47 min wall · gates Opus G1 $0.52 + G2 $0.53 · 1 correction round (phrase-less warning crashed the console wrapper; refresh order unpinned).

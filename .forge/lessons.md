@@ -15,19 +15,8 @@
 - L22 Tk thread rule: only the main thread touches Tk/CustomTkinter; other threads put requests on a queue that the
   window drains with `root.after`. A guard that wraps the window's methods misses a raw `window.root.after(...)` called
   from another thread — grep every `root.` call site too. (v0-05 auditors)
-- L23 CustomTkinter 6.0.0: `CTkSwitch.toggle()` runs its command, `select()/deselect()` do not; render a self-flipping
-  widget from its own state (`widget.get()`), never from a cached snapshot (a refused toggle desyncs it).
-  `mainloop()/update()` deiconify a root: `--show` must deiconify after the loop runs. `cget("text_color")` returns a
-  (light, dark) tuple. (v0-05)
 - L24 A test that injects its own copy of a production callback does not cover the app's wiring: drive the real
   `app.py` wiring. Assert thread-rule tests AFTER the dispatcher has notified. (v0-05 auditors)
-- L27 Never run a command that opens GUI on the user's real desktop (`start` of a missing program, `explorer`,
-  message boxes): `start` reports a missing program as a modal dialog. The user plays games while the loop runs. Probe
-  .bat failure paths with `VCV_DRY_RUN=1` or console-only commands. (v0-06 auditor; user saw 2 dialogs)
-- L29 .bat probes: Git Bash rewrites a `/hidden` argument into a Windows path (`cmd //c Start.bat /hidden` silently
-  tests the no-arg path) — run .bat files from Python `subprocess` or PowerShell. Set `VCV_DRY_RUN=1` in the SAME call
-  as every Start.bat run (a v1-00 probe forgot it and ran the real install in a temp copy). `pause` with empty stdin
-  returns at once, so it cannot prove a "no pause" path. Patch .bat copies by bytes (CRLF). (v1-00)
 - L31 One shared Vosk Model (0.51 s, 121 MB): every path asks `controller._request_model`; the Tk thread never waits on
   the loader's lock. Pin "never block Tk" with a load ALREADY in flight, timing the caller and counting Model builds.
   Measure the FIRST call in a fresh process (cold `keyboard.parse_hotkey` ~110 ms). (v1-01a auditors)
@@ -35,6 +24,15 @@
   nest the public methods (deadlock). `settings.save()` uses one fixed `.tmp` name: serialise saves. (v1-01a)
 - L33 Tk finalizers: `tkinter.font.Font.__del__` makes a Tcl call on whichever thread runs GC — collect widget garbage
   on the main thread after destroying widgets. `CTkSlider.set()` does not run its command. (v1-01a)
-- L34 Two WAV fixtures back to back merge into ONE utterance; put >= 1 s of silence between them. (v1-01a)
 - L35 Pin the PRODUCTION wiring (app.py → build_listener(model=…)), not only an injected factory; re-check an editor's
   target at Save time (the list can change under an open form). (v1-01a auditor)
+- L36 A measured number in a result names its conditions (model loaded? listening? cold/warm). Never use
+  `start`/GUI or a real Start.bat run in a role (old L27/L29, archived). (spot check v0-05)
+- L37 Audio on this PC: only MME (and DirectSound) accept 16000 Hz/1 ch/int16; WASAPI and WDM-KS refuse. MME cuts
+  device names to 31 chars; one mic appears on 4 host APIs, so look names up on MME only. `import sounddevice` costs
+  ~237 ms (Pa_Initialize) — never import it lazily in a Tk callback. Hot-plug needs `sd._terminate()`+`_initialize()`
+  with no open stream. (v1-01b)
+- L38 A new or OPTIONAL key in an event schema is traced through EVERY consumer (grep `event[`): the phrase-less mic
+  warning crashed `discord_clip_voice.py`. Use `event.get(...)`. (v1-01b auditors)
+- L39 When a gate names an ORDER (stop → re-init → read → restart), record the state AT the guarded call and count the
+  API calls; mutate each clause in a temp worktree before accepting. (v1-01b auditors)
