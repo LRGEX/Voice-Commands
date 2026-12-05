@@ -54,6 +54,7 @@ TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_i
 # `HKCU\Software\VoiceCommandsTest\...` (autostart.py takes key_path /
 # value_name), and a tmp folder for the old Startup .vbs.
 REAL_RUN_KEYS = ("currentversion\\run", "currentversion\\runonce")
+CHILD_KEY_WRITES = ("DeleteKey", "DeleteKeyEx")   # these NAME the key they write
 
 
 def real_startup_folder():
@@ -90,6 +91,10 @@ def no_real_autostart(monkeypatch):
     OpenKey/CreateKeyEx are remembered (and kept alive, so their identity cannot
     be reused), so a write is allowed only through a handle the guard itself
     opened for a non-Run key; a write straight on HKEY_CURRENT_USER is refused.
+    A DeleteKey/DeleteKeyEx NAMES the child key, so the name is checked too
+    (an ancestor handle such as the Software key plus the real Run key would
+    otherwise slip through), and open()/rmtree()/move() inside the real
+    Startup folder are refused as well (audit v1-03, minor 2).
     """
     import winreg
 
@@ -105,13 +110,21 @@ def no_real_autostart(monkeypatch):
             return handle
         return wrapper
 
-    def guarded_write(original):
+    def guarded_write(original, name):
         def wrapper(key, *args, **kwargs):
             sub_key = opened.get(id(key))
             if sub_key is None:
                 raise AssertionError(
                     "a test wrote the registry through a handle the guard did "
                     "not open (an autostart test must pass its own key_path)")
+            if name in CHILD_KEY_WRITES:
+                # DeleteKey/DeleteKeyEx name the CHILD key, so a handle on a
+                # harmless ancestor (HKCU\Software) plus the real Run key as the
+                # name would delete the real key unguarded.
+                child = args[0] if args else kwargs.get("sub_key")
+                if _is_real_run_key(child):
+                    raise AssertionError(
+                        f"a test deleted the real autostart key: {child}")
             if _is_real_run_key(sub_key):
                 raise AssertionError(
                     f"a test wrote the real autostart key: {sub_key}")
@@ -135,15 +148,40 @@ def no_real_autostart(monkeypatch):
             return original(src, dst, *args, **kwargs)
         return wrapper
 
+    def guarded_open(original):
+        def wrapper(file, mode="r", *args, **kwargs):
+            writing = any(flag in str(mode) for flag in "wax+")
+            if writing and _is_real_startup_path(file, folder):
+                raise AssertionError(
+                    f"a test wrote the real Startup folder: {file}")
+            return original(file, mode, *args, **kwargs)
+        return wrapper
+
+    def guarded_tree(original):
+        def wrapper(path, *args, **kwargs):
+            if _is_real_startup_path(path, folder):
+                raise AssertionError(
+                    f"a test wrote the real Startup folder: {path}")
+            return original(path, *args, **kwargs)
+        return wrapper
+
     for name in ("OpenKey", "CreateKey", "CreateKeyEx"):
         monkeypatch.setattr(winreg, name, tracked(getattr(winreg, name)))
     for name in ("SetValue", "SetValueEx", "DeleteValue", "DeleteKey",
                  "DeleteKeyEx"):
-        monkeypatch.setattr(winreg, name, guarded_write(getattr(winreg, name)))
+        monkeypatch.setattr(winreg, name,
+                            guarded_write(getattr(winreg, name), name))
     for name in ("remove", "unlink"):
         monkeypatch.setattr(os, name, guarded_remove(getattr(os, name)))
     for name in ("rename", "replace"):
         monkeypatch.setattr(os, name, guarded_relocate(getattr(os, name)))
+    import builtins
+    import io
+    import shutil
+    for module in (builtins, io):
+        monkeypatch.setattr(module, "open", guarded_open(module.open))
+    monkeypatch.setattr(shutil, "rmtree", guarded_tree(shutil.rmtree))
+    monkeypatch.setattr(shutil, "move", guarded_relocate(shutil.move))
     yield
 
 

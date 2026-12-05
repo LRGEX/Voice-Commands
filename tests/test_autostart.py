@@ -264,3 +264,30 @@ def test_the_guard_refuses_a_write_to_the_real_startup_folder():
         os.remove(target)
     with pytest.raises(AssertionError):
         os.rename(target, target + ".moved")
+
+def test_the_guard_checks_the_key_name_a_deletekey_names():
+    """N4 is literal: an ancestor handle + the real Run key NAME is refused too.
+
+    Without the name check `DeleteKey(<handle at HKCU\\Software>, <the real Run
+    key>)` deletes the real key while the opened handle itself looks harmless.
+    """
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software", 0,
+                        winreg.KEY_READ) as key:
+        with pytest.raises(AssertionError):
+            winreg.DeleteKey(key, r"Microsoft\Windows\CurrentVersion\Run")
+
+
+def test_the_guard_refuses_a_file_write_in_the_real_startup_folder():
+    """N4: open() and rmtree() inside the real Startup folder trip the guard.
+
+    The paths only ever exist for the guard, so a broken guard cannot damage the
+    user's Startup folder: the folder itself is a directory (open() would raise,
+    never create) and the rmtree target does not exist.
+    """
+    import shutil
+
+    real = conftest.real_startup_folder()
+    with pytest.raises(AssertionError):
+        open(real, "w")                     # without the guard: a real OSError
+    with pytest.raises(AssertionError):
+        shutil.rmtree(os.path.join(real, "no-such-dir-v1-03"))
