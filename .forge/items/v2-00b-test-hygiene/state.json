@@ -1,0 +1,137 @@
+{
+  "state": "accepted",
+  "tier": 0,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-05T12:10:15.772Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-05T12:10:15.776Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-05T12:10:15.843Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 85f840c45771c800fb3f9e03485c299cccfd2f9c"
+    },
+    {
+      "ts": "2026-12-05T12:10:15.849Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T12:10:15.851Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 39bf0607c3bfd3e81c55085953ae18ab94a24d87138d6c83c56af1c9dcae4154"
+    },
+    {
+      "ts": "2026-12-05T12:19:24.087Z",
+      "from": "investigating",
+      "to": "building",
+      "why": "tier 0: no gates, straight to builder"
+    },
+    {
+      "ts": "2026-12-05T12:19:24.117Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 85f840c45771c800fb3f9e03485c299cccfd2f9c"
+    },
+    {
+      "ts": "2026-12-05T12:19:24.149Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 02-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T12:19:24.152Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 39bf0607c3bfd3e81c55085953ae18ab94a24d87138d6c83c56af1c9dcae4154"
+    },
+    {
+      "ts": "2026-12-05T12:34:41.816Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-05T12-19-24-518Z_01a24625-12e5-7615-9fe0-9a5038fe5c1c.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-05T12:34:41.913Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T12:34:41.914Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 39bf0607c3bfd3e81c55085953ae18ab94a24d87138d6c83c56af1c9dcae4154"
+    },
+    {
+      "ts": "2026-12-05T12:49:54.568Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-05T12-34-42-298Z_01a24633-13fa-755f-9598-ed3ca7cf8fb3.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-05T12:49:54.664Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 04-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T12:49:54.666Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 39bf0607c3bfd3e81c55085953ae18ab94a24d87138d6c83c56af1c9dcae4154"
+    },
+    {
+      "ts": "2026-12-05T12:57:52.884Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 85f840c45771c800fb3f9e03485c299cccfd2f9c..87e804cece3fd4abed9bbb3429a8372f68c4e78c (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-05T12:57:53.053Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 87e804cece3fd4abed9bbb3429a8372f68c4e78c"
+    },
+    {
+      "ts": "2026-12-05T12:57:53.059Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-05T12:57:53.060Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 39bf0607c3bfd3e81c55085953ae18ab94a24d87138d6c83c56af1c9dcae4154"
+    },
+    {
+      "ts": "2026-12-05T13:04:24.422Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (07, 1 command)"
+    },
+    {
+      "ts": "2026-12-05T13:04:24.451Z",
+      "from": "auditing",
+      "to": "accepted",
+      "why": "tier 0 audit ACCEPT"
+    }
+  ]
+}
