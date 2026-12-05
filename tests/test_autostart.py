@@ -371,11 +371,12 @@ def test_the_guard_checks_the_key_name_a_deletekey_names(autostart_test_key):
 
 
 def test_the_guard_refuses_a_file_write_in_the_real_startup_folder():
-    """N4: open() and rmtree() inside the real Startup folder trip the guard.
+    """N4: every write form inside the real Startup folder trips the guard.
 
     The paths only ever exist for the guard, so a broken guard cannot damage the
-    user's Startup folder: the folder itself is a directory (open() would raise,
-    never create) and the rmtree target does not exist.
+    user's Startup folder: the folder itself is a directory (open() / os.open()
+    would raise, never write; os.mkdir would raise, never create) and the
+    rmtree/mkdir targets do not exist.
     """
     import shutil
 
@@ -384,3 +385,9 @@ def test_the_guard_refuses_a_file_write_in_the_real_startup_folder():
         open(real, "w")                     # without the guard: a real OSError
     with pytest.raises(AssertionError):
         shutil.rmtree(os.path.join(real, "no-such-dir-v1-03"))
+    with pytest.raises(AssertionError):
+        os.open(real, os.O_WRONLY | os.O_CREAT)
+    with pytest.raises(AssertionError):
+        os.mkdir(os.path.join(real, "no-such-dir-v1-03"))
+    with pytest.raises(AssertionError):
+        os.makedirs(os.path.join(real, "no-such-dir-v1-03", "deeper"))

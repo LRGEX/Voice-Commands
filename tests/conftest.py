@@ -93,8 +93,9 @@ def no_real_autostart(monkeypatch):
     opened for a non-Run key; a write straight on HKEY_CURRENT_USER is refused.
     A DeleteKey/DeleteKeyEx NAMES the child key, so the name is checked too
     (an ancestor handle such as the Software key plus the real Run key would
-    otherwise slip through), and open()/rmtree()/move() inside the real
-    Startup folder are refused as well (audit v1-03, minor 2).
+    otherwise slip through), and every write into the real Startup folder is
+    refused: os.remove/unlink, os.rename/replace, os.open with write flags,
+    os.mkdir, open(), shutil.rmtree() and shutil.move() (audit v1-03, minor 2).
     """
     import winreg
 
@@ -165,6 +166,25 @@ def no_real_autostart(monkeypatch):
             return original(path, *args, **kwargs)
         return wrapper
 
+    def guarded_os_open(original):
+        def wrapper(path, flags, *args, **kwargs):
+            writing = bool(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT
+                                    | os.O_APPEND | os.O_TRUNC))
+            if writing and _is_real_startup_path(path, folder):
+                raise AssertionError(
+                    f"a test wrote the real Startup folder: {path}")
+            return original(path, flags, *args, **kwargs)
+        return wrapper
+
+    def guarded_mkdir(original):
+        """os.mkdir and, through it, os.makedirs and pathlib.Path.mkdir."""
+        def wrapper(path, *args, **kwargs):
+            if _is_real_startup_path(path, folder):
+                raise AssertionError(
+                    f"a test wrote the real Startup folder: {path}")
+            return original(path, *args, **kwargs)
+        return wrapper
+
     for name in ("OpenKey", "CreateKey", "CreateKeyEx"):
         monkeypatch.setattr(winreg, name, tracked(getattr(winreg, name)))
     for name in ("SetValue", "SetValueEx", "DeleteValue", "DeleteKey",
@@ -173,6 +193,8 @@ def no_real_autostart(monkeypatch):
                             guarded_write(getattr(winreg, name), name))
     for name in ("remove", "unlink"):
         monkeypatch.setattr(os, name, guarded_remove(getattr(os, name)))
+    monkeypatch.setattr(os, "mkdir", guarded_mkdir(os.mkdir))
+    monkeypatch.setattr(os, "open", guarded_os_open(os.open))
     for name in ("rename", "replace"):
         monkeypatch.setattr(os, name, guarded_relocate(getattr(os, name)))
     import builtins
