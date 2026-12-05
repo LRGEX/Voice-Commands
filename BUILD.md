@@ -54,7 +54,7 @@ dist\VoiceCommands\VoiceCommands.exe --self-test --report "%TEMP%\vcv-self-test.
 Exit code 0 means every check passed. The report lists one line per check:
 
 ```
-OK imports -- 8 modules
+OK imports -- 10 modules
 OK settings -- C:\Users\...\settings.json (1 command(s))
 OK model -- C:\Users\...\dist\VoiceCommands\vosk-model-small-en-us-0.15
 OK grammar -- 1 phrase(s) + [unk]
@@ -64,6 +64,9 @@ OK tray -- pystray 64x64 icon image
 OK autostart -- Software\Microsoft\Windows\CurrentVersion\Run VoiceCommands: on
 RESULT: ok
 ```
+
+The report's header names the build: `version: 2.0.0` comes from `version.py`, the
+single version number (the installer takes it from the same place).
 
 The `autostart` line READS the user's `Run` value (and says whether it points at
 this .exe); the self-test never writes the registry and never runs the migration.
@@ -83,6 +86,49 @@ VCV_BUILD_TEST=1 py -3 -m pytest -q -m slow
 It builds into a temporary folder, runs the exe's self-test from another working
 directory, deletes the temporary `dist`/`build` folders and prints the frozen
 folder's size.
+
+## The installer (`VoiceCommandsSetup-<version>.exe`)
+
+One per-user Inno Setup 6 package: no admin, `%LOCALAPPDATA%\Programs\VoiceCommands`,
+one Start-menu shortcut, one Apps & features entry.
+
+```
+py -3 build_installer.py
+```
+
+It runs `build_exe.py` first, then Inno's compiler with the version from
+`version.py`, and prints the setup path and size.
+
+```
+dist\VoiceCommands\                      the app (unchanged)
+dist\VoiceCommandsSetup-2.0.0.exe         the installer (~62 MB, ~45 s to compile)
+```
+
+- **Script:** `installer\VoiceCommands.iss`. It holds no version literal: it needs
+  `AppVersion` and `build_installer.py` always passes `/DAppVersion=`.
+- **Compiler:** `ISCC.exe` is found via `--iscc`, the `ISCC` environment variable,
+  `PATH`, or the per-user default `%LOCALAPPDATA%\Programs\Inno Setup 6\`. A `/D`
+  value may not contain a space (Inno's own limit), so `build_installer.py`
+  refuses one with a clear message.
+- **Running app:** before any file is replaced (install/upgrade) and before the
+  files are removed (uninstall), Setup runs `<install dir>\VoiceCommands.exe
+  --quit` and waits for it. `--quit` asks the running instance to leave through
+  its own Exit path (listener joined, window destroyed, lock released) and
+  returns 0 once the app is gone; with no instance it returns 0 at once. An
+  upgrade from a build without `--quit` returns 2, which Setup logs and ignores.
+- **Uninstall:** removes the shortcut, the install folder and the `VoiceCommands`
+  value from `HKCU\...\CurrentVersion\Run` (only that value; installing creates
+  no Run value -- "Start with Windows" stays the app's own switch), and asks
+  "Also delete your settings?" (default **No**). `/SILENT` and `/VERYSILENT`
+  answer No without asking, so settings survive a silent uninstall.
+- **Tested:** `tests/test_installer.py`. The fast tests parse the script and
+  compare `version.py`, the `/DAppVersion=` call and the self-test header; the
+  slow test
+  (`VCV_BUILD_TEST=1 py -3 -m pytest -q -m slow`) builds the app and the setup
+  and runs a SILENT install + uninstall into a temp folder with a test-only
+  AppId, Run value, quit event and shortcut/settings folders, then proves the
+  user's real Run values, Apps & features entries, Start-menu folder and settings
+  folder are unchanged.
 
 ## Why the model is copied, not bundled
 
