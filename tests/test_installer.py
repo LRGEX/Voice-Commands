@@ -218,7 +218,9 @@ def real_state():
         "run": run_key_values(),
         "uninstall": uninstall_subkeys(),
         "programs": listing(appdata_folder(r"Microsoft\Windows\Start Menu\Programs")),
-        "desktop": listing(os.path.join(os.environ.get("USERPROFILE", ""), "Desktop")),
+        "desktop": [listing(os.path.join(os.environ.get("USERPROFILE", ""), "Desktop")),
+                    listing(os.path.join(os.environ.get("USERPROFILE", ""), "OneDrive",
+                                         "Desktop"))],
         "settings": listing(appdata_folder(settings.SETTINGS_FOLDER)),
     }
 
