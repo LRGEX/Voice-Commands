@@ -198,6 +198,7 @@ SETTINGS_HELP = ("Speak to test. The bar should move; the app listens only for "
 AUTOSTART_SUBTITLE = "Runs in the tray after you sign in"
 SOUND_TITLE = "Sound on trigger"
 SOUND_SUBTITLE = "A short click when a command fires"
+SOUND_TEST = "Test"                 # v2-07: hear the cue once
 APPEARANCE_TITLE = "Appearance"
 ABOUT_VERSION_TITLE = "Version"
 ABOUT_MODEL_TITLE = "Speech model"
@@ -899,6 +900,15 @@ class StatusWindow:
             command=self._on_sound_switch)
         self.sound_switch.grid(row=0, column=1, rowspan=2, sticky="e",
                                padx=(12, 0))
+        # v2-07: hear the cue once, through the SAME player on `vcv-sound`.
+        self.sound_test_button = ctk.CTkButton(
+            sound_row, text=SOUND_TEST, width=52, height=28,
+            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self._on_sound_test)
+        self.sound_test_button.grid(row=0, column=2, rowspan=2, sticky="e",
+                                    padx=(8, 0))
         self.sound_notice_label = ctk.CTkLabel(
             general, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
@@ -2759,12 +2769,30 @@ class StatusWindow:
                 self._render_sound_message(SOUND_NOT_SAVED)
             else:
                 self._render_sound_message("")
+        # v2-07: a Test press that could not play explains itself in this row.
+        # The `vcv-sound` thread only assigns it; reading and clearing it here
+        # costs no poll (every repaint calls this).
+        if self.controller.sound_test_error is not None:
+            failure = self.controller.sound_test_error
+            self.controller.sound_test_error = None
+            self._render_sound_message(failure)
         wanted = 1 if state["sound_on_trigger"] else 0
         if self.sound_switch.get() != wanted:
             if wanted:
                 self.sound_switch.select()
             else:
                 self.sound_switch.deselect()
+
+    def _on_sound_test(self):
+        """The Test button: play the cue once on the controller's thread.
+
+        Nothing is saved and nothing is read: it works with the switch on or
+        off. `test_sound()` starts the `vcv-sound` thread, so this returns at
+        once and Tk never waits for the blocking SND_MEMORY call.
+        """
+        self._assert_main_thread()
+        self._render_sound_message("")
+        self.controller.test_sound()
 
     def _render_sound_message(self, message):
         self._assert_main_thread()

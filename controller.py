@@ -149,6 +149,10 @@ class AppController:
         self._sound = sounds.SoundPlayer()
         self._sound_error_logged = False
         self.sound_on_trigger = False
+        # The Settings tab's Test button (v2-07): set by the `vcv-sound` thread
+        # that play failed on, read and cleared by the window's render. A plain
+        # attribute under no lock: the window shows the latest one and moves on.
+        self.sound_test_error = None
         self._dispatcher = threading.Thread(target=self._dispatch,
                                             name=DISPATCH_THREAD, daemon=True)
         self._dispatcher.start()
@@ -699,14 +703,33 @@ class AppController:
         # (this event arrives before that change is made). "ignored" only adds a
         # history row (v0-05); the run keeps listening.
 
-    def _play_click(self):
-        """On `vcv-sound`: the click; a broken sound device is logged once."""
+    def _play_click(self, report=False):
+        """On `vcv-sound`: the cue; a broken sound device is logged once.
+
+        `report=True` is the Settings tab's Test button (v2-07): its failure
+        goes to `sound_test_error` so the row can explain it, instead of the
+        fire path's once-logged error line.
+        """
         try:
             self._sound.play_click()
         except Exception as exc:              # noqa: BLE001 - never on the UI path
-            if not self._sound_error_logged:
+            if report:
+                self.sound_test_error = f"sound: {exc}"
+                self._notify()
+            elif not self._sound_error_logged:
                 self._sound_error_logged = True
                 self.errors.append(f"sound: {exc}")
+
+    def test_sound(self):
+        """Play the cue once for the Settings tab (v2-07); safe from the Tk click.
+
+        The SAME player on its own `vcv-sound` daemon thread, so neither the
+        switch nor the saved setting is read (a Test works while it is off) and
+        `play_click()`'s blocking SND_MEMORY call never runs on Tk's thread.
+        """
+        self.sound_test_error = None
+        threading.Thread(target=self._play_click, name=SOUND_THREAD,
+                         kwargs={"report": True}, daemon=True).start()
 
     def _remember(self, phrase, hotkey, confidence, outcome):
         """One bounded history row, under the lock snapshot() reads with."""

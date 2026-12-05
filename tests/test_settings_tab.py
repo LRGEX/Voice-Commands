@@ -10,6 +10,7 @@ assertion (L18), never as a load error.
 import json
 import os
 import threading
+import time
 
 import pytest
 
@@ -22,6 +23,7 @@ ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3}]
 SETTINGS_API = ("mic_menu", "mic_refresh_button", "settings_level_bar",
                 "settings_level_db_label", "sound_switch", "sound_notice_label",
+                "sound_test_button",
                 "about_version_label", "about_model_label", "about_path_label",
                 "open_settings_button", "settings_file", "settings_titles",
                 "setting_rows", "theme_selector", "autostart_switch")
@@ -37,13 +39,30 @@ def write_settings(path, commands=None, **extra):
 def written(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
-
 def require_settings(window):
     """The window with the Settings tab, or a plain assertion (L18)."""
     for name in SETTINGS_API:
         if not hasattr(window, name):
             pytest.fail("the Settings tab is not built yet", pytrace=False)
     return window
+
+
+class RecordingSoundPlayer:
+    """The injected player (L27): records the thread and can sleep or refuse."""
+
+    def __init__(self, sleep=0.0, error=None):
+        self.calls = 0
+        self.threads = []
+        self.sleep = sleep
+        self.error = error
+
+    def play_click(self):
+        self.calls += 1
+        self.threads.append(threading.current_thread().name)
+        if self.sleep:
+            time.sleep(self.sleep)
+        if self.error is not None:
+            raise self.error
 
 
 def open_settings_tab(window):
@@ -209,6 +228,91 @@ def test_a_sound_pick_over_a_broken_file_is_put_back_and_explained(
         assert window.sound_notice_label.cget("text") == (
             window_module.SOUND_BROKEN_SETTINGS)
         assert path.read_text(encoding="utf-8") == "{not json"
+    finally:
+        controller.exit()
+
+
+# ---- the Test button (v2-07) --------------------------------------------
+
+def test_the_sound_test_button_plays_the_cue_once_off_the_tk_thread(
+        tmp_path, model, windows):
+    """One press, one player call on `vcv-sound` -- with the switch OFF.
+
+    The Test button reads no setting at all: it works whether the switch is on
+    or off (the file here holds the default, false), and the blocking
+    SND_MEMORY call happens on the controller's own thread, never on Tk's.
+    """
+    path = write_settings(tmp_path / "settings.json")      # sound_on_trigger off
+    controller = app_helpers.make_controller(path, model)
+    player = RecordingSoundPlayer()
+    controller.use_sound_player(player)
+    window = windows(controller)
+    try:
+        require_settings(window)
+        open_settings_tab(window)
+        window.drain()
+        assert window.sound_switch.get() == 0
+        assert window.sound_test_button.cget("text") == "Test"
+
+        window._on_sound_test()                  # what a real press runs
+
+        assert app_helpers.wait_until(lambda: player.calls > 0, timeout=5), (
+            "the Test button played nothing")
+        time.sleep(0.2)                          # room for a second, wrong, call
+        assert player.calls == 1
+        assert player.threads == ["vcv-sound"]
+        assert threading.main_thread().name not in player.threads
+    finally:
+        controller.exit()
+
+
+def test_a_failed_sound_test_explains_itself_in_the_sound_notice(
+        tmp_path, model, windows):
+    """A refusing player: the row's own notice carries the reason, once."""
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = app_helpers.make_controller(path, model)
+    player = RecordingSoundPlayer(error=RuntimeError("no sound device"))
+    controller.use_sound_player(player)
+    window = windows(controller)
+    try:
+        require_settings(window)
+        open_settings_tab(window)
+        window.drain()
+        assert window.sound_notice_label.cget("text") == ""
+
+        window._on_sound_test()
+
+        assert app_helpers.wait_until(
+            lambda: controller.sound_test_error is not None, timeout=5)
+        window.drain()
+        assert window.sound_notice_label.cget("text") == "sound: no sound device"
+        assert controller.sound_test_error is None       # shown, then cleared
+    finally:
+        controller.exit()
+
+
+def test_the_sound_test_button_never_blocks_the_tk_thread(tmp_path, model,
+                                                          windows):
+    """A 1 s player: the press returns at once and Tk keeps painting."""
+    path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
+    controller = app_helpers.make_controller(path, model)
+    player = RecordingSoundPlayer(sleep=1.0)
+    controller.use_sound_player(player)
+    window = windows(controller)
+    try:
+        require_settings(window)
+        open_settings_tab(window)
+        window.drain()
+
+        started = time.monotonic()
+        window._on_sound_test()
+        elapsed = time.monotonic() - started
+
+        assert elapsed < 0.25, f"the press waited {elapsed:.2f}s on Tk"
+        assert app_helpers.wait_until(lambda: player.calls > 0, timeout=5)
+        assert player.threads == ["vcv-sound"]
+        window.drain()                           # Tk is still usable meanwhile
+        assert window.sound_test_button.cget("text") == "Test"
     finally:
         controller.exit()
 

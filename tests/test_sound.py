@@ -14,6 +14,7 @@ note), so `SoundPlayer.play_click()` is a BLOCKING call and the controller must
 run it on its own thread. The sleeping-player test measures that.
 """
 
+import array
 import json
 import threading
 import time
@@ -217,8 +218,15 @@ def test_a_player_error_is_logged_once_and_never_breaks_the_dispatch(
 
 # ---- the WAV itself ------------------------------------------------------
 
-def test_the_generated_click_is_a_valid_wav():
-    """~30 ms of mono 16-bit audio at the listener's rate, parseable by `wave`."""
+def test_V2_07_SOUND_REG_the_cue_is_a_valid_wav_of_at_least_120_ms():
+    """REGRESSION: V2_07_SOUND_REG - a fired cue the user can actually hear.
+
+    Measured on the user's PC (2026-12-05): the v2-04 cue (30 ms, 1 kHz,
+    exp(-40t)) returned from PlaySound with no error and was NOT heard, while a
+    400 ms 1 kHz tone at peak 0.5 played on the same endpoint WAS. Silence is
+    not an error path here, so the cue is pinned by LENGTH: >= 120 ms, still a
+    valid mono 16-bit WAV at the listener's rate, parseable by `wave`.
+    """
     sounds = app_helpers.tray_module("sounds")
     data = sounds.click_wav()
 
@@ -228,5 +236,32 @@ def test_the_generated_click_is_a_valid_wav():
         assert handle.getframerate() == sounds.SAMPLE_RATE
         frames = handle.getnframes()
     duration_ms = frames / sounds.SAMPLE_RATE * 1000
-    assert 20 <= duration_ms <= 60, f"the click is {duration_ms:.0f} ms"
+    assert duration_ms >= 120.0, f"the cue is only {duration_ms:.1f} ms"
     assert len(data) == 44 + frames * 2        # the canonical WAV header is 44 B
+
+
+def test_the_cue_has_no_click_at_its_edges_and_a_mid_peak():
+    """Edges below 5% of full scale, peak 0.4-0.8: a blip, not a pop.
+
+    The EDGES are asserted first on purpose: the old 30 ms cue already peaked at
+    0.495 (measured by the investigator), so the peak range alone passes on the
+    defect. A 5 ms LINEAR fade fails the edge bound at 6.4% FS; the raised-cosine
+    fade this cue uses measures below it.
+    """
+    sounds = app_helpers.tray_module("sounds")
+    data = sounds.click_wav()
+
+    with wave.open(io.BytesIO(data), "rb") as handle:
+        frames = handle.getnframes()
+        samples = array.array("h", handle.readframes(frames))
+    assert len(samples) == frames
+    full_scale = 32767
+    one_ms = max(1, round(sounds.SAMPLE_RATE * 0.001))
+
+    head = max(abs(value) for value in samples[:one_ms]) / full_scale
+    tail = max(abs(value) for value in samples[-one_ms:]) / full_scale
+    assert head < 0.05, f"the cue starts at {head:.1%} of full scale"
+    assert tail < 0.05, f"the cue ends at {tail:.1%} of full scale"
+
+    peak = max(abs(value) for value in samples) / full_scale
+    assert 0.4 <= peak <= 0.8, f"the cue peaks at {peak:.2f} of full scale"
