@@ -87,7 +87,7 @@
 
 ## Next action
 HANDOFF (user 2026-12-05: "wrap up … new session and a restart. Then … the level meter, the minor backlog item, and the release to main"):
-1. USER restarts the PC. Architect then verifies autostart at login (never tested): one VoiceCommands.exe running from %LOCALAPPDATA%\Programs\VoiceCommands, started at login time; tray icon present (user confirms by eye).
+1. DONE 2026-12-05 (Architect, after the user's restart): boot 23:41:29, logon 23:41:53; ONE VoiceCommands.exe (pid 27552) from %LOCALAPPDATA%\Programs\VoiceCommands, parent explorer, started 23:42:57. Autostart at login works. Tray icon by eye: ask the user.
 2. Level meter smoothness (v3 candidate): the meter updates ~2/s because the mic block is 0.5 s (listener blocksize 8000, frozen recognition plumbing since v0). Option: smaller blocks (e.g. 1600 = 0.1 s) — changes how audio reaches Vosk, so it needs the user's explicit OK + a recognition re-test (real-model WAV tests + the user in game). Alternative with NO recognition change: split each 0.5 s chunk into sub-block levels and replay them on the UI side at 10/s (smooth but 0.5 s delayed). Present both; the user decides.
 3. Minor backlog (v2-04 auditor 06): a failed mic-change save shows its error on the Commands tab, not Settings. Tier-1 item.
 4. Release to main: needs the user's explicit OK. Then merge dev → main (fast-forward or merge commit, no force), tag v2.0.0, push; consider making `main` the GitHub default branch (today `dev` is default).
