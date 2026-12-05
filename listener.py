@@ -65,11 +65,18 @@ READ_TIMEOUT = 0.25
 MIC_BLOCKSIZE = 8000                   # frames per mic callback (16000 int16 bytes)
 END_OF_AUDIO = object()                # sentinel: the injected source is exhausted
 
-# The one host API the picker lists and the resolver searches: this PC's MME
-# (sd.default.hostapi), the family `device=None` already opens. Measured here:
-# its every input accepts 16000 Hz / 1 ch / int16, while WASAPI refuses the rate
-# ("Invalid sample rate [-9997]") and WDM-KS the format ([-9994]).
-INPUT_HOST_API = sd.default.hostapi
+
+def input_host_api():
+    """The one host API the picker lists and the resolver searches: this PC's MME.
+
+    Read on demand, never at import: `sd.default.hostapi` ends in
+    `Pa_GetDefaultHostApi` + `_check` (sounddevice.py:2238-2240), which raises on
+    a machine that has no host API at all -- an import-time failure there would
+    stop the whole app before it could show the problem. Measured here: every
+    input of this host API accepts 16000 Hz / 1 ch / int16, while WASAPI refuses
+    the rate ("Invalid sample rate [-9997]") and WDM-KS the format ([-9994]).
+    """
+    return sd.default.hostapi
 
 
 @dataclasses.dataclass(frozen=True)
@@ -100,9 +107,9 @@ def default_commands():
 
 
 def _input_devices():
-    """(index, name) of every input device of INPUT_HOST_API, in list order."""
+    """(index, name) of every input device of input_host_api(), in list order."""
     devices = []
-    for index in sd.query_hostapis(INPUT_HOST_API)["devices"]:
+    for index in sd.query_hostapis(input_host_api())["devices"]:
         info = sd.query_devices(index)
         if info["max_input_channels"] > 0:
             devices.append((index, info["name"]))
@@ -110,7 +117,7 @@ def _input_devices():
 
 
 def input_device_names():
-    """The input device NAMES of INPUT_HOST_API, each name once.
+    """The input device NAMES of input_host_api(), each name once.
 
     MME truncates a name to 31 characters, so two identical microphones can
     share one name; the first match in list order wins, here and in the resolver.
@@ -127,7 +134,7 @@ def resolve_input_device(mic_device):
 
     None -> the Windows default (device=None, unchanged). An int is the legacy
     index: honoured on any host API while it is an input device. A str is an
-    exact input device NAME of INPUT_HOST_API -- first match in list order, so
+    exact input device NAME of input_host_api() -- first match in list order, so
     two microphones truncated to the same 31-character name pick the first.
     """
     if mic_device is None:
@@ -168,8 +175,9 @@ class Listener:
       {"type": "triggered", "phrase": str, "hotkey": str, "confidence": float}
       {"type": "ignored", "phrase": str, "hotkey": str, "confidence": float,
        "reason": "low-confidence" | "cooldown"}
-      {"type": "warning", "phrase": str, "message": str}   (phrase with a word
-       this model does not know: left out of the grammar)
+      {"type": "warning", "phrase": str | absent, "message": str}   (a
+       phrase with a word this model does not know: left out of the grammar;
+       the microphone warning has no phrase at all)
       {"type": "error", "message": str}
       {"type": "stopped"}                (always the last event of a run)
 

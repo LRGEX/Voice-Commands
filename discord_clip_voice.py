@@ -64,7 +64,13 @@ def main(settings_path=None, lock_name=None):
                                         for command in event["commands"])
                     print(f"Listening for {listing}... (Ctrl+C to quit)")
                 elif kind == "warning":
-                    print(f'Skipped "{event["phrase"]}": {event["message"]}')
+                    # Not every warning names a command: the microphone warning
+                    # has no "phrase" (the tray's controller reads it the same way).
+                    phrase = event.get("phrase")
+                    if phrase is None:
+                        print(f"Warning: {event['message']}")
+                    else:
+                        print(f'Skipped "{phrase}": {event["message"]}')
                 elif kind == "triggered":
                     print(f'Clipped! "{event["phrase"]}" -> {event["hotkey"]} '
                           f"(confidence {event['confidence']:.2f})")

@@ -22,17 +22,23 @@ plain assertion ("not built yet"), never as a load error (L18).
 
 import json
 import queue
+import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 import sounddevice as sd
 
 import app_helpers
 import controller as controller_module
+import discord_clip_voice
 import editor_helpers
 import listener
 import settings
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 MIC_DEFAULT = "Windows default"
 ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
@@ -71,6 +77,24 @@ def input_device_names():
     if names is None:
         pytest.fail("the microphone picker is not built yet", pytrace=False)
     return names()
+
+
+def input_host_api():
+    """`listener.input_host_api()` with an L18 guard."""
+    accessor = getattr(listener, "input_host_api", None)
+    if accessor is None:
+        pytest.fail("the microphone picker is not built yet", pytrace=False)
+    return accessor()
+
+
+def wait_for_refresh(window, timeout=30.0):
+    """Drain the main thread until Refresh's result arrived and was painted."""
+    def finished():
+        window.drain()
+        return window.refreshing is False
+
+    assert app_helpers.wait_until(finished, timeout=timeout, step=0.02), (
+        "the device refresh never finished")
 
 
 def resolve_input_device(mic_device):
@@ -283,15 +307,7 @@ def test_the_picker_lists_the_default_and_every_input_name_once(tmp_path, model,
         window.show_commands_tab()
         require_picker(window)
 
-        # The picker reads the list on the Tk thread: measured, the first
-        # query_devices() costs 0.2 ms (sounddevice's 262 ms import is paid when
-        # listener.py is imported, never in a Tk callback), so the call must stay
-        # well under the 100 ms budget (L31).
-        began = time.perf_counter()
         names_read = input_device_names()
-        enum_ms = (time.perf_counter() - began) * 1000
-        assert enum_ms < 100, f"enumeration took {enum_ms:.0f} ms"
-
         values = list(window.mic_menu.cget("values"))
 
         assert values[0] == MIC_DEFAULT
@@ -480,9 +496,9 @@ def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, wind
         assert app_helpers.wait_until(refreshed, timeout=15.0, step=0.02)
         assert click_ms < 100, f"the Refresh click blocked the Tk thread {click_ms:.0f} ms"
         assert longest[0] < 100, f"a drain blocked the Tk thread {longest[0]:.0f} ms"
-        # _terminate() + _initialize() balance out: sounddevice's counter is 1
-        # again (sounddevice.py:2938/2954)
-        assert sd._initialized == 1
+        # The _terminate()/_initialize() pair itself is pinned by a call count in
+        # test_refresh_terminates_and_reinitializes_portaudio_once below: the
+        # global counter is 1 again whether or not the pair ran.
         assert window.mic_names == input_device_names()
         assert list(window.mic_menu.cget("values"))[0] == MIC_DEFAULT
         assert window.mic_message == "microphones refreshed"
@@ -490,3 +506,241 @@ def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, wind
         assert len(app_helpers.listener_threads()) == 1
     finally:
         controller.exit()
+
+
+# ---- the host API and PortAudio's fixed device list -----------------------
+
+def test_the_listener_audio_format_is_valid_on_every_input_of_the_host_api():
+    """The premise the picker rests on: 16000/1/int16 works on every input.
+
+    `sd.check_input_settings` ends in `Pa_IsFormatSupported` and opens NO stream
+    (sounddevice.py:691-694): it returns None on success and raises otherwise.
+    """
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+
+    assert input_host_api() == sd.default.hostapi
+    for index, _ in inputs:
+        assert sd.check_input_settings(device=index, samplerate=16000,
+                                       channels=1, dtype="int16") is None
+
+
+def test_the_first_device_read_is_cheap_in_a_fresh_process():
+    """A cold first call, as the Tk thread makes it, stays far under 100 ms (L31).
+
+    `import listener` pays sounddevice's Pa_Initialize (pre-existing, at app
+    start); the read itself is what must be cheap, so it is timed here first.
+    """
+    script = (
+        "import time\n"
+        "import listener\n"
+        "started = time.perf_counter()\n"
+        "listener.input_device_names()\n"
+        "print((time.perf_counter() - started) * 1000)\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], cwd=str(REPO_ROOT),
+                          capture_output=True, text=True, timeout=120)
+
+    assert done.returncode == 0, "a fresh process could not read the devices"
+    cold_ms = float(done.stdout.strip().splitlines()[-1])
+    assert cold_ms < 100, f"a cold device read took {cold_ms:.0f} ms"
+
+
+def test_importing_listener_does_not_query_the_host_api():
+    """A box with no host API must still let the app start (no import-time read)."""
+    script = (
+        "import sounddevice as sd\n"
+        "class BrokenDefault:\n"
+        "    @property\n"
+        "    def hostapi(self):\n"
+        "        raise RuntimeError('no host api on this box')\n"
+        "sd.default = BrokenDefault()\n"
+        "import listener\n"
+        "print('imported')\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], cwd=str(REPO_ROOT),
+                          capture_output=True, text=True, timeout=120)
+
+    assert done.returncode == 0, "importing listener failed without a host API"
+    assert "imported" in done.stdout
+
+
+# ---- Refresh: stop -> re-initialize -> read -> restart if listening -------
+
+def test_refresh_stops_the_stream_before_it_reinitializes_portaudio(
+        tmp_path, model, windows, monkeypatch):
+    """Gate 1 note 3's order: the run is stopped BEFORE Pa_Initialize runs."""
+    path = write_settings(tmp_path / "settings.json")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    reinitialized = []
+
+    def recording_reinitialize():
+        # the listener is stopped and its thread joined already
+        reinitialized.append((controller.listening,
+                              len(app_helpers.listener_threads())))
+        listener.reinitialize_audio()
+
+    monkeypatch.setattr(controller_module, "reinitialize_audio",
+                        recording_reinitialize)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(
+            lambda: len(app_helpers.listener_threads()) == 1)
+        window.show_commands_tab()
+        require_picker(window)
+
+        window.refresh_microphones_clicked()
+        wait_for_refresh(window)
+
+        assert reinitialized == [(False, 0)]
+        assert controller.listening is True
+        assert len(app_helpers.listener_threads()) == 1
+    finally:
+        controller.exit()
+
+
+def test_refresh_terminates_and_reinitializes_portaudio_once(
+        tmp_path, model, windows, monkeypatch):
+    """The re-init pair runs exactly once per Refresh -- counting the calls.
+
+    The global `sd._initialized` counter is 1 again whether or not the pair ran,
+    so it cannot tell "ran" from "skipped"; the call counts can.
+    """
+    counts = {"terminate": 0, "initialize": 0}
+    real_terminate, real_initialize = sd._terminate, sd._initialize
+
+    def terminate():
+        counts["terminate"] += 1
+        real_terminate()
+
+    def initialize():
+        counts["initialize"] += 1
+        real_initialize()
+
+    monkeypatch.setattr(sd, "_terminate", terminate)
+    monkeypatch.setattr(sd, "_initialize", initialize)
+    path = write_settings(tmp_path / "settings.json")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+
+        window.refresh_microphones_clicked()
+        wait_for_refresh(window)
+
+        assert counts == {"terminate": 1, "initialize": 1}
+        assert window.mic_message == "microphones refreshed"
+    finally:
+        controller.exit()
+
+
+def test_refresh_while_paused_never_starts_the_listener(tmp_path, model, windows):
+    """Refresh only restarts a run that was listening before it."""
+    path = write_settings(tmp_path / "settings.json")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        assert controller.listening is False
+
+        window.refresh_microphones_clicked()
+        wait_for_refresh(window)
+
+        assert controller.listening is False
+        assert controller.snapshot()["state"] == "paused"
+        assert app_helpers.listener_threads() == []
+        assert window.mic_names == input_device_names()
+    finally:
+        controller.exit()
+
+
+def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
+        tmp_path, model, windows):
+    """A Refresh must not silently drop the selection the user just made."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json")      # mic_device: null
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        window.mic_menu.set(name)              # picked, not applied yet
+
+        window.refresh_microphones_clicked()
+        wait_for_refresh(window)
+
+        assert window.mic_menu.get() == name   # the pick survived the refresh
+        assert written(path).get("mic_device") is None
+        assert window.mic_message == "microphones refreshed"
+
+        window.mic_apply_clicked()
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert written(path)["mic_device"] == name
+        assert window.mic_message == ""        # the old notice is stale
+    finally:
+        controller.exit()
+
+
+def test_a_microphone_apply_keeps_an_open_command_draft(tmp_path, model, windows):
+    """A mic Apply is not the form's Save: an open draft must survive it."""
+    path = write_settings(tmp_path / "settings.json")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        editor_helpers.add_command(window, "clip that now", "ctrl+shift+k")
+        assert window.form_open is True
+
+        window.mic_apply_clicked()
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert window.form_open is True
+        assert window.phrase_var.get() == "clip that now"
+        assert window.hotkey_var.get() == "ctrl+shift+k"
+        assert written(path)["commands"] == ONE_COMMAND
+    finally:
+        controller.exit()
+
+
+# ---- the console wrapper, the other consumer of a warning ----------------
+
+def test_the_console_wrapper_prints_a_phraseless_warning(tmp_path, unique_lock_name,
+                                                        monkeypatch, capsys):
+    """The mic warning has no "phrase": the console wrapper must not raise."""
+    message = "microphone 'Microphone (gone)' not found, using the Windows default"
+    events = queue.Queue()
+    events.put({"type": "warning", "phrase": "discord clip that",
+                "message": "ignoring this command"})
+    events.put({"type": "warning", "message": message})
+    events.put({"type": "stopped"})
+
+    class FakeListener:
+        def __init__(self):
+            self.events = events
+            self.stop_event = threading.Event()
+
+        def run(self):
+            pass
+
+    monkeypatch.setattr(discord_clip_voice, "build_listener",
+                        lambda config: FakeListener())
+    try:
+        code = discord_clip_voice.main(settings_path=tmp_path / "settings.json",
+                                       lock_name=unique_lock_name)
+    except KeyError as exc:
+        pytest.fail(f"the console wrapper raised {exc!r} on a warning without "
+                    "a phrase", pytrace=False)
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert 'Skipped "discord clip that": ignoring this command' in out
+    assert message in out

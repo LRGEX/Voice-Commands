@@ -146,6 +146,7 @@ class StatusWindow:
         self.mic_names = None
         self.mic_message = ""
         self.refreshing = False
+        self._apply_closes_form = True   # the form's own Save/Delete closes it
         self._mic_values = {}
         self._mic_key = None
         self._mic_notice = None
@@ -242,6 +243,7 @@ class StatusWindow:
         self._assert_main_thread()
         self._closed = True
         self._running = False
+        self.refreshing = False          # a refresh in flight will never report back
         for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
             try:
                 self.root.after_cancel(job)
@@ -706,10 +708,12 @@ class StatusWindow:
         self._close_form()
         self._paint_editor()
 
-    def _start_apply(self, commands, state, mic_device=_KEEP_MIC):
+    def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True):
         """Save + restart on a worker thread: stopping a run may take 2 s.
 
         mic_device: the picker's choice; omitted, the loaded setting is kept.
+        closes_form: the form's Save means "I'm done"; a microphone Apply must
+        not discard an unrelated draft that is open at the same time.
         """
         self._assert_main_thread()
         new_settings = settings.Settings(commands=commands,
@@ -719,6 +723,7 @@ class StatusWindow:
                                                      else mic_device),
                                          model_path=state["model_path"])
         self.apply_running = True
+        self._apply_closes_form = closes_form
         self.apply_message = ""
         self._paint_editor()
         threading.Thread(target=self._apply_worker, args=(new_settings,),
@@ -738,7 +743,9 @@ class StatusWindow:
         self.apply_running = False
         self.apply_message = "" if ok else (message or "")
         if ok:
-            self._close_form()
+            self.mic_message = ""          # the previous mic notice is stale now
+            if self._apply_closes_form:
+                self._close_form()
         self._editor_key = None                # the commands may have changed
         self._paint_editor()
         self._dirty = True
@@ -839,7 +846,7 @@ class StatusWindow:
         if state["errors"] or self.apply_running or self.refreshing:
             return
         self._start_apply(list(state["commands"]), state,
-                          mic_device=self._mic_choice())
+                          mic_device=self._mic_choice(), closes_form=False)
 
     def refresh_microphones_clicked(self):
         """Refresh: re-read the device list on a worker thread, never on Tk.
@@ -870,11 +877,14 @@ class StatusWindow:
         """On the main thread: adopt the new list and repaint the picker."""
         self._assert_main_thread()
         self.refreshing = False
+        previous = self.mic_menu.get()     # a half-made pick survives a Refresh
         if names is not None:
             self.mic_names = list(names)
         self.mic_message = message or MIC_REFRESHED
         self._mic_key = None                   # the list may have changed
         self._paint_editor()
+        if previous in self.mic_menu.cget("values"):
+            self.mic_menu.set(previous)
         self._dirty = True
 
     def _render_status(self, snapshot):

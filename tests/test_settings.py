@@ -327,7 +327,7 @@ def test_mic_stream_uses_instance_mic_device(monkeypatch):
 
     inputs = [index
               for index in listener.sd.query_hostapis(
-                  listener.INPUT_HOST_API)["devices"]
+                  listener.input_host_api())["devices"]
               if listener.sd.query_devices(index)["max_input_channels"] > 0]
     if not inputs:
         pytest.skip("this PC has no input device")
