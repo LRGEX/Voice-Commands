@@ -1,4 +1,5 @@
-"""The small design widgets the tabs share (v2-02): keycaps and a chip.
+"""The small design widgets the tabs share (v2-02 keycaps/chip, v2-03 the
+hotkey recorder's pure Tk-event -> `keyboard` name mapping).
 
 Every colour comes from ui_theme; nothing here reads app state, starts a thread
 or touches Tk's event loop, so the window calls these on the main thread only.
@@ -74,6 +75,78 @@ def keycap_texts(frame):
     """The keycap labels a `keycaps()` frame holds, without the "+" separators."""
     return [child.cget("text") for child in frame.winfo_children()
             if child.cget("text") != "+"]
+
+
+# ---- the hotkey recorder's key mapping (v2-03) ----------------------------
+# MEASURED on this PC (Python 3.12, Tk 8.6, Windows 11): a real Ctrl press sets
+# state bit 0x4, Shift 0x1 and Alt 0x20000 (tkWinX.c:1378 ALT_MASK;
+# tkInt.h:1020 `#define ALT_MASK (AnyModifier<<2)`, AnyModifier 1<<15).
+MOD_CTRL = 0x4
+MOD_SHIFT = 0x1
+MOD_ALT = 0x20000
+
+# Key presses Tk reports as a named keysym with no printable character. The
+# values are the `keyboard` package's own key names (installed 0.13.5,
+# keyboard/__init__.py `key_to_scan_codes` :298). F1-F12 are matched by shape.
+NAMED_KEYSYMS = {"space": "space", "Return": "enter", "KP_Enter": "enter",
+                 "Tab": "tab", "Left": "left", "Right": "right",
+                 "Up": "up", "Down": "down", "Home": "home", "End": "end",
+                 "Prior": "page up", "Next": "page down",
+                 "Insert": "insert", "Delete": "delete",
+                 "BackSpace": "backspace"}
+
+# A press of one of these changes no value: the recorder keeps waiting.
+MODIFIER_KEYSYMS = frozenset({
+    "Control_L", "Control_R", "Alt_L", "Alt_R", "Shift_L", "Shift_R",
+    "Super_L", "Super_R", "Win_L", "Win_R", "Meta_L", "Meta_R",
+    "Caps_Lock", "Num_Lock", "ISO_Level3_Shift"})
+
+
+def is_modifier_key(keysym):
+    """Is this KeyPress only a modifier (so the recorder keeps waiting)?"""
+    return keysym in MODIFIER_KEYSYMS
+
+
+def key_name(keysym, char):
+    """The `keyboard` name for one Tk KeyPress, or None if it cannot be named.
+
+    Printable keys come from `ev.char` when Tk set it (measured: a punctuation
+    key reports keysym 'minus' with char '-'), and from a single-character
+    keysym otherwise (a generated KeyPress has an empty char, and Shift+K
+    reports keysym 'K'). Named keys use the table above.
+    """
+    if char and len(char) == 1 and char.isprintable():
+        return char.lower() if char.isascii() and char.isalpha() else char
+    if len(keysym) == 1 and keysym.isprintable():
+        return keysym.lower() if keysym.isalpha() else keysym
+    if keysym in NAMED_KEYSYMS:
+        return NAMED_KEYSYMS[keysym]
+    lower = keysym.lower()
+    if len(lower) > 1 and lower[0] == "f" and lower[1:].isdigit():
+        if 1 <= int(lower[1:]) <= 12:
+            return lower
+    return None
+
+
+def hotkey_from_event(keysym, char, state):
+    """A `keyboard` hotkey string for one Tk KeyPress, or None.
+
+    The design's modifier order (ctrl, alt, shift) then the one key. None means
+    "this press names no key": Esc and a modifier-only press are handled by the
+    caller, any other None is a key Tk cannot name.
+    """
+    key = key_name(keysym, char)
+    if key is None:
+        return None
+    parts = []
+    if state & MOD_CTRL:
+        parts.append("ctrl")
+    if state & MOD_ALT:
+        parts.append("alt")
+    if state & MOD_SHIFT:
+        parts.append("shift")
+    parts.append(key)
+    return "+".join(parts)
 
 
 def chip(parent, text, token):

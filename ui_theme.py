@@ -66,6 +66,12 @@ CHIP_OK_BG = ("#e3f7ec", "#203732")        # ok 14% over surface
 CHIP_WARN_BG = ("#fdf4e4", "#3a3329")      # warn 14% over surface
 CHIP_BAD_BG = ("#fde8e8", "#3a282e")       # bad 14% over surface
 
+# The Commands tab's outlines (v2-03), `color-mix(in srgb, <token> 45%,
+# transparent)` over the card's surface, precomputed the same way: .cmd.warn
+# and .editor (design/ui-v2.html:155, 140).
+CMD_WARN_OUTLINE = ("#f9dca8", "#7c6131")     # warn 45% over surface
+EDITOR_BORDER = ("#aed3ff", "#325888")        # accent 45% over surface
+
 BANNER_BG = {"ok": BANNER_OK_BG, "warn": BANNER_WARN_BG, "bad": BANNER_BAD_BG}
 BANNER_BORDER = {"ok": BANNER_OK_BORDER, "warn": BANNER_WARN_BORDER,
                  "bad": BANNER_BAD_BORDER}

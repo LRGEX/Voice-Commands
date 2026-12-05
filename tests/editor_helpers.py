@@ -26,11 +26,34 @@ EDITOR_API = (
     "confirm_delete_clicked", "cancel_delete_clicked",
     "form_save_clicked", "form_cancel_clicked",
     "phrase_var", "hotkey_var", "confidence_var", "cooldown_var",
+    "add_button", "delete_reason_label", "editor_notice_label",
+    "editor_list", "form_frame",
+)
+
+# These only exist while the editor card is open (the form is built with it).
+FORM_API = (
     "phrase_problem_label", "hotkey_problem_label",
     "confidence_problem_label", "cooldown_problem_label",
-    "form_save_button", "add_button", "delete_reason_label",
-    "editor_notice_label", "editor_list", "confirm_label",
+    "form_save_button", "form_cancel_button", "form_title",
 )
+
+# The v2-03 recorder state: present once the window is built.
+EDITOR_V2_API = ("start_recording", "recording", "hotkey_mode",
+                 "step_cooldown", "type_instead_clicked",
+                 "record_instead_clicked", "clear_hotkey_clicked")
+
+# The v2-03 editor card widgets: they exist only while the card is open.
+FORM_V2_API = (
+    "recorder_field", "recorder_body", "recorder_placeholder",
+    "recorder_hint_label", "recorder_clear_button", "type_instead_button",
+    "hotkey_entry", "confidence_slider", "confidence_value_label",
+    "confidence_pct_var", "confidence_notice_label", "cooldown_minus_button",
+    "cooldown_plus_button",
+)
+
+# The v2-03 card entries: every row dict carries these keys.
+CARD_KEYS = ("card", "phrase", "keys", "confidence", "cooldown", "warn",
+             "confirm")
 
 
 def require_editor(window):
@@ -38,6 +61,35 @@ def require_editor(window):
     for name in EDITOR_API:
         if not hasattr(window, name):
             pytest.fail("the commands editor is not built yet", pytrace=False)
+    return window
+
+
+def require_form(window):
+    """The open editor card with every field line, or a plain assertion."""
+    require_recorder(window)
+    for name in FORM_API + FORM_V2_API:
+        if not hasattr(window, name):
+            pytest.fail("the command form is not built yet", pytrace=False)
+    return window
+
+
+def require_cards(window):
+    """The v2-03 command cards (quoted phrase, keycaps, meta), or an assertion."""
+    require_editor(window)
+    if not window.editor_rows:
+        pytest.fail("the command cards are not built yet", pytrace=False)
+    for key in CARD_KEYS:
+        if key not in window.editor_rows[0]:
+            pytest.fail("the command cards are not built yet", pytrace=False)
+    return window
+
+
+def require_recorder(window):
+    """The window with the v2-03 editor card, or a plain assertion (L18)."""
+    require_editor(window)
+    for name in EDITOR_V2_API:
+        if not hasattr(window, name):
+            pytest.fail("the commands recorder is not built yet", pytrace=False)
     return window
 
 
@@ -105,8 +157,16 @@ def wait_for_model(controller, timeout=20.0):
 
 
 def row_texts(window):
-    """The phrase/hotkey/confidence/cooldown line of every row."""
-    return [row["label"].cget("text") for row in window.editor_rows]
+    """One string per card: the quoted phrase, its keycaps and its meta line."""
+    widgets = app_helpers.tray_module("widgets")
+    texts = []
+    for row in window.editor_rows:
+        texts.append(" ".join([
+            row["phrase"].cget("text"),
+            " + ".join(widgets.keycap_texts(row["keys"])),
+            row["confidence"].cget("text"),
+            row["cooldown"].cget("text")]))
+    return texts
 
 
 def states(window):

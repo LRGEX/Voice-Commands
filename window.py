@@ -45,8 +45,16 @@ Commands editor (v1-01a), same installed CustomTkinter 6.0.0:
     command (ctk_slider.py:328-347), while `set()` writes the variable but does
     NOT call the command (:382-402). The form therefore validates on the
     variable's trace, never on the command alone.
-  * `CTkSlider` quantizes to `number_of_steps` (:375-381); 0.50-1.00 in 50 steps
-    gives the 0.01 step the design asks for.
+  * `CTkSlider` quantizes to `number_of_steps` (:375-381); 50-100 in 50 steps
+    gives the design's 1 % step. The % value label is driven by the form's own
+    trace on the slider's variable, never by `command=` (L23: `set()` writes the
+    variable but does not run the command).
+  * The hotkey recorder (v2-03) reads Tk key events ONLY: while armed it binds
+    `<KeyPress>` on this window's root and unbinds on every exit path; no
+    `keyboard` hook is ever installed. MEASURED on this PC: Tk delivers a
+    KeyPress to the FOCUS window, and the win32 state bits are Ctrl 0x4, Shift
+    0x1 and Alt 0x20000 (tkWinX.c:1378 ALT_MASK; tkInt.h:1020). The mapping
+    itself is pure and lives in widgets.py (`hotkey_from_event`).
 
 Microphone picker (v1-01b), same installed CustomTkinter 6.0.0:
   * `CTkOptionMenu.cget("values")` returns a copy of the list (:331-332) and
@@ -87,6 +95,7 @@ import time
 import tkinter
 
 import customtkinter as ctk
+import keyboard
 
 import autostart
 import icons
@@ -115,9 +124,31 @@ MODEL_FAILED = "the model could not be loaded: "
 VOCABULARY_WARNING = "the model does not know: "
 SETTINGS_BROKEN = ("settings.json could not be loaded (see the messages above): "
                    "fix settings.json by hand, then restart")
-DELETE_LAST_REASON = "at least one command is needed, so this one cannot be deleted"
-FORM_ADD_TITLE = "Add command"
+DELETE_LAST_REASON = "Keep at least one command"
+FORM_ADD_TITLE = "New command"
 FORM_EDIT_TITLE = "Edit command"
+FORM_SAVE_TITLE = "Save"
+ADD_BUTTON = "Add command"
+
+# ---- the Commands tab (v2-03, design #p-commands) -------------------------
+PHRASE_HELP = ("Two or more English words. Longer, unusual phrases trigger by "
+               "mistake less often.")
+PHRASE_KNOWN = "All words known to the speech model"
+SKIPPED_PREFIX = "Skipped: the model does not know \u201c"
+CONFIDENCE_HELP = "Higher = fewer false triggers, may miss you"
+COOLDOWN_HELP = "seconds"
+COOLDOWN_EXTRA = "must be 60 seconds or less"
+COOLDOWN_MAX = 60.0
+COOLDOWN_STEP = 0.5
+RECORDER_IDLE = "Click, then press the keys"
+RECORDER_ARMED = "Press the keys\u2026 (Esc to cancel)"
+RECORDER_HINT = "That key cannot be recorded. Try another one, or type it instead."
+TYPE_INSTEAD = "Type it instead"
+RECORD_INSTEAD = "Record it instead"
+CLEAR_HOTKEY = "Clear"
+STORED_CONFIDENCE = "Stored {stored}% raised to 50% on save"
+COMMANDS_FOOTER = ("Say the phrase exactly. Anything else, in any language, is "
+                   "ignored.")
 
 # ---- the header (v2-01) ---------------------------------------------------
 TITLE_LISTENING = "Listening"
@@ -227,6 +258,19 @@ class StatusWindow:
         self.apply_running = False
         self.apply_message = ""
         self.editor_notice = ""
+        # The v2-03 Commands tab: the inline editor card, the hotkey recorder
+        # (Tk KeyPress bindings on this window only) and the live field state.
+        self.form_frame = None
+        self.recorder_placeholder = None
+        self.recorder_hint_label = None
+        self.recording = False
+        self.hotkey_mode = "record"     # "record" (keycaps) or "type" (entry)
+        self.touched = {}               # field -> the user changed it
+        self._stored_confidence = None  # the edited command's stored value
+        self._loading_form = False      # populating the form, not the user
+        self._syncing_confidence = False
+        self._recorder_binding = None
+        self._recorder_hint = ""
         # The Microphone section (v1-01b): the names last read, the label ->
         # saved value map, and whether a refresh is in flight.
         self.mic_names = None
@@ -359,6 +403,7 @@ class StatusWindow:
     def hide(self):
         """The close button: hide to the tray, keep listening."""
         self._assert_main_thread()
+        self._stop_recording()
         self.root.withdraw()
         self._visible = False
         self._sync_breathe()
@@ -371,6 +416,7 @@ class StatusWindow:
         self._closed = True
         self._running = False
         self.refreshing = False          # a refresh in flight will never report back
+        self._unbind_recorder()          # a stale root KeyPress binding is fatal
         for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
             try:
                 self.root.after_cancel(job)
@@ -610,7 +656,12 @@ class StatusWindow:
                             text_color=ui_theme.MUTED)
 
     def _build_editor(self, tab):
-        """The Commands tab: the rows, the inline form and the delete confirm."""
+        """The Commands tab (design #p-commands): header, cards, inline editor.
+
+        The editor card is a child of `editor_list`, inserted at row 0 for Add
+        and in place of the edited card for Edit, exactly like the design's
+        `editorSlot` / `insertBefore` (ui-v2.html:448-479).
+        """
         self._assert_main_thread()
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(0, weight=1)
@@ -618,104 +669,72 @@ class StatusWindow:
         scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         scroller.grid_columnconfigure(0, weight=1)
 
+        # The design's .list-head: title + faint count left, Add right.
+        header = ctk.CTkFrame(scroller, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=12, pady=(2, 10))
+        header.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(header, text=COMMANDS_TAB, anchor="w",
+                     font=ui_theme.font(14, "bold"),
+                     text_color=ui_theme.TEXT).grid(row=0, column=0, sticky="w")
+        self.commands_count_label = ctk.CTkLabel(
+            header, text="0", anchor="w", font=ui_theme.font(14),
+            text_color=ui_theme.FAINT)
+        self.commands_count_label.grid(row=0, column=1, sticky="w", padx=(6, 0))
+        self.add_button = ctk.CTkButton(
+            header, text="+  Add command", width=116, height=28,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.ACCENT,
+            hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+            font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
+            command=self.add_command_clicked)
+        self.add_button.grid(row=0, column=2, sticky="e")
+
         self.editor_list = ctk.CTkFrame(scroller, fg_color="transparent")
-        self.editor_list.grid(row=0, column=0, sticky="ew")
+        self.editor_list.grid(row=1, column=0, sticky="ew")
         self.editor_list.grid_columnconfigure(0, weight=1)
 
-        self.add_button = ctk.CTkButton(scroller, text="Add command", width=120,
-                                        command=self.add_command_clicked)
-        self.add_button.grid(row=1, column=0, sticky="w", pady=(8, 2))
-        self.delete_reason_label = ctk.CTkLabel(scroller, text="", anchor="w",
-                                                justify="left", wraplength=380,
-                                                text_color=MUTED)
-        self.delete_reason_label.grid(row=2, column=0, sticky="ew")
+        self.delete_reason_label = ctk.CTkLabel(
+            scroller, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.delete_reason_label.grid(row=2, column=0, sticky="ew", padx=12)
+        self.editor_notice_label = ctk.CTkLabel(
+            scroller, text="", anchor="w", justify="left", wraplength=380,
+            text_color=MUTED)
+        self.editor_notice_label.grid(row=3, column=0, sticky="ew", padx=12,
+                                     pady=(4, 0))
+        ctk.CTkLabel(scroller, text=COMMANDS_FOOTER, anchor="w",
+                     justify="left", wraplength=380,
+                     font=ui_theme.font(ui_theme.FONT_LABEL),
+                     text_color=ui_theme.FAINT).grid(
+            row=4, column=0, sticky="ew", padx=12, pady=(10, 4))
 
-        self.confirm_frame = ctk.CTkFrame(scroller, fg_color="transparent")
-        self.confirm_frame.grid(row=3, column=0, sticky="ew", pady=(4, 2))
-        self.confirm_label = ctk.CTkLabel(self.confirm_frame, text="", anchor="w",
-                                          justify="left", wraplength=250)
-        self.confirm_label.grid(row=0, column=0, sticky="w")
-        self.confirm_button = ctk.CTkButton(self.confirm_frame, text="Delete",
-                                            width=70,
-                                            command=self.confirm_delete_clicked)
-        self.confirm_button.grid(row=0, column=1, padx=(6, 2))
-        self.confirm_cancel_button = ctk.CTkButton(
-            self.confirm_frame, text="Cancel", width=70, fg_color="transparent",
-            border_width=1, command=self.cancel_delete_clicked)
-        self.confirm_cancel_button.grid(row=0, column=2, padx=2)
-        self.confirm_frame.grid_remove()
-
-        self.editor_notice_label = ctk.CTkLabel(scroller, text="", anchor="w",
-                                                justify="left", wraplength=380,
-                                                text_color=MUTED)
-        self.editor_notice_label.grid(row=4, column=0, sticky="ew", pady=(4, 2))
-
-        self.form_frame = ctk.CTkFrame(scroller, fg_color="transparent")
-        self.form_frame.grid(row=5, column=0, sticky="ew", pady=(6, 2))
-        self.form_frame.grid_columnconfigure(1, weight=1)
-        self.form_title = ctk.CTkLabel(self.form_frame, text=FORM_ADD_TITLE,
-                                       font=ctk.CTkFont(size=12, weight="bold"),
-                                       anchor="w")
-        self.form_title.grid(row=0, column=0, columnspan=2, sticky="w")
-
+        # The form's variables outlive the editor card: every rebuild restores
+        # the fields from them, so a repaint never loses what was typed.
         self.phrase_var = tkinter.StringVar(master=self.root)
         self.hotkey_var = tkinter.StringVar(master=self.root)
         self.cooldown_var = tkinter.StringVar(master=self.root)
         self.confidence_var = tkinter.DoubleVar(master=self.root)
+        # The slider works in whole percent (design 50-100 %) and this variable
+        # is its ONLY input: CTkSlider.set() writes the variable but never calls
+        # command= (ctk_slider.py:372-402, L23), so the % label reads the trace.
+        self.confidence_pct_var = tkinter.DoubleVar(master=self.root,
+                                                    value=90)
+        self.phrase_var.trace_add(
+            "write", lambda *args: self._field_changed("phrase"))
+        self.hotkey_var.trace_add(
+            "write", lambda *args: self._field_changed("hotkey"))
+        self.cooldown_var.trace_add(
+            "write", lambda *args: self._field_changed("cooldown_sec"))
+        self.confidence_var.trace_add("write", self._confidence_changed)
+        self.confidence_pct_var.trace_add("write", self._confidence_pct_changed)
 
-        ctk.CTkLabel(self.form_frame, text="Phrase", anchor="w").grid(
-            row=1, column=0, columnspan=2, sticky="w")
-        self.phrase_entry = ctk.CTkEntry(self.form_frame, width=300,
-                                         textvariable=self.phrase_var)
-        self.phrase_entry.grid(row=2, column=0, columnspan=2, sticky="ew")
-        self.phrase_problem_label = self._form_message_label(3)
-
-        ctk.CTkLabel(self.form_frame, text="Hotkey", anchor="w").grid(
-            row=4, column=0, columnspan=2, sticky="w")
-        self.hotkey_entry = ctk.CTkEntry(self.form_frame, width=300,
-                                         textvariable=self.hotkey_var)
-        self.hotkey_entry.grid(row=5, column=0, columnspan=2, sticky="ew")
-        self.hotkey_problem_label = self._form_message_label(6)
-
-        self.confidence_caption = ctk.CTkLabel(self.form_frame, text="Confidence",
-                                               anchor="w")
-        self.confidence_caption.grid(row=7, column=0, sticky="w")
-        # 0.50-1.00 in 50 steps = a 0.01 step (ctk_slider.py:375-381).
-        self.confidence_slider = ctk.CTkSlider(
-            self.form_frame, from_=0.5, to=1.0, number_of_steps=50, width=200,
-            variable=self.confidence_var)
-        self.confidence_slider.grid(row=7, column=1, sticky="e")
-        self.confidence_problem_label = self._form_message_label(8)
-
-        ctk.CTkLabel(self.form_frame, text="Cooldown (s)", anchor="w").grid(
-            row=9, column=0, sticky="w")
-        self.cooldown_entry = ctk.CTkEntry(self.form_frame, width=80,
-                                         textvariable=self.cooldown_var)
-        self.cooldown_entry.grid(row=9, column=1, sticky="e")
-        self.cooldown_problem_label = self._form_message_label(10)
-
-        buttons = ctk.CTkFrame(self.form_frame, fg_color="transparent")
-        buttons.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-        self.form_save_button = ctk.CTkButton(buttons, text="Save", width=80,
-                                              command=self.form_save_clicked)
-        self.form_save_button.grid(row=0, column=0, padx=(0, 4))
-        self.form_cancel_button = ctk.CTkButton(buttons, text="Cancel", width=80,
-                                                fg_color="transparent",
-                                                border_width=1,
-                                                command=self.form_cancel_clicked)
-        self.form_cancel_button.grid(row=0, column=1)
-        self.form_message_label = ctk.CTkLabel(self.form_frame, text="", anchor="w",
-                                               justify="left", wraplength=380,
-                                               text_color=WARNING)
-        self.form_message_label.grid(row=12, column=0, columnspan=2, sticky="ew")
-        self.form_frame.grid_remove()
-
-        # Live validation: every write to a field (typed, insert()ed, set() on
-        # the slider) runs _on_form_change (CTkEntry traces its variable,
-        # ctk_entry.py:75-76; CTkSlider writes its variable, ctk_slider.py:340).
-        for variable in (self.phrase_var, self.hotkey_var, self.cooldown_var,
-                         self.confidence_var):
-            variable.trace_add("write", self._on_form_change)
+    def _form_message_label(self, parent, row):
+        """One field's live message line under that field."""
+        label = ctk.CTkLabel(parent, text="", anchor="w", justify="left",
+                             wraplength=380, font=ui_theme.font(11),
+                             text_color=ui_theme.FAINT)
+        label.grid(row=row, column=0, columnspan=2, sticky="ew", padx=14,
+                   pady=(4, 0))
+        return label
 
     def _build_settings(self, tab):
         """The Settings panel: the microphone, the App section and the theme.
@@ -802,12 +821,6 @@ class StatusWindow:
                                                text_color=MUTED)
         self.theme_notice_label.grid(row=2, column=0, sticky="ew", pady=(4, 0))
 
-    def _form_message_label(self, row):
-        label = ctk.CTkLabel(self.form_frame, text="", anchor="w", justify="left",
-                             wraplength=380, text_color=WARNING)
-        label.grid(row=row, column=0, columnspan=2, sticky="ew")
-        return label
-
     # ---- the tabs (main thread only) --------------------------------------
     def show_commands_tab(self):
         """Select the Commands tab the way a click does; loads them on first use."""
@@ -819,6 +832,7 @@ class StatusWindow:
         """The segmented button's command: swap the panel, load on first use."""
         self._assert_main_thread()
         name = self._tab_name(value)
+        self._stop_recording()           # leaving or re-entering disarms it too
         self.current_tab = name
         self._show_frame(name)
         if name != COMMANDS_TAB:
@@ -895,36 +909,50 @@ class StatusWindow:
         self._update_form()
 
     def _render_editor(self, state):
-        """One row per command (phrase, hotkey, confidence, cooldown) + buttons."""
+        """Rebuild the Commands list: the editor card, then one card per command.
+
+        Add puts the editor card at row 0 (the design's #editorSlot); Edit puts
+        it where that command's card was, so the list order never moves. The
+        whole list is rebuilt only when the key changes -- typing in the form
+        updates its labels in place (_update_form), so a keystroke never
+        recreates the entry it is in.
+        """
         self._assert_main_thread()
+        if state["errors"] and self.form_open:
+            self._close_form()                 # never edit over a broken file
+        model = self.controller.model
         key = (state["commands"], state["errors"], self.apply_message,
-               self.pending_delete)
+               self.pending_delete, self.form_open, self.editing_index,
+               self.hotkey_mode, model is None, self.controller.model_error)
         if key == self._editor_key:
             return
         self._editor_key = key
+        self.recording = False                 # the widgets that showed it go
+        self._unbind_recorder()
         self.editor_rows = []                  # drop the old widgets FIRST
         self._clear(self.editor_list)          # so their fonts die in _clear
+        self.form_frame = None
+        self.recorder_body = None
+        self.recorder_placeholder = None
+        self.recorder_hint_label = None
         commands = state["commands"]
         broken = bool(state["errors"])
         last_one = len(commands) <= 1
+        row = 0
+        if self.form_open and self.editing_index is None:
+            self._build_editor_card(self.editor_list, row, None)
+            row += 1
         for index, command in enumerate(commands):
-            text = (f'{command.phrase}  \u2192  {command.hotkey}   '
-                    f'confidence {command.min_confidence:.2f}   '
-                    f'cooldown {command.cooldown_sec:g}s')
-            row = {"index": index, "command": command,
-                   "label": self._label(self.editor_list, text)}
-            row["label"].grid(row=index, column=0, sticky="w", pady=1)
-            row["edit"] = ctk.CTkButton(self.editor_list, text="Edit", width=52,
-                                        command=lambda i=index: self.edit_command_clicked(i))
-            row["edit"].grid(row=index, column=1, padx=2)
-            row["delete"] = ctk.CTkButton(self.editor_list, text="Delete", width=60,
-                                          command=lambda i=index: self.delete_command_clicked(i))
-            row["delete"].grid(row=index, column=2, padx=2)
-            row["edit"].configure(state="disabled" if broken else "normal")
-            row["delete"].configure(
-                state="disabled" if broken or last_one else "normal")
-            self.editor_rows.append(row)
-        self.add_button.configure(state="disabled" if broken else "normal")
+            if self.form_open and self.editing_index == index:
+                self._build_editor_card(self.editor_list, row, index)
+            else:
+                self._build_command_card(self.editor_list, row, index, command,
+                                         broken, last_one)
+            row += 1
+        self.commands_count_label.configure(text=str(len(commands)))
+        self.add_button.configure(
+            state="disabled" if broken or self.form_open or self.apply_running
+            else "normal")
         self.delete_reason_label.configure(
             text=DELETE_LAST_REASON if last_one and not broken else "")
         lines = list(state["errors"])
@@ -936,15 +964,275 @@ class StatusWindow:
         if notice != self.editor_notice:
             self.editor_notice = notice
             self.editor_notice_label.configure(text=notice)
-        if broken:
-            self._close_form()
-        pending = self.pending_delete
-        if pending is not None and pending < len(commands):
-            self.confirm_label.configure(text=f"Delete {commands[pending].phrase!r}?")
-            self.confirm_frame.grid()
+        if self.form_open:
+            self._update_form()
+
+    def _build_command_card(self, parent, row, index, command, broken, last_one):
+        """One design .cmd card: quoted phrase, keycap meta, Edit/Delete."""
+        self._assert_main_thread()
+        skipped = self._skipped_text(command.phrase)
+        card = ctk.CTkFrame(
+            parent, fg_color=ui_theme.SURFACE, corner_radius=ui_theme.RADIUS,
+            border_width=1 if skipped else 0,
+            border_color=ui_theme.CMD_WARN_OUTLINE if skipped
+            else ui_theme.BORDER)
+        card.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 8))
+        card.grid_columnconfigure(0, weight=1)
+        phrase = ctk.CTkLabel(
+            card, text="\u201c" + self._ellipsis(command.phrase) + "\u201d",
+            anchor="w", font=ui_theme.font(14, "bold"),
+            text_color=ui_theme.TEXT)
+        phrase.grid(row=0, column=0, sticky="w", padx=(14, 6), pady=(10, 0))
+        meta = ctk.CTkFrame(card, fg_color="transparent")
+        meta.grid(row=1, column=0, sticky="w", padx=(14, 6),
+                  pady=(5, 10) if not skipped else (5, 2))
+        keys = widgets.keycaps(meta, command.hotkey)
+        keys.grid(row=0, column=0)
+        column = 1
+        confidence_label = None
+        cooldown_label = None
+        for text in (f"{round(command.min_confidence * 100)}% min",
+                     f"{command.cooldown_sec:g} s cooldown"):
+            ctk.CTkLabel(meta, text="\u00b7", font=ui_theme.font(11),
+                         text_color=ui_theme.FAINT).grid(row=0, column=column,
+                                                         padx=(6, 6))
+            column += 1
+            label = ctk.CTkLabel(meta, text=text, anchor="w",
+                                 font=ui_theme.font(11),
+                                 text_color=ui_theme.MUTED)
+            label.grid(row=0, column=column, sticky="w")
+            column += 1
+            if confidence_label is None:
+                confidence_label = label
+            else:
+                cooldown_label = label
+        warn = None
+        if skipped:
+            warn = ctk.CTkLabel(card, text=skipped, anchor="w",
+                                justify="left", wraplength=300,
+                                font=ui_theme.font(11),
+                                text_color=ui_theme.WARN)
+            warn.grid(row=2, column=0, sticky="w", padx=(14, 6), pady=(0, 10))
+        entry = {"index": index, "command": command, "card": card,
+                 "phrase": phrase, "keys": keys, "warn": warn,
+                 "confidence": confidence_label,
+                 "cooldown": cooldown_label,
+                 "confirm": None, "confirm_delete": None, "confirm_keep": None}
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.grid(row=0, column=1, rowspan=3, sticky="ne", padx=8, pady=8)
+        if self.pending_delete == index and not broken and not last_one:
+            entry["confirm"] = ctk.CTkLabel(actions, text="Delete?",
+                                            font=ui_theme.font(11),
+                                            text_color=ui_theme.MUTED)
+            entry["confirm"].grid(row=0, column=0, padx=(0, 4))
+            entry["confirm_delete"] = ctk.CTkButton(
+                actions, text="Delete", width=58, height=24,
+                corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.BAD,
+                hover_color=ui_theme.BAD, text_color="#ffffff",
+                font=ui_theme.font(11, "bold"),
+                command=self.confirm_delete_clicked)
+            entry["confirm_delete"].grid(row=0, column=1, padx=2)
+            entry["confirm_keep"] = ctk.CTkButton(
+                actions, text="Keep", width=52, height=24,
+                corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+                hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+                font=ui_theme.font(11), command=self.cancel_delete_clicked)
+            entry["confirm_keep"].grid(row=0, column=2, padx=2)
         else:
-            self.pending_delete = None
-            self.confirm_frame.grid_remove()
+            entry["edit"] = ctk.CTkButton(
+                actions, text="\u270e", width=30, height=30,
+                corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
+                hover_color=ui_theme.SURFACE_3, text_color=ui_theme.MUTED,
+                font=ui_theme.font(14),
+                command=lambda i=index: self.edit_command_clicked(i))
+            entry["edit"].grid(row=0, column=0, padx=2)
+            entry["delete"] = ctk.CTkButton(
+                actions, text="\U0001f5d1", width=30, height=30,
+                corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
+                # design .icon-btn.del:hover is the bad token; CTk recolours the
+                # background on hover, not the text, so the tint carries it.
+                hover_color=ui_theme.CHIP_BG["bad"], text_color=ui_theme.MUTED,
+                font=ui_theme.font(13),
+                command=lambda i=index: self.delete_command_clicked(i))
+            entry["delete"].grid(row=0, column=1, padx=2)
+            state = "disabled" if broken or last_one else "normal"
+            entry["edit"].configure(state="disabled" if broken else "normal")
+            entry["delete"].configure(state=state)
+            if last_one:
+                entry["delete_reason"] = DELETE_LAST_REASON
+        self.editor_rows.append(entry)
+        return entry
+
+    def _build_editor_card(self, parent, row, index):
+        """The inline editor (design .editor): phrase, recorder, slider, stepper."""
+        self._assert_main_thread()
+        card = ctk.CTkFrame(parent, fg_color=ui_theme.SURFACE,
+                            corner_radius=ui_theme.RADIUS, border_width=1,
+                            border_color=ui_theme.EDITOR_BORDER)
+        card.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 8))
+        card.grid_columnconfigure(0, weight=1)
+        self.form_frame = card
+        self.form_title = ctk.CTkLabel(
+            card, text=FORM_ADD_TITLE if index is None else FORM_EDIT_TITLE,
+            anchor="w", font=ui_theme.font(14, "bold"),
+            text_color=ui_theme.TEXT)
+        self.form_title.grid(row=0, column=0, sticky="w", padx=14, pady=(12, 8))
+
+        ctk.CTkLabel(card, text="Phrase", anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(
+            row=1, column=0, sticky="w", padx=14)
+        self.phrase_entry = ctk.CTkEntry(
+            card, textvariable=self.phrase_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.phrase_entry.grid(row=2, column=0, sticky="ew", padx=14,
+                               pady=(4, 0))
+        self.phrase_problem_label = self._form_message_label(card, 3)
+
+        hotkey_head = ctk.CTkFrame(card, fg_color="transparent")
+        hotkey_head.grid(row=4, column=0, sticky="ew", padx=14, pady=(10, 0))
+        hotkey_head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(hotkey_head, text="Hotkey", anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w")
+        self.recorder_clear_button = ctk.CTkButton(
+            hotkey_head, text=CLEAR_HOTKEY, width=40, height=16,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED, font=ui_theme.font(11),
+            command=self.clear_hotkey_clicked)
+        self.recorder_clear_button.grid(row=0, column=1, sticky="e")
+        self.recorder_clear_button.grid_remove()
+
+        # The recorder field is a frame with a click binding, not a text widget:
+        # keys pressed while it is armed must never reach an entry.
+        self.recorder_field = ctk.CTkFrame(
+            card, height=34, fg_color=ui_theme.SURFACE_2,
+            corner_radius=ui_theme.RADIUS_S, border_width=1,
+            border_color=ui_theme.BORDER)
+        self.recorder_field.grid(row=5, column=0, sticky="ew", padx=14,
+                                 pady=(4, 0))
+        self.recorder_field.grid_propagate(False)
+        self.recorder_field.grid_columnconfigure(0, weight=1)
+        self.recorder_body = ctk.CTkFrame(self.recorder_field,
+                                          fg_color="transparent")
+        self.recorder_body.grid(row=0, column=0, sticky="w", padx=10, pady=5)
+        self._bind_recorder_clicks(self.recorder_field)
+
+        self.hotkey_entry = ctk.CTkEntry(
+            card, textvariable=self.hotkey_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.hotkey_entry.grid(row=6, column=0, sticky="ew", padx=14,
+                               pady=(4, 0))
+        self.recorder_hint_label = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(11), text_color=ui_theme.WARN)
+        self.recorder_hint_label.grid(row=7, column=0, sticky="ew", padx=14,
+                                      pady=(4, 0))
+        self.hotkey_problem_label = self._form_message_label(card, 8)
+        self.type_instead_button = ctk.CTkButton(
+            card, text=TYPE_INSTEAD, width=90, height=18, fg_color="transparent",
+            hover_color=ui_theme.SURFACE_2, text_color=ui_theme.MUTED,
+            font=ui_theme.font(11), command=self.type_instead_clicked)
+        self.type_instead_button.grid(row=9, column=0, sticky="w", padx=14,
+                                      pady=(2, 0))
+
+        confidence_head = ctk.CTkFrame(card, fg_color="transparent")
+        confidence_head.grid(row=10, column=0, sticky="ew", padx=14,
+                             pady=(10, 0))
+        confidence_head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(confidence_head, text="Minimum confidence", anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0,
+                                                     sticky="w")
+        self.confidence_value_label = ctk.CTkLabel(
+            confidence_head, text="90%", anchor="e",
+            font=ui_theme.font(12, "bold"), text_color=ui_theme.TEXT)
+        self.confidence_value_label.grid(row=0, column=1, sticky="e")
+        self.confidence_slider = ctk.CTkSlider(
+            card, from_=50, to=100, number_of_steps=50, height=16,
+            variable=self.confidence_pct_var,
+            fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
+            button_color=ui_theme.ACCENT,
+            button_hover_color=ui_theme.ACCENT_2)
+        self.confidence_slider.grid(row=11, column=0, sticky="ew", padx=14,
+                                    pady=(4, 0))
+        self.confidence_problem_label = self._form_message_label(card, 12)
+        self.confidence_notice_label = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(11), text_color=ui_theme.WARN)
+        self.confidence_notice_label.grid(row=13, column=0, sticky="ew",
+                                          padx=14, pady=(4, 0))
+        self.confidence_notice_label.grid_remove()
+
+        ctk.CTkLabel(card, text="Cooldown", anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(
+            row=14, column=0, sticky="w", padx=14, pady=(10, 0))
+        stepper = ctk.CTkFrame(card, fg_color="transparent")
+        stepper.grid(row=15, column=0, sticky="w", padx=14, pady=(4, 0))
+        self.cooldown_minus_button = ctk.CTkButton(
+            stepper, text="\u2212", width=30, height=30,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            font=ui_theme.font(14),
+            command=lambda: self.step_cooldown(-COOLDOWN_STEP))
+        self.cooldown_minus_button.grid(row=0, column=0)
+        self.cooldown_entry = ctk.CTkEntry(
+            stepper, textvariable=self.cooldown_var, width=64, height=30,
+            justify="center", fg_color=ui_theme.SURFACE_2,
+            border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.cooldown_entry.grid(row=0, column=1, padx=4)
+        self.cooldown_plus_button = ctk.CTkButton(
+            stepper, text="+", width=30, height=30,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            font=ui_theme.font(14),
+            command=lambda: self.step_cooldown(COOLDOWN_STEP))
+        self.cooldown_plus_button.grid(row=0, column=2)
+        self.cooldown_problem_label = self._form_message_label(card, 16)
+
+        buttons = ctk.CTkFrame(card, fg_color="transparent")
+        buttons.grid(row=17, column=0, sticky="w", padx=14, pady=(10, 12))
+        self.form_cancel_button = ctk.CTkButton(
+            buttons, text="Cancel", width=80, height=30,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            font=ui_theme.font(12), command=self.form_cancel_clicked)
+        self.form_cancel_button.grid(row=0, column=0, padx=(0, 6))
+        self.form_save_button = ctk.CTkButton(
+            buttons, text=ADD_BUTTON if index is None else FORM_SAVE_TITLE,
+            width=100, height=30, corner_radius=ui_theme.RADIUS_S,
+            fg_color=ui_theme.ACCENT, hover_color=ui_theme.ACCENT_2,
+            text_color="#ffffff", font=ui_theme.font(12, "bold"),
+            command=self.form_save_clicked)
+        self.form_save_button.grid(row=0, column=1)
+        self.form_message_label = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=380,
+            text_color=WARNING)
+        self.form_message_label.grid(row=18, column=0, sticky="ew", padx=14,
+                                     pady=(0, 10))
+        if self.hotkey_mode == "type":
+            self.recorder_field.grid_remove()
+            self.type_instead_button.configure(text=RECORD_INSTEAD,
+                                               command=self.record_instead_clicked)
+        else:
+            self.hotkey_entry.grid_remove()
+            self.type_instead_button.configure(text=TYPE_INSTEAD,
+                                               command=self.type_instead_clicked)
+        self._refresh_recorder_ui()
+
+    def _skipped_text(self, phrase):
+        """The design's warn line for a phrase the model cannot hear."""
+        model = self.controller.model
+        if model is None:
+            return ""
+        unknown = unknown_words(model, phrase)
+        if not unknown:
+            return ""
+        return SKIPPED_PREFIX + "\u201d, \u201c".join(unknown) + "\u201d"
 
     def _form_command(self):
         """The command the form describes; any field may still be invalid."""
@@ -974,10 +1262,40 @@ class StatusWindow:
         unknown = unknown_words(model, phrase)
         return VOCABULARY_WARNING + ", ".join(unknown) if unknown else ""
 
+    @staticmethod
+    def _cooldown_extra(command):
+        """The window's own 0-60 s cap (settings.py keeps its 0-or-more rule)."""
+        value = command.cooldown_sec
+        if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and value > COOLDOWN_MAX:
+            return COOLDOWN_EXTRA
+        return ""
+
+    def _set_field_message(self, label, problem, field, ok_text="", help_text=""):
+        """One field's line: error in bad once touched, ok in ok, else help."""
+        if problem:
+            if self.touched.get(field):
+                label.configure(text=problem, text_color=ui_theme.BAD)
+            else:
+                label.configure(text=help_text, text_color=ui_theme.FAINT)
+        elif ok_text:
+            label.configure(text=ok_text, text_color=ui_theme.OK)
+        else:
+            label.configure(text=help_text, text_color=ui_theme.FAINT)
+
+    def _stored_confidence_note(self, command):
+        """Say so when the slider's 50 % floor is about to raise a stored value."""
+        stored = self._stored_confidence
+        if stored is None or stored >= 0.5:
+            return ""
+        if abs(command.min_confidence - 0.5) > 1e-9:
+            return ""
+        return STORED_CONFIDENCE.format(stored=round(stored * 100))
+
     def _update_form(self):
         """Live validation: every problem under its field, Save disabled if any."""
         self._assert_main_thread()
-        if not self.form_open:
+        if not self.form_open or self.form_frame is None:
             return
         state = self.controller.editor_state()
         others = [command for index, command in enumerate(state["commands"])
@@ -992,73 +1310,153 @@ class StatusWindow:
                 if problem.startswith(prefix):
                     by_field[name].append(problem[len(prefix):])
                     break
+        extra = self._cooldown_extra(command)
+        if extra:
+            by_field["cooldown_sec"].append(extra)
         vocabulary = "" if by_field["phrase"] else self._vocabulary_problem(
             command.phrase)
-        self.phrase_problem_label.configure(
-            text=" ".join(by_field["phrase"] + ([vocabulary] if vocabulary else [])))
-        self.hotkey_problem_label.configure(text=" ".join(by_field["hotkey"]))
-        self.confidence_problem_label.configure(
-            text=" ".join(by_field["min_confidence"]))
-        self.cooldown_problem_label.configure(text=" ".join(by_field["cooldown_sec"]))
-        self.confidence_caption.configure(
-            text=f"Confidence {self.confidence_var.get():.2f}")
-        blocked = (bool(problems) or bool(vocabulary) or self.apply_running
-                   or bool(state["errors"]))
-        self.form_save_button.configure(state="disabled" if blocked else "normal")
+        phrase_problem = " ".join(by_field["phrase"]
+                                  + ([vocabulary] if vocabulary else []))
+        self._set_field_message(
+            self.phrase_problem_label, phrase_problem, "phrase",
+            ok_text=PHRASE_KNOWN if command.phrase else "", help_text=PHRASE_HELP)
+        self._set_field_message(
+            self.hotkey_problem_label, " ".join(by_field["hotkey"]), "hotkey")
+        self._set_field_message(
+            self.cooldown_problem_label, " ".join(by_field["cooldown_sec"]),
+            "cooldown_sec", help_text=COOLDOWN_HELP)
+        confidence_problem = " ".join(by_field["min_confidence"])
+        self._set_field_message(
+            self.confidence_problem_label, confidence_problem, "min_confidence",
+            help_text=CONFIDENCE_HELP)
+        value = self.confidence_var.get()
+        self.confidence_value_label.configure(text=f"{round(value * 100)}%")
+        note = self._stored_confidence_note(command)
+        if note:
+            self.confidence_notice_label.configure(text=note)
+            self.confidence_notice_label.grid()
+        else:
+            self.confidence_notice_label.grid_remove()
+        blocked = (bool(problems) or bool(extra) or bool(vocabulary)
+                   or self.apply_running or bool(state["errors"]))
+        self.form_save_button.configure(
+            state="disabled" if blocked else "normal")
+        self.form_save_button.configure(
+            text=ADD_BUTTON if self.editing_index is None else FORM_SAVE_TITLE)
         self.form_message_label.configure(text=self.apply_message)
 
-    def _on_form_change(self, *args):
-        """A field changed (trace): re-validate now, not only on a click."""
+    def _field_changed(self, field):
+        """A field changed (trace): mark it touched and re-validate now."""
         self._assert_main_thread()
+        if not self.form_open:
+            return
+        if not self._loading_form:
+            self.touched[field] = True
         self._update_form()
 
+    def _confidence_changed(self, *args):
+        """The 0-1 value changed: mirror it into the slider's whole percent."""
+        self._assert_main_thread()
+        if self._syncing_confidence:
+            return
+        value = self.confidence_var.get()
+        self._syncing_confidence = True
+        try:
+            if value < 0.5:
+                self.confidence_var.set(0.5)   # the design slider starts at 50
+                value = 0.5
+            elif value > 1.0:
+                self.confidence_var.set(1.0)
+                value = 1.0
+            self.confidence_pct_var.set(round(value * 100))
+        finally:
+            self._syncing_confidence = False
+        self._field_changed("min_confidence")
+
+    def _confidence_pct_changed(self, *args):
+        """The slider's percent changed: write the settings value back."""
+        self._assert_main_thread()
+        if self._syncing_confidence:
+            return
+        try:
+            percent = round(float(self.confidence_pct_var.get()))
+        except (tkinter.TclError, ValueError):
+            return
+        self._syncing_confidence = True
+        try:
+            self.confidence_var.set(percent / 100.0)
+        finally:
+            self._syncing_confidence = False
+        self._field_changed("min_confidence")
+
     def _open_form(self):
-        """Show the inline form; the caller filled the three variables first."""
+        """Show the inline editor card; the caller filled the variables first."""
         self._assert_main_thread()
         self.form_open = True
         self.apply_message = ""
-        self.form_frame.grid()
+        self.recording = False
+        self._unbind_recorder()
         self._paint_editor()
         self.check_model()
 
     def _close_form(self):
         self._assert_main_thread()
+        self.recording = False
+        self._unbind_recorder()
         self.form_open = False
         self.editing_index = None
-        self.form_frame.grid_remove()
+        self._stored_confidence = None
+        self.hotkey_mode = "record"
+        self._recorder_hint = ""
 
     def add_command_clicked(self):
-        """The Add command button: an empty form that appends a new command."""
+        """The Add command button: an empty editor card at the top of the list."""
         self._assert_main_thread()
-        if self.controller.editor_state()["errors"] or self.apply_running:
+        if (self.controller.editor_state()["errors"] or self.apply_running
+                or self.form_open):
             return
         self.editing_index = None
-        self.form_title.configure(text=FORM_ADD_TITLE)
-        self.phrase_var.set("")
-        self.hotkey_var.set("")
-        self.confidence_var.set(0.9)
-        self.cooldown_var.set("3")
+        self._loading_form = True
+        try:
+            self.phrase_var.set("")
+            self.hotkey_var.set("")
+            self.confidence_var.set(0.9)
+            self.cooldown_var.set("3")
+        finally:
+            self._loading_form = False
+        self.touched = {}
+        self._stored_confidence = None
+        self.hotkey_mode = "record"
         self._open_form()
 
     def edit_command_clicked(self, index):
-        """A row's Edit button: the form filled with that command."""
+        """A card's Edit: the editor card takes that command's place."""
         self._assert_main_thread()
         state = self.controller.editor_state()
-        if state["errors"] or self.apply_running:
+        if state["errors"] or self.apply_running or self.form_open:
             return
         if not 0 <= index < len(state["commands"]):
             return
         command = state["commands"][index]
         self.editing_index = index
-        self.form_title.configure(text=FORM_EDIT_TITLE)
-        self.phrase_var.set(command.phrase)
-        self.hotkey_var.set(command.hotkey)
-        self.confidence_var.set(command.min_confidence)
-        self.cooldown_var.set(f"{command.cooldown_sec:g}")
+        # The slider cannot go below 50 %: a stored 42 % is raised by the form,
+        # and _update_form says so instead of changing it silently (gate 1).
+        self._stored_confidence = command.min_confidence
+        self._loading_form = True
+        try:
+            self.phrase_var.set(command.phrase)
+            self.hotkey_var.set(command.hotkey)
+            self.confidence_var.set(min(1.0, max(0.5,
+                                                command.min_confidence)))
+            self.cooldown_var.set(f"{command.cooldown_sec:g}")
+        finally:
+            self._loading_form = False
+        self.touched = {}
+        self.hotkey_mode = "record"
         self._open_form()
 
     def delete_command_clicked(self, index):
-        """A row's Delete button: ask in the tab first (never an OS dialog)."""
+        """A card's Delete: ask inline in that card (never an OS dialog)."""
         self._assert_main_thread()
         state = self.controller.editor_state()
         if state["errors"] or self.apply_running or len(state["commands"]) <= 1:
@@ -1070,13 +1468,13 @@ class StatusWindow:
         self._paint_editor()
 
     def cancel_delete_clicked(self):
-        """The delete confirm's Cancel: nothing changes."""
+        """The inline confirm's Keep: nothing changes."""
         self._assert_main_thread()
         self.pending_delete = None
         self._paint_editor()
 
     def confirm_delete_clicked(self):
-        """The delete confirm's Delete: drop that row and apply the rest."""
+        """The inline confirm's Delete: drop that card and apply the rest."""
         self._assert_main_thread()
         index = self.pending_delete
         state = self.controller.editor_state()
@@ -1100,9 +1498,9 @@ class StatusWindow:
         command = self._form_command()
         others = [other for index, other in enumerate(state["commands"])
                   if index != self.editing_index]
-        if settings.validate_command(command, others):
-            return
-        if self._vocabulary_problem(command.phrase):
+        if (settings.validate_command(command, others)
+                or self._cooldown_extra(command)
+                or self._vocabulary_problem(command.phrase)):
             return
         commands = list(state["commands"])
         if self.editing_index is None:
@@ -1118,6 +1516,177 @@ class StatusWindow:
         self._close_form()
         self._paint_editor()
 
+    # ---- the hotkey recorder (Tk events only, never a global hook) --------
+    def _bind_recorder_clicks(self, widget):
+        """Make a field and everything drawn in it start the recorder."""
+        widget.bind("<Button-1>", self.recorder_clicked)
+        for child in widget.winfo_children():
+            self._bind_recorder_clicks(child)
+
+    def recorder_clicked(self, event=None):
+        """A click on the recorder field (the design's .recorder button)."""
+        self._assert_main_thread()
+        self.start_recording()
+        return "break"
+
+    def start_recording(self):
+        """Arm the recorder: the NEXT key press in this window is the hotkey.
+
+        Only this window's <KeyPress> binding is installed (root.bind, never
+        keyboard.hook/add_hotkey), so nothing reaches the desktop outside the
+        app. Focus moves to the recorder field, a frame rather than a text
+        widget, so the key never lands in an entry.
+        """
+        self._assert_main_thread()
+        if not self.form_open or self.recording:
+            return
+        self.recording = True
+        self._recorder_hint = ""
+        if self.recorder_hint_label is not None:
+            self.recorder_hint_label.configure(text="")
+        self._bind_recorder()
+        # A disabled entry cannot take a key even if it still holds the focus,
+        # so the captured press can never leak into the phrase being typed.
+        self._set_form_fields_enabled(False)
+        self._refresh_recorder_ui()
+        try:
+            self.recorder_field.focus_set()
+        except tkinter.TclError:
+            pass
+
+    def _set_form_fields_enabled(self, enabled):
+        """Stop/allow typing in the form's text fields while the recorder is armed."""
+        state = "normal" if enabled else "disabled"
+        for widget in (self.phrase_entry, self.hotkey_entry,
+                       self.cooldown_entry):
+            if widget is not None and widget.winfo_exists():
+                widget.configure(state=state)
+
+    def _bind_recorder(self):
+        self._assert_main_thread()
+        self._unbind_recorder()
+        self._recorder_binding = self.root.bind(
+            "<KeyPress>", self._on_recorder_key, add="+")
+
+    def _unbind_recorder(self):
+        """Remove the window's KeyPress binding; safe on every exit path."""
+        self._assert_main_thread()
+        if self._recorder_binding is None:
+            return
+        try:
+            self.root.unbind("<KeyPress>", self._recorder_binding)
+        except tkinter.TclError:
+            pass
+        self._recorder_binding = None
+
+    def _stop_recording(self):
+        if not self.recording and self._recorder_binding is None:
+            return
+        self.recording = False
+        self._unbind_recorder()
+        self._set_form_fields_enabled(True)
+        self._refresh_recorder_ui()
+
+    def _on_recorder_key(self, event):
+        """The armed recorder's one key: Esc cancels, else modifiers + a key."""
+        self._assert_main_thread()
+        if not self.recording:
+            return None
+        if event.keysym == "Escape":
+            self._stop_recording()
+            return "break"
+        if widgets.is_modifier_key(event.keysym):
+            return "break"               # still waiting for the real key
+        try:
+            state = int(event.state)
+        except (TypeError, ValueError):
+            state = 0
+        hotkey = widgets.hotkey_from_event(event.keysym,
+                                           getattr(event, "char", ""), state)
+        if hotkey is None or not self._valid_hotkey(hotkey):
+            self._recorder_hint = RECORDER_HINT
+            if self.recorder_hint_label is not None:
+                self.recorder_hint_label.configure(text=RECORDER_HINT)
+            return "break"
+        self.hotkey_var.set(hotkey)
+        self._stop_recording()
+        return "break"
+
+    @staticmethod
+    def _valid_hotkey(hotkey):
+        """The REAL parser settings.py uses (keyboard/__init__.py:328)."""
+        try:
+            keyboard.parse_hotkey(hotkey)
+        except ValueError:
+            return False
+        return True
+
+    def _refresh_recorder_ui(self):
+        """Draw the recorder field: armed, the keycaps, or the placeholder."""
+        self._assert_main_thread()
+        if self.recorder_body is None or not self.form_open:
+            return
+        self._clear(self.recorder_body)
+        hotkey = self.hotkey_var.get().strip()
+        self.recorder_body.grid_columnconfigure(0, weight=1)
+        if self.recording:
+            created = ctk.CTkLabel(
+                self.recorder_body, text="\u25cf  " + RECORDER_ARMED,
+                anchor="w", font=ui_theme.font(12), text_color=ui_theme.BAD)
+            created.grid(row=0, column=0, sticky="w")
+            self.recorder_placeholder = None
+        elif hotkey and self.hotkey_mode == "record":
+            created = widgets.keycaps(self.recorder_body, hotkey)
+            created.grid(row=0, column=0, sticky="w")
+            self.recorder_placeholder = None
+        else:
+            created = ctk.CTkLabel(
+                self.recorder_body, text=RECORDER_IDLE, anchor="w",
+                font=ui_theme.font(12), text_color=ui_theme.FAINT)
+            created.grid(row=0, column=0, sticky="w")
+            self.recorder_placeholder = created
+        # Bind only the new contents: the body itself was bound at build, so a
+        # record/cancel cycle does not stack a second copy of the same binding.
+        self._bind_recorder_clicks(created)
+        if hotkey:
+            self.recorder_clear_button.grid()
+        else:
+            self.recorder_clear_button.grid_remove()
+
+    def clear_hotkey_clicked(self):
+        """The Clear link: empty the hotkey; Save disables until one is set."""
+        self._assert_main_thread()
+        self._stop_recording()
+        self.touched["hotkey"] = True
+        self.hotkey_var.set("")
+        self._refresh_recorder_ui()
+
+    def type_instead_clicked(self):
+        """The 'Type it instead' link: a text entry for keys Tk cannot name."""
+        self._assert_main_thread()
+        self._stop_recording()
+        self.hotkey_mode = "type"
+        self._paint_editor()
+
+    def record_instead_clicked(self):
+        """Back from the text entry to the recorder field."""
+        self._assert_main_thread()
+        self._stop_recording()
+        self.hotkey_mode = "record"
+        self._paint_editor()
+
+    def step_cooldown(self, delta):
+        """The stepper's +/-: 0.5 s per click, clamped to the design's 0-60 s."""
+        self._assert_main_thread()
+        try:
+            value = float(self.cooldown_var.get().strip())
+        except ValueError:
+            return                       # a typed non-number: leave it for the
+        if not math.isfinite(value):     # field's own error line
+            return
+        value = round(min(COOLDOWN_MAX, max(0.0, value + delta)), 1)
+        self.cooldown_var.set(f"{value:g}")
+
     def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True):
         """Save + restart on a worker thread: stopping a run may take 2 s.
 
@@ -1126,6 +1695,7 @@ class StatusWindow:
         not discard an unrelated draft that is open at the same time.
         """
         self._assert_main_thread()
+        self._stop_recording()
         new_settings = settings.Settings(commands=commands,
                                          version=state["version"],
                                          mic_device=(state["mic_device"]
@@ -1178,10 +1748,11 @@ class StatusWindow:
             self._poll_job = None
         if self._closed or self.tabs is None:
             return
-        if self.form_open:
-            self._update_form()
         if self.current_tab != COMMANDS_TAB:
             return
+        # The cards' skipped-word warning appears as soon as the model is known
+        # (_render_editor is keyed, so this repaints only on that transition).
+        self._paint_editor()
         if self.controller.editor_state()["errors"]:
             return                         # no model load will ever start
         if self.controller.model is None and self.controller.model_error is None:

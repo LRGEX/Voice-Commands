@@ -261,8 +261,8 @@ def test_the_segmented_tabs_swap_the_panels_and_count_the_commands(tmp_path, mod
         assert window.current_tab == window_module.COMMANDS_TAB
         assert window.commands_tab.grid_info() != {}
         assert window.activity_tab.grid_info() == {}
-        assert [row["label"].cget("text") for row in window.editor_rows][0].startswith(
-            PHRASE)
+        assert window.editor_rows[0]["phrase"].cget("text").strip(
+            "\u201c\u201d").startswith(PHRASE)
         window.request("refresh")
         window.drain()
         assert window.tabs.cget("values")[1] == "Commands (1)"
