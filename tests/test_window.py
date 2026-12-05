@@ -612,6 +612,47 @@ def test_the_autostart_switch_follows_the_registry_both_ways(
         controller.exit()
 
 
+def test_a_tray_side_toggle_shows_in_the_window_switch(
+        autostart_test_key, tmp_path, model, windows, monkeypatch):
+    """L19/audit minor 4: the OTHER direction -- tray click, window follows.
+
+    The tray item writes the registry on its own thread and notifies; the window
+    only reads the controller's snapshot on the next drain. Without that notify
+    the switch would stay off until some unrelated event repainted it.
+    """
+    autostart = app_helpers.tray_module("autostart")
+    monkeypatch.setattr(autostart, "frozen", lambda: True)
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller.autostart_key_path = autostart_test_key
+    controller.autostart_value_name = autostart.RUN_VALUE
+    controller.refresh_autostart()
+    window = windows(controller)
+    tray = app_helpers.make_tray(controller)
+    try:
+        window.show_commands_tab()
+        window.drain()
+        assert window.autostart_switch.get() == 0
+        item = next(item for item in tray.icon.menu
+                    if item.text == "Start with Windows")
+        assert item.checked is False
+
+        item(tray.icon)                 # exactly what a real menu click runs
+
+        def on():
+            window.drain()
+            return window.autostart_switch.get() == 1
+
+        assert app_helpers.wait_until(lambda: controller.autostart_enabled,
+                                      timeout=5), "the Run value was not written"
+        assert app_helpers.wait_until(on, timeout=5), "the window never followed"
+        assert item.checked is True
+        assert autostart.is_enabled(exe_path=sys.executable,
+                                    key_path=autostart_test_key) is True
+    finally:
+        tray.stop()
+        controller.exit()
+
+
 def test_the_autostart_switch_is_disabled_from_source(controller, windows):
     """From source there is no .exe to start: disabled, and the reason says so."""
     window = windows(controller)
