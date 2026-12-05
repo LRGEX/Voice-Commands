@@ -1,0 +1,117 @@
+"""
+Build the frozen app: dist/VoiceCommands/VoiceCommands.exe (one folder, no console).
+
+Run from the repo root (PyInstaller 6.22.3 is installed for this Python):
+  py -3 build_exe.py
+  py -3 build_exe.py --dist D:\\tmp\\dist --work D:\\tmp\\build   (another output)
+
+Output:
+  dist/VoiceCommands/VoiceCommands.exe      the app (windowed: no console)
+  dist/VoiceCommands/_internal/             PyInstaller 6 puts the program's own
+                                            files here (runtime-information doc)
+  dist/VoiceCommands/vosk-model-small-en-us-0.15/
+                                            a COPY of the model, beside the .exe:
+                                            listener.app_dir() resolves the
+                                            relative model_path against it
+
+PyInstaller options used (every one documented in
+https://pyinstaller.org/en/stable/usage.html):
+  --noconfirm    replace the output folder without asking
+                 (#cmdoption-noconfirm)
+  --clean        remove PyInstaller's cache before building (#cmdoption-clean)
+  --onedir       one folder holding the program and its files
+                 (#cmdoption-onedir); one-file mode is not used here
+  --windowed     no console window on Windows (#cmdoption-windowed)
+  --name         name of the program and its folder (#cmdoption-name)
+  --collect-all  collect a package's submodules, data AND binaries; vosk's native
+                 DLLs (libvosk.dll, libstdc++-6.dll, libgcc_s_seh-1.dll,
+                 libwinpthread-1.dll) live in its package folder and are loaded
+                 from `dirname(vosk.__file__)` (vosk/__init__.py:22-31)
+                 (#cmdoption-collect-all)
+  --exclude-module  leave a module out completely (#cmdoption-exclude-module);
+                 measured: `vosk/__init__.py` imports tqdm, whose `std` imports
+                 pandas, which drags in numpy/scipy/matplotlib/fsspec/pydantic --
+                 the untrimmed frozen folder is 267 MB, the trimmed one 112 MB and
+                 the frozen self-test still passes (the slow test re-proves it)
+  --distpath / --workpath / --specpath
+                 where the output / the build's working files / the generated
+                 .spec go (#cmdoption-distpath, #cmdoption-workpath,
+                 #cmdoption-specpath); the .spec is generated, so it stays under
+                 the work folder and is gitignored with it
+sounddevice, customtkinter and pystray need no extra flag: the installed
+pyinstaller-hooks-contrib ships hook-sounddevice.py (collects
+_sounddevice_data/portaudio-binaries), hook-customtkinter.py and hook-pystray.py.
+
+The Vosk model is NOT added with --add-data: in PyInstaller 6 that lands in
+_internal/, not beside the .exe (measured), so it is copied after the build. The
+source model folder is only ever read.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+
+from settings import MODEL_PATH as MODEL_DIR
+
+REPO = os.path.dirname(os.path.abspath(__file__))
+ENTRY = "app.py"
+NAME = "VoiceCommands"
+EXCLUDES = ("pandas", "numpy", "scipy", "matplotlib", "pytest", "_pytest",
+            "fsspec", "pydantic", "pydantic_core", "jinja2", "pygments")
+
+
+def folder_size(path):
+    """Bytes under `path` (the built folder's size for the report)."""
+    return sum(os.path.getsize(os.path.join(root, name))
+               for root, _, names in os.walk(path) for name in names)
+
+
+def build(dist=None, work=None, spec=None, model=None, entry=None):
+    """Run PyInstaller, then copy the model beside the .exe; returns the exe path."""
+    dist = os.path.join(REPO, "dist") if dist is None else os.path.abspath(dist)
+    work = os.path.join(REPO, "build") if work is None else os.path.abspath(work)
+    spec = work if spec is None else os.path.abspath(spec)
+    model = os.path.join(REPO, MODEL_DIR) if model is None else os.path.abspath(model)
+    entry = os.path.join(REPO, ENTRY) if entry is None else os.path.abspath(entry)
+    if not os.path.isdir(model):
+        raise SystemExit(f"the model folder is missing: {model}")
+    os.makedirs(spec, exist_ok=True)
+
+    command = [sys.executable, "-m", "PyInstaller",
+               "--noconfirm", "--clean",
+               "--onedir", "--windowed", "--name", NAME,
+               "--collect-all", "vosk",
+               "--distpath", dist, "--workpath", work, "--specpath", spec]
+    for module in EXCLUDES:
+        command += ["--exclude-module", module]
+    command.append(entry)
+    subprocess.run(command, check=True, cwd=REPO)
+
+    exe = os.path.join(dist, NAME, NAME + ".exe")
+    if not os.path.isfile(exe):
+        raise SystemExit(f"PyInstaller did not produce {exe}")
+    shutil.copytree(model, os.path.join(dist, NAME, MODEL_DIR))   # copy, never move
+    return exe
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Build the frozen tray app.")
+    parser.add_argument("--dist", help="output folder (default: dist/)")
+    parser.add_argument("--work", help="build working folder (default: build/)")
+    parser.add_argument("--spec", help="folder for the generated .spec (default: --work)")
+    parser.add_argument("--model", help=f"model folder to copy (default: {MODEL_DIR}/)")
+    parser.add_argument("--entry", help=f"program to freeze (default: {ENTRY})")
+    options = parser.parse_args(argv)
+    exe = build(options.dist, options.work, options.spec, options.model, options.entry)
+
+    size = folder_size(os.path.dirname(exe)) / (1024 * 1024)
+    print(f"built: {exe}")
+    print(f"size: {size:.0f} MB ({os.path.dirname(exe)})")
+    print(f"check: \"{exe}\" --self-test --report \"%TEMP%\\vcv-self-test.txt\"")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

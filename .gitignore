@@ -5,3 +5,7 @@ vosk-model-small-en-us-0.15/
 __pycache__/
 .pytest_cache/
 start-error.log
+
+# build_exe.py output (PyInstaller)
+build/
+dist/
