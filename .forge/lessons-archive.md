@@ -72,3 +72,13 @@
   nest the public methods (deadlock). `settings.save()` uses one fixed `.tmp` name: serialise saves. (v1-01a)
 - L33 Tk finalizers: `tkinter.font.Font.__del__` makes a Tcl call on whichever thread runs GC — collect widget garbage
   on the main thread after destroying widgets. `CTkSlider.set()` does not run its command. (v1-01a)
+
+## retired 2026-12-05 (after v1-03)
+- L1 Windows TTS "Microsoft Zira Desktop" gives Vosk confidence 1.0 (min per word) for "discord clip that" on the small
+  en-us model. A low-confidence test must set the threshold ABOVE 1.0 (e.g. 1.01); 0.95–0.99 passes and proves nothing.
+  Unrelated speech can still decode as `that [unk]`, so the strict full-text equality check is load-bearing. (v0-01)
+- L22 Tk thread rule: only the main thread touches Tk/CustomTkinter; other threads put requests on a queue that the
+  window drains with `root.after`. A guard that wraps the window's methods misses a raw `window.root.after(...)` called
+  from another thread — grep every `root.` call site too. (v0-05 auditors)
+- L24 A test that injects its own copy of a production callback does not cover the app's wiring: drive the real
+  `app.py` wiring. Assert thread-rule tests AFTER the dispatcher has notified. (v0-05 auditors)
