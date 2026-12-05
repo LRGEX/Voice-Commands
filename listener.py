@@ -38,8 +38,10 @@ raises ValueError "Multiple input/output devices found" as soon as the mic is
 listed by more than one host API (:2882-2895), which is the case on this PC.
 """
 
+import array
 import dataclasses
 import json
+import math
 import os
 import queue
 import sys
@@ -66,6 +68,31 @@ SetLogLevel(-1)
 READ_TIMEOUT = 0.25
 MIC_BLOCKSIZE = 8000                   # frames per mic callback (16000 int16 bytes)
 END_OF_AUDIO = object()                # sentinel: the injected source is exhausted
+# The level meter's cap: 1600 frames are 0.1 s of 16 kHz audio, so at most 10
+# level events per second however fast the chunks arrive (the real 8000-frame
+# callback gives 2/s; a WAV fixture decodes faster than real time, so counting
+# FRAMES is the only cap a fixture can measure).
+LEVEL_FRAMES = 1600
+FULL_SCALE = 32768                     # int16 samples: -32768..32767
+
+
+def input_level(chunk):
+    """The RMS of one int16 mono chunk, normalised to 0..1 (the level meter).
+
+    `array.array('h').frombytes` reads the chunk in the machine's native byte
+    order, which is little-endian on Windows (that is what PortAudio's int16
+    stream and the WAV fixtures deliver): https://docs.python.org/3/library/
+    array.html#array.array.frombytes. A chunk whose byte count is not a whole
+    number of samples is truncated (frombytes raises ValueError otherwise).
+    Stdlib only: numpy is EXCLUDED from the frozen build (build_exe.py:67), and
+    this costs 0.54 ms per 8000-frame chunk (measured).
+    """
+    samples = array.array("h")
+    samples.frombytes(chunk[:len(chunk) - len(chunk) % 2])
+    if not samples:
+        return 0.0
+    total = sum(sample * sample for sample in samples)
+    return min(1.0, math.sqrt(total / len(samples)) / FULL_SCALE)
 
 
 def app_dir():
@@ -200,6 +227,9 @@ class Listener:
       {"type": "warning", "phrase": str | absent, "message": str}   (a
        phrase with a word this model does not know: left out of the grammar;
        the microphone warning has no phrase at all)
+      {"type": "level", "rms": float}   (the input level of the chunk just
+       read, 0..1, at most 10 times per second; the meter only, it changes no
+       decision and every other consumer ignores it)
       {"type": "error", "message": str}
       {"type": "stopped"}                (always the last event of a run)
 
@@ -249,6 +279,7 @@ class Listener:
                                  "commands": [{"phrase": command.phrase,
                                                "hotkey": command.hotkey}
                                               for command in active]})
+                frames = 0
                 while True:
                     if self.stop_event.is_set():
                         break
@@ -258,6 +289,14 @@ class Listener:
                         continue
                     if chunk is END_OF_AUDIO:
                         break
+                    # The level of this very chunk, on the SAME bytes that go to
+                    # AcceptWaveform below: no second stream, no extra mic
+                    # access, and recognition is untouched.
+                    frames += len(chunk) // 2
+                    if frames >= LEVEL_FRAMES:
+                        frames = 0
+                        self.events.put({"type": "level",
+                                         "rms": input_level(chunk)})
                     if not rec.AcceptWaveform(chunk):
                         continue
                     result = json.loads(rec.Result())

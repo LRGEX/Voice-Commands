@@ -17,6 +17,9 @@ The orb tints are `color-mix(in srgb, <state> 16%, transparent)` over the window
 colour, precomputed with the same arithmetic the browser does
 (0.16 * state + 0.84 * win, per channel): measured #d7f0e5/#1a332b (ok),
 #f5ecdb/#383021 (warn), #f5dee0/#382226 (bad) as (light, dark).
+
+The Activity tab's banner and chip tints (v2-02) are the design's own
+`color-mix()` values, precomputed the same way: see BANNER_* and CHIP_* below.
 """
 
 import tkinter
@@ -43,6 +46,30 @@ BAD = ("#ef5d5d", "#ef5d5d")
 ORB_OK = ("#d7f0e5", "#1a332b")
 ORB_WARN = ("#f5ecdb", "#383021")
 ORB_BAD = ("#f5dee0", "#382226")
+
+# The Activity tab's banner and chip tints (v2-02). A `color-mix()` cannot be
+# handed to one CustomTkinter colour, so each is precomputed with the browser's
+# arithmetic (0.p * mix token + 0.(1-p) * base, per channel, rounded); every
+# constant names its design source below. A mix with `transparent` is composited
+# over the colour that ends up underneath it: a banner's border over the banner's
+# own background, a chip's background over the card's surface.
+# BANNER_*_BG   = color-mix(in srgb, <token> 12%, var(--surface))
+BANNER_OK_BG = ("#e7f9ef", "#1f3330")      # ok 12% over surface
+BANNER_WARN_BG = ("#fdf6e8", "#363129")    # warn 12% over surface
+BANNER_BAD_BG = ("#fdecec", "#35262d")     # bad 12% over surface
+# BANNER_*_BORDER = color-mix(in srgb, <token> 35%, transparent) over the banner
+BANNER_OK_BORDER = ("#a9e8c6", "#27684a")  # ok 35% over BANNER_OK_BG
+BANNER_WARN_BORDER = ("#f9deac", "#785e30")  # warn 35% over BANNER_WARN_BG
+BANNER_BAD_BORDER = ("#f8baba", "#76393e")  # bad 35% over BANNER_BAD_BG
+# CHIP_*_BG = color-mix(in srgb, <token> 14%, transparent) over the card
+CHIP_OK_BG = ("#e3f7ec", "#203732")        # ok 14% over surface
+CHIP_WARN_BG = ("#fdf4e4", "#3a3329")      # warn 14% over surface
+CHIP_BAD_BG = ("#fde8e8", "#3a282e")       # bad 14% over surface
+
+BANNER_BG = {"ok": BANNER_OK_BG, "warn": BANNER_WARN_BG, "bad": BANNER_BAD_BG}
+BANNER_BORDER = {"ok": BANNER_OK_BORDER, "warn": BANNER_WARN_BORDER,
+                 "bad": BANNER_BAD_BORDER}
+CHIP_BG = {"ok": CHIP_OK_BG, "warn": CHIP_WARN_BG, "bad": CHIP_BAD_BG}
 
 # The design's card/tab radius and the smaller input/button one.
 RADIUS = 10

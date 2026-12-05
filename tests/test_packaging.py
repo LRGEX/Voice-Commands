@@ -16,12 +16,14 @@ RUNTIME_PACKAGES = ["vosk", "sounddevice", "keyboard", "pystray", "pillow",
                     "customtkinter"]
 # import name -> distribution name, only where they differ
 IMPORT_TO_PACKAGE = {"PIL": "pillow"}
-PRODUCT_MODULES = ["app.py", "self_test.py", "tray.py", "window.py", "controller.py",
-                   "listener.py", "settings.py", "instance_lock.py", "autostart.py",
-                   "quit_request.py", "version.py", "icons.py", "ui_theme.py"]
+PRODUCT_MODULES = ["app.py", "self_test.py", "tray.py", "window.py", "widgets.py",
+                   "controller.py", "listener.py", "settings.py",
+                   "instance_lock.py", "autostart.py", "quit_request.py",
+                   "version.py", "icons.py", "ui_theme.py"]
 LOCAL_MODULES = {"app", "autostart", "controller", "icons", "instance_lock",
                  "listener", "model_locator", "quit_request", "self_test",
-                 "settings", "tray", "ui_theme", "version", "window"}
+                 "settings", "tray", "ui_theme", "version", "widgets",
+                 "window"}
 
 
 def test_every_product_module_exists():

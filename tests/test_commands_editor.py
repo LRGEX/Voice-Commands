@@ -135,7 +135,7 @@ def test_add_a_second_command_through_the_form_EDITOR_REG(tmp_path, model, windo
             lambda: sender.calls[:2] == ["ctrl+f1", "alt+c"], timeout=HISTORY_WAIT
         ), sender.calls
         window.drain()
-        rows = [label.cget("text") for label in window.command_labels]
+        rows = editor_helpers.row_texts(window)
         assert len(rows) == 2, rows
         assert EDITOR_PHRASE in rows[1] and "ctrl+f1" in rows[1]
         assert window.form_open is False
@@ -419,7 +419,7 @@ def test_a_save_while_paused_keeps_paused_and_the_status_tab_follows(tmp_path, m
         assert [entry["phrase"] for entry in written(path)["commands"]] == [PHRASE,
                                                                            EDITOR_PHRASE]
         window.drain()
-        rows = [label.cget("text") for label in window.command_labels]
+        rows = editor_helpers.row_texts(window)
         assert len(rows) == 2, rows
         assert EDITOR_PHRASE in rows[1]
         # L19 after an apply made outside the dispatcher: tray and window agree
@@ -676,7 +676,10 @@ def test_a_repaint_finalizes_tk_fonts_on_the_main_thread(tmp_path, model, window
         gc.collect()                   # a clean heap: only this test's fonts
         labels = [window._label(window.recent_frame, f"row {index}")
                   for index in range(5)]
-        window._place(labels)
+        # The old `_place` helper was only ever used HERE (dead in the app): grid
+        # the probe labels directly, so a repaint still has widgets to destroy.
+        for index, label in enumerate(labels):
+            label.grid(row=index, column=0, sticky="w", pady=1)
         del labels                     # the only reference to the new widgets
 
         finalized = []

@@ -31,6 +31,7 @@ import tkinter
 import pytest
 
 import app_helpers
+import editor_helpers
 
 PHRASE = "discord clip that"
 HISTORY_WAIT = 10.0   # two utterances of a 5 s fixture, decoded faster than real time
@@ -104,8 +105,12 @@ def settle(window, controller):
 # ---- the command list -----------------------------------------------------
 
 def test_window_lists_every_command_from_settings(tmp_path, model, windows):
-    """Two commands in the settings file: two read-only rows, phrase and hotkey."""
-    window_module = app_helpers.tray_module("window")
+    """Two commands in the settings file: two rows, phrase and hotkey.
+
+    v2-02 moved the command list off the Activity tab (the design has no such
+    card there): the Commands tab is where the app shows them, so this reads its
+    rows. Word for word the same fields as before.
+    """
     path = write_settings(tmp_path / "two.json", TWO_COMMANDS)
     controller = make_controller(
         tmp_path, model, path, lambda: app_helpers.wav_chunks("phrase.wav"))
@@ -114,40 +119,59 @@ def test_window_lists_every_command_from_settings(tmp_path, model, windows):
         assert controller.start_listener() is True
 
         window.drain()
+        editor_helpers.open_commands(window)
 
-        rows = [label.cget("text") for label in window.command_labels]
+        rows = editor_helpers.row_texts(window)
         assert len(rows) == 2, rows
         assert PHRASE in rows[0] and "alt+c" in rows[0]
         assert "the weather is nice today" in rows[1] and "ctrl+f1" in rows[1]
         # confidence and cooldown are the settings' numbers, read-only.
         assert "0.90" in rows[0] and "3s" in rows[0]
-        assert window_module.NO_COMMANDS not in " ".join(rows)
+        assert all(row.strip() for row in rows)
     finally:
         controller.exit()
 
 
 def test_window_says_so_before_any_command_is_loaded(controller, windows):
-    """Never started (`--paused`): no settings load, one placeholder row."""
-    window_module = app_helpers.tray_module("window")
+    """Never started (`--paused`): no settings load, the tab counts 0 commands.
+
+    Pre-v2 the Activity tab showed a "no commands loaded yet" placeholder row;
+    the v2 shell says the same thing as the Commands segment's count and shows
+    no editor row before the file is read.
+    """
     window = windows(controller)
 
     window.drain()
 
-    rows = [label.cget("text") for label in window.command_labels]
-    assert rows == [window_module.NO_COMMANDS]
+    assert list(window.tabs.cget("values"))[1] == "Commands (0)"
+    assert window.editor_rows == []
     assert controller.commands == ()
+    assert controller.settings is None
 
 
-def test_an_unchanged_command_list_is_not_rebuilt(controller, windows):
-    """The drain repaints only what changed: same label objects, no new widgets."""
+def test_an_unchanged_recent_list_is_not_rebuilt(tmp_path, model, windows):
+    """The drain repaints only what changed: same row widgets, no new ones.
+
+    v2-02 reuses the Recent rows (the v1 window rebuilt them, measured 61.3 ms
+    and 0 of 20 kept); the same rule the old command list followed.
+    """
+    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
+    controller = make_controller(
+        tmp_path, model, path, lambda: app_helpers.wav_chunks("phrase.wav"))
     window = windows(controller)
-    window.drain()
-    first = [id(label) for label in window.command_labels]
+    try:
+        assert controller.start_listener() is True
+        assert wait_for_history(controller, 1)
+        window.drain()
+        first = [id(row["frame"]) for row in window.recent_rows]
+        assert len(first) == 1, first
 
-    window.request("refresh")
-    window.drain()
+        window.request("refresh")
+        window.drain()
 
-    assert [id(label) for label in window.command_labels] == first
+        assert [id(row["frame"]) for row in window.recent_rows] == first
+    finally:
+        controller.exit()
 
 
 def test_an_idle_drain_reads_no_state(controller, windows):
@@ -169,8 +193,8 @@ def test_an_idle_drain_reads_no_state(controller, windows):
 # ---- recent triggers ------------------------------------------------------
 
 def test_a_trigger_shows_the_newest_recent_row_as_fired(tmp_path, model, windows):
-    """A real WAV run: time, phrase, 2-decimal confidence and "fired" (accent)."""
-    window_module = app_helpers.tray_module("window")
+    """A real WAV run: time, phrase, 100% and the "Pressed Alt+C" chip (ok)."""
+    ui_theme = app_helpers.tray_module("ui_theme")
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
     controller = make_controller(
         tmp_path, model, path, lambda: app_helpers.wav_chunks("phrase.wav"))
@@ -181,20 +205,22 @@ def test_a_trigger_shows_the_newest_recent_row_as_fired(tmp_path, model, windows
 
         window.drain()
 
-        rows = [label.cget("text") for label in window.recent_labels]
-        assert len(rows) == 1, rows
-        assert PHRASE in rows[0]
-        assert "1.00" in rows[0]                 # Windows TTS decodes at 1.0 (L1)
-        assert re.match(r"\d\d:\d\d:\d\d  ", rows[0]), rows[0]
-        assert rows[0].endswith("fired")
-        assert window.recent_labels[0].cget("text_color") == window_module.ACCENT
+        assert len(window.recent_rows) == 1, window.recent_rows
+        row = window.recent_rows[0]
+        assert row["phrase"].cget("text") == PHRASE
+        assert row["confidence"].cget("text") == "100%"   # Windows TTS is 1.0 (L1)
+        assert re.match(r"\d\d:\d\d:\d\d", row["time"].cget("text"))
+        assert row["chip"].cget("text") == "Pressed Alt+C"
+        assert row["chip"].cget("fg_color") == ui_theme.CHIP_BG["ok"]
+        assert row["chip"].cget("text_color") == ui_theme.OK
+        assert row["phrase"].cget("text_color") == ui_theme.TEXT
     finally:
         controller.exit()
 
 
-def test_a_cooldown_repeat_shows_as_ignored(tmp_path, model, windows):
-    """A twice: newest row "ignored: cooldown" (muted), the fired one below it."""
-    window_module = app_helpers.tray_module("window")
+def test_a_cooldown_repeat_shows_as_an_ignored_row(tmp_path, model, windows):
+    """A twice: newest row's "Cooldown" chip (warn), the fired one below it."""
+    ui_theme = app_helpers.tray_module("ui_theme")
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
     controller = make_controller(
         tmp_path, model, path, lambda: app_helpers.wav_chunks("phrase_twice.wav"))
@@ -208,13 +234,13 @@ def test_a_cooldown_repeat_shows_as_ignored(tmp_path, model, windows):
         # Newest first: the ignored repeat, then the fire (L12: events, not a clock).
         outcomes = [entry["outcome"] for entry in snapshot_of(controller)["history"]]
         assert outcomes == ["fired", "ignored: cooldown"]
-        rows = [label.cget("text") for label in window.recent_labels]
+        rows = window.recent_rows
         assert len(rows) == 2, rows
-        assert rows[0].endswith("ignored: cooldown")
-        assert PHRASE in rows[0] and "1.00" in rows[0]
-        assert rows[1].endswith("fired")
-        assert window.recent_labels[0].cget("text_color") == window_module.MUTED
-        assert window.recent_labels[1].cget("text_color") == window_module.ACCENT
+        assert rows[0]["chip"].cget("text") == "Cooldown"
+        assert rows[0]["chip"].cget("fg_color") == ui_theme.CHIP_BG["warn"]
+        assert rows[0]["chip"].cget("text_color") == ui_theme.WARN
+        assert rows[0]["phrase"].cget("text_color") == ui_theme.MUTED
+        assert rows[1]["chip"].cget("text") == "Pressed Alt+C"
     finally:
         controller.exit()
 
@@ -231,21 +257,22 @@ def test_only_the_last_twenty_history_entries_are_shown(controller, windows):
     window = windows(controller)
     window.drain()
 
-    rows = [label.cget("text") for label in window.recent_labels]
+    rows = window.recent_rows
     assert len(rows) == 20, len(rows)
-    assert "phrase 59" in rows[0] and "phrase 40" in rows[-1]
+    assert rows[0]["phrase"].cget("text") == "phrase 59"
+    assert rows[-1]["phrase"].cget("text") == "phrase 40"
 
 
 # ---- warnings and errors --------------------------------------------------
 
-def test_the_notice_line_is_hidden_until_there_is_something_to_say(tmp_path, model,
-                                                                  windows):
-    """No warning or error: hidden. A dead phrase: the warning and the error."""
+def test_the_banners_are_hidden_until_there_is_something_to_say(tmp_path, model,
+                                                                windows):
+    """No warning or error: no banner. A dead phrase: the skipped and error ones."""
     empty = app_helpers.make_controller(tmp_path / "settings.json", model)
     try:
         window = windows(empty)
         window.drain()
-        assert window.notice_label.grid_info() == {}
+        assert window.banner_texts == []
     finally:
         empty.exit()
 
@@ -260,10 +287,10 @@ def test_the_notice_line_is_hidden_until_there_is_something_to_say(tmp_path, mod
 
         window.drain()
 
-        notice = window.notice_label.cget("text")
-        assert "zorbnic" in notice
-        assert "no command left" in notice
-        assert window.notice_label.grid_info() != {}
+        texts = window.banner_texts
+        assert any("zorbnic" in text for text in texts), texts
+        assert any("no command left" in text for text in texts), texts
+        assert any(text.startswith("Listening stopped.") for text in texts), texts
     finally:
         controller.exit()
 
@@ -308,8 +335,8 @@ def test_status_agrees_after_an_error(tmp_path, model, windows):
         assert window.status_text == controller.status_text
         assert tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX]
         assert window.status_text.startswith("error: ")
-        window_module = app_helpers.tray_module("window")
-        assert window.dot_colour == window_module.DOT_COLOURS["error"]
+        ui_theme = app_helpers.tray_module("ui_theme")
+        assert window.orb_colour == ui_theme.ORB_BAD
     finally:
         tray.stop()
         controller.exit()
