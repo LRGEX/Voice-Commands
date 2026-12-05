@@ -165,3 +165,38 @@ def test_quit_exits_a_running_instance_VC200_REG(
     probe = instance_lock.InstanceLock(unique_lock_name)
     assert probe.acquire() is True, "Exit must release the single-instance lock"
     probe.release()
+
+
+def test_a_test_may_not_touch_the_production_quit_event_VC200B_REG():
+    """REGRESSION: VC200B_REG - no test process may create or open the real event.
+
+    The production event name belongs to the user's running app. A test that holds
+    a handle to it keeps the object alive, so a `--quit` probe never sees it gone
+    and the installer cannot prove the app finished (L46). The suite-wide guard
+    refuses the production name BEFORE the Win32 call. This is the canary: it never
+    signals anything -- if the guard regresses, the call leaves only a handle,
+    which is closed here at once (create/open + close neither signals nor removes
+    the user's event, L42).
+    """
+    import quit_request
+
+    def refused(call):
+        """True when the guard refused `call`; a real handle is closed instead."""
+        try:
+            handle = call()
+        except AssertionError as error:
+            assert "production quit event" in str(error), error
+            return True
+        quit_request.close(handle)     # L42: a regressed guard must not leak it
+        return False
+
+    assert refused(quit_request.create) is True, \
+        "a test may create the user's real quit event"
+    assert refused(lambda: quit_request._open(quit_request.SYNCHRONIZE,
+                                              quit_request.EVENT_NAME)) is True, \
+        "a test may open the user's real quit event"
+    own = quit_request.create(f"Local\\VoiceCommands.Test.Quit.{uuid.uuid4().hex}")
+    try:
+        assert own, "the guard also refused a test-unique event name"
+    finally:
+        quit_request.close(own)
