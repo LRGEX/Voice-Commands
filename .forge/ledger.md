@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-05: v2-04-settings-tab ACCEPTED (5b35ee2); 261 pass + 2 slow skipped (Architect 2/2 green, -rf). v2 build complete. Next: the Architect's real install via the setup (I14).
+- 2026-12-05 21:20: v2 BUILT + INSTALLED. v2-04b-setup-dir ACCEPTED (2ef0386); 262 pass + 2 slow skipped. Setup VoiceCommandsSetup-2.0.0.exe (62 MB) installed silently over the manual install: 1 instance (191 MB), installed self-test RESULT ok (v2.0.0, autostart on), Apps & features entry, Start-menu shortcut, Run value kept (11 values), settings.json byte-identical to the backup. Waiting: USER checkpoint v2.CP.
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -76,15 +76,17 @@
 | v2.CP | checkpoint | | v2.4b | open | USER: install with the setup .exe, use every tab, uninstall from Apps & features. |
 
 ## Backlog
+- v2-04 auditor: a failed mic-change save shows its error on the Commands tab, not Settings (minor).
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-2. Architect after v2-04: build the setup, Exit the running app, install with the setup over the manual install, verify (one instance, Run value, Start menu, Apps & features entry, settings kept), leave the app running.
-3. Then USER checkpoint v2.CP.
-- QUESTION for the user (not a blocker): the level meter updates ~2/s because the mic block is 0.5 s (blocksize 8000, frozen recognition plumbing since v0). Smaller blocks (e.g. 1600 = 0.1 s) would make it smooth but change how audio reaches Vosk — needs the user's OK + a re-test of recognition.
+1. USER checkpoint v2.CP: use every tab of the installed app (Activity, Commands incl. the hotkey recorder, Settings incl. Sound on trigger + theme), check the look (the Architect could not: screen locked, L48), reboot once (Run-key autostart at login is still untested), optionally uninstall/reinstall via Apps & features + the setup in dist\. Release: the user reports.
+2. QUESTION for the user (not a blocker): the level meter updates ~2/s because the mic block is 0.5 s (blocksize 8000, recognition plumbing frozen since v0). Smaller blocks (e.g. 0.1 s) would make it smooth but change how audio reaches Vosk — needs the user's OK + a recognition re-test.
+3. Watch: 1 unnamed intermittent suite failure in 7 runs after v2-01 (L25 suspect); every later run (-rf, 8 runs) was green.
+4. Backlog (v2-04 auditor): a failed mic-change save may show its error on the Commands tab instead of Settings.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -105,3 +107,4 @@
 - 2026-12-05 · v2-02-activity · 219 pass + 2 slow skipped · ~81 min wall · 1 correction round (mic card named the missing device, not the default in use).
 - 2026-12-05 · v2-03-commands-ui · 237 pass + 2 slow skipped · ~78 min wall · 1 correction round (Space mis-mapped; stored cooldown > 60 showed no error).
 - 2026-12-05 · v2-04-settings-tab · 261 pass + 2 slow skipped · ~50 min wall · first-pass accept.
+- 2026-12-05 · v2-04b-setup-dir · 262 pass + 2 slow skipped · tier 0 · Architect-found (setup landed in the app folder).
