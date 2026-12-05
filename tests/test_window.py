@@ -552,3 +552,15 @@ def test_the_autostart_switch_follows_the_registry_both_ways(
         assert controller.snapshot()["autostart_message"] is None
     finally:
         controller.exit()
+
+
+def test_the_autostart_switch_is_disabled_from_source(controller, windows):
+    """From source there is no .exe to start: disabled, and the reason says so."""
+    window = windows(controller)
+    window.show_commands_tab()
+    window.drain()
+
+    assert controller.autostart_available is False
+    assert window.autostart_switch.cget("state") == "disabled"
+    assert window.autostart_switch.get() == 0
+    assert window.autostart_reason_label.cget("text") == "available in VoiceCommands.exe"
