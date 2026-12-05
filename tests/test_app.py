@@ -146,6 +146,21 @@ def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
             failures.append(exc)
         finally:
             try:
+                # Exit only once the Tk loop is really up. CTk.mainloop() first
+                # runs a Windows titlebar prelude on a root it has not seen:
+                # withdraw + update(), and that update() dispatches the pending
+                # `after(0)` drain. An Exit processed by THAT drain destroys the
+                # root while CTk is still in the prelude, and its next line
+                # (`self.state(...)`) raises `TclError: can't invoke "wm"
+                # command: application has been destroyed` (measured on
+                # 3c9fcc5; the audit saw the same failure at 9b43003, so this
+                # race is pre-existing). CTk sets its root's `_window_exists`
+                # right after the prelude and before Tk's own loop, so that is
+                # the barrier (missing attribute: no wait, Exit still follows).
+                app_helpers.wait_until(
+                    lambda: bool(windows) and getattr(
+                        windows[0].root, "_window_exists", False),
+                    timeout=10)
                 items["Exit"](tray.icon)          # app.py's on_exit, ALWAYS
             except BaseException as exc:         # noqa: BLE001 - reported as a failure
                 failures.append(exc)
