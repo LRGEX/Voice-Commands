@@ -11,8 +11,8 @@ copied beside the executable.
 - PyInstaller 6.22.3: `py -3 -m pip install "pyinstaller==6.22.3"`.
   Its `Scripts\` folder is not on `PATH` here, which is why the build calls
   `py -3 -m PyInstaller`.
-- The model folder `vosk-model-small-en-us-0.15\` in the repo (Start.bat
-  downloads it on a fresh checkout).
+- The model folder `vosk-model-small-en-us-0.15\` in the repo (copy it in from a
+  working checkout: the build copies it beside the .exe).
 
 ## Build
 
@@ -54,15 +54,19 @@ dist\VoiceCommands\VoiceCommands.exe --self-test --report "%TEMP%\vcv-self-test.
 Exit code 0 means every check passed. The report lists one line per check:
 
 ```
-OK imports -- 7 modules
+OK imports -- 8 modules
 OK settings -- C:\Users\...\settings.json (1 command(s))
 OK model -- C:\Users\...\dist\VoiceCommands\vosk-model-small-en-us-0.15
 OK grammar -- 1 phrase(s) + [unk]
 OK devices -- 39 device(s)
 OK tk -- withdrawn root created and destroyed
 OK tray -- pystray 64x64 icon image
+OK autostart -- Software\Microsoft\Windows\CurrentVersion\Run VoiceCommands: on
 RESULT: ok
 ```
+
+The `autostart` line READS the user's `Run` value (and says whether it points at
+this .exe); the self-test never writes the registry and never runs the migration.
 
 The same checks run from source: `py -3 app.py --self-test --report FILE`
 (add `--settings FILE` to check another settings file). The self-test opens no
@@ -87,6 +91,31 @@ not beside the .exe, and the app looks for a relative `model_path` in its own
 folder (`listener.app_dir()`: the .exe's folder when frozen). So `build_exe.py`
 copies `vosk-model-small-en-us-0.15\` to `dist\VoiceCommands\` after the build.
 
+## Start with Windows
+
+The app owns its own autostart: no .bat file, no Startup-folder script.
+
+- **Switch:** "Start with Windows" in the tray menu, and the same switch in the
+  window's **Commands** tab under **App**.
+- **What it writes:** one value, `VoiceCommands`, in
+  `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`, whose data
+  is the quoted absolute path of the running `VoiceCommands.exe`. HKCU needs no
+  administrator rights. Moving or reinstalling the exe to another folder shows
+  the switch unchecked with "points at another copy: <path>" until you turn it
+  on again (it then writes the new path).
+- **From source the switch is disabled** ("available in VoiceCommands.exe"): a
+  Run key must never point at `python.exe` + `app.py`. Run the app from source
+  with `py -3 app.py`.
+- **Migration:** the first start of the frozen app looks for
+  `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\DiscordClipVoice.vbs`.
+  If it starts `Start.bat` (the pre-v1-03 autostart), the app writes the Run value
+  FIRST and then deletes the .vbs, and the Status tab says "moved autostart to
+  VoiceCommands.exe". Any other .vbs is left alone with a warning. There is no
+  Enable-Startup.bat / Disable-Startup.bat any more.
+- **Tray limit:** the tray menu is rebuilt when a menu item is clicked, not when
+  the window changes a state, so a change made in the window shows in the tray at
+  the next tray click (the same as "Listening" already did).
+
 ## Notes
 
 - `--collect-all vosk` brings the native DLLs (`libvosk.dll`, `libstdc++-6.dll`,
@@ -97,5 +126,7 @@ copies `vosk-model-small-en-us-0.15\` to `dist\VoiceCommands\` after the build.
   which would otherwise drag in the whole scientific stack. If a self-test ever
   fails after a dependency upgrade, remove the `EXCLUDES` list in `build_exe.py`
   and rebuild.
-- Start.bat, the autostart VBS and the single-instance lock are unchanged: the
-  .exe and the Python app are the same program, so do not run both at once.
+- The single-instance lock is unchanged: the .exe and the Python app are the same
+  program, so do not run both at once. The batch files (`Start.bat`,
+  `Start-Console.bat`, `Enable-Startup.bat`, `Disable-Startup.bat`) were removed
+  in v1-03: start the .exe, or `py -3 app.py` from source.
