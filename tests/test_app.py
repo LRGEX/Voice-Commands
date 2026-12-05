@@ -1,4 +1,6 @@
-"""The app layer's regression: ten fast on/off cycles leave no second listener.
+"""The app layer's regressions: ten fast on/off cycles leave no second listener,
+`--paused` brings up a tray with no listener, and app.py's OWN tray-to-window
+bridge keeps every Tk call on the main thread.
 
 Two listeners alive at once means double hotkeys (two Discord clips), so a pause
 must join the running listener before the next resume starts one. The modules
@@ -6,9 +8,14 @@ this item adds are imported through tests/app_helpers.py, so on a tree without
 them the test fails as an assertion ("not built yet"), never as a load error.
 """
 
+import json
 import threading
 
 import app_helpers
+
+PHRASE = "discord clip that"
+ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
+                "min_confidence": 0.9, "cooldown_sec": 3}]
 
 
 def test_toggle_10_cycles_ITEM04_REG_one_listener_thread(tmp_path, model):
@@ -74,3 +81,91 @@ def test_paused_mode_brings_up_a_tray_with_no_listener(
     probe = app_helpers.tray_module("instance_lock").InstanceLock(unique_lock_name)
     assert probe.acquire() is True, "Exit must release the single-instance lock"
     probe.release()
+
+
+def test_the_app_bridge_queues_every_tray_click_ITEM05_REG(
+        tmp_path, model, unique_lock_name, monkeypatch):
+    """REGRESSION: ITEM05_REG - app.py's own bridge never touches Tk off the main thread.
+
+    The REAL `app.main()` builds the window on the main thread, the REAL tray menu
+    and app.py's own `on_open` / `on_exit` callbacks (the wired lambdas, not a
+    callback this test supplies). A worker thread -- pystray's thread in the app --
+    clicks "Open window" (the default item) and starts the listener, so the
+    dispatcher notifies the window from ITS thread; then it clicks Exit.
+
+    Every Tk-touching window method records an off-main call in `tk_violations`
+    and raises, and a subscriber that raises is swallowed into `controller.errors`
+    (L20). Both are asserted AFTER `main()` returns, i.e. after the dispatcher
+    notified and the main thread drained, so `on_open=window.show` (Tk off the
+    tray thread) or a Tk call in `on_state_changed` cannot pass here. `show()` is
+    overridden only to record its thread: a test must not map a window.
+    """
+    app = app_helpers.tray_module("app")
+    settings_path = tmp_path / "VoiceCommands" / "settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps({"commands": ONE_COMMAND}), encoding="utf-8")
+    controllers, windows, notified, drains, failures = [], [], [], [], []
+
+    def make_controller():
+        made = app_helpers.make_controller(settings_path, model)
+        made.subscribe(lambda: notified.append(threading.current_thread().name))
+        controllers.append(made)
+        return made
+
+    class RecordingWindow(app.StatusWindow):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.shown_from = []
+            windows.append(self)
+
+        def show(self):
+            """The open request: still main-thread-only, but never mapped."""
+            self.shown_from.append(threading.current_thread().name)
+            self._assert_main_thread()
+
+        def drain(self):
+            drains.append(threading.current_thread().name)
+            return super().drain()
+
+    def run_with_a_worker(self):
+        threading.Thread(target=worker, args=(self,), name="vcv-test-tray",
+                         daemon=True).start()
+
+    def worker(tray):
+        items = {item.text: item for item in tray.icon.menu}
+        try:
+            items["Open window"](tray.icon)      # app.py's on_open, off the main thread
+            tray.controller.start_listener()      # the dispatcher then notifies
+            dispatch_thread = app_helpers.tray_module("controller").DISPATCH_THREAD
+            assert app_helpers.wait_until(
+                lambda: dispatch_thread in notified, timeout=10), notified
+            assert app_helpers.wait_until(lambda: drains, timeout=10)
+        except BaseException as exc:             # noqa: BLE001 - reported as a failure
+            failures.append(exc)
+        finally:
+            try:
+                items["Exit"](tray.icon)          # app.py's on_exit, ALWAYS
+            except BaseException as exc:         # noqa: BLE001 - reported as a failure
+                failures.append(exc)
+
+    monkeypatch.setattr(app, "AppController", make_controller)
+    monkeypatch.setattr(app, "StatusWindow", RecordingWindow)
+    monkeypatch.setattr(app.TrayIcon, "run", run_with_a_worker)
+
+    code = app.main(start_listening=False, lock_name=unique_lock_name)
+
+    assert code == 0
+    assert failures == []
+    assert controllers, "app.main() did not build the controller"
+    assert windows, "app.main() did not build the window"
+    controller, window = controllers[0], windows[0]
+    dispatch_thread = app_helpers.tray_module("controller").DISPATCH_THREAD
+    assert dispatch_thread in notified, "the dispatcher never notified the window"
+    assert drains and set(drains) == {"MainThread"}, drains
+    assert window.shown_from == ["MainThread"], window.shown_from
+    assert window.tk_violations == []
+    assert controller.errors == []            # L20: a raising subscriber lands here
+    assert controller.listening is False
+    assert window._closed is True
+    assert app_helpers.dispatcher_threads() == []
+    assert app_helpers.listener_threads() == []

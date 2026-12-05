@@ -87,6 +87,7 @@ class StatusWindow:
     @property
     def status_text(self):
         """Exactly the text the header shows."""
+        self._assert_main_thread()
         return self.status_label.cget("text")
 
     @property
@@ -162,6 +163,7 @@ class StatusWindow:
 
     # ---- the widgets -------------------------------------------------------
     def _build(self):
+        self._assert_main_thread()
         self.root.grid_columnconfigure(0, weight=1)
         self.root.grid_rowconfigure(5, weight=1)
 
@@ -208,6 +210,7 @@ class StatusWindow:
 
     # ---- painting (only what changed) -------------------------------------
     def _render(self):
+        self._assert_main_thread()
         snapshot = self.controller.snapshot()
         self._render_status(snapshot)
         self._render_commands(snapshot["commands"])
@@ -222,9 +225,14 @@ class StatusWindow:
         if self._rendered.get("dot") != colour:
             self._rendered["dot"] = colour
             self.dot_label.configure(text_color=colour)
-        if self._rendered.get("listening") != snapshot["listening"]:
-            self._rendered["listening"] = snapshot["listening"]
-            if snapshot["listening"]:
+        # Compare with the WIDGET, never with the last snapshot: a click already
+        # flips the switch before the controller answers, so a REFUSED start
+        # (a run that missed its join budget, controller.py:134-139) leaves the
+        # snapshot at False -- a snapshot-only cache would leave the switch ON
+        # while the app is paused, until the user clicks again.
+        wanted = 1 if snapshot["listening"] else 0
+        if self.listening_switch.get() != wanted:
+            if wanted:
                 self.listening_switch.select()
             else:
                 self.listening_switch.deselect()

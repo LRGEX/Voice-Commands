@@ -151,3 +151,44 @@ def make_controller(settings_path, model, chunks=never_ending_audio, sender=None
 
     return controller_module.AppController(settings_path=settings_path,
                                            listener_factory=factory)
+
+
+class StuckListener:
+    """A run that ignores its stop_event past the controller's join budget (L18)."""
+
+    def __init__(self, events, stop_event):
+        self.events = events
+        self.stop_event = stop_event
+        self.release = threading.Event()
+
+    def run(self):
+        self.release.wait()             # the TEST decides when this run ends
+        self.events.put({"type": "stopped"})
+
+
+def make_stuck_controller(settings_path):
+    """A real AppController whose every Listener misses the 2 s stop budget.
+
+    stop_listener then times out, keeps the run registered and the next start is
+    refused: v0-04's L18 state, the one the window's switch must agree with.
+    release_stuck() lets the run end, so no thread outlives the test.
+    """
+    controller_module = tray_module("controller")
+    made = []
+
+    def factory(config, events, stop_event):
+        listener = StuckListener(events, stop_event)
+        made.append(listener)
+        return listener
+
+    controller = controller_module.AppController(settings_path=settings_path,
+                                                 listener_factory=factory)
+    controller.stuck_listeners = made
+    return controller
+
+
+def release_stuck(controller):
+    """End every stuck run and join it, so the test leaves no listener thread."""
+    for listener in getattr(controller, "stuck_listeners", []):
+        listener.release.set()
+    controller.stop_listener()

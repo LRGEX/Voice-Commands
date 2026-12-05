@@ -1,8 +1,8 @@
 """The status window: real CustomTkinter on the pytest main thread, real pystray
 menu objects, real Listener on the WAV fixtures.
 
-The root is created once per test and withdrawn before it is ever mapped, so no
-window reaches the user's screen; `run()` / `run_detached()` is never called and
+The root is created once per SESSION and withdrawn before it is ever mapped, so
+no window reaches the user's screen; `run()` / `run_detached()` is never called and
 no icon becomes visible. tests/conftest.py forbids the real keyboard, microphone
 and APPDATA path, so every run presses a recording sender and reads a fixture.
 
@@ -347,30 +347,72 @@ def test_the_switch_click_returns_at_once_and_follows_the_state(controller, wind
         controller.exit()
 
 
-def test_worker_thread_requests_never_touch_tk_ITEM05_REG(tmp_path, model,
-                                                          windows):
-    """REGRESSION: ITEM05_REG - the tray and the dispatcher only queue; Tk stays on main.
+def test_the_switch_follows_a_refused_start(tmp_path, model, windows):
+    """A refused start leaves the app paused: the switch must show OFF again.
 
-    A worker thread runs the tray's "Open window" handler and a real controller
-    state change (start_listener notifies its subscribers from the calling
-    thread). Every Tk-touching method records an off-main call in
-    `window.tk_violations` and raises, so a design that calls Tk (or `after`)
-    from the tray/dispatcher thread fails here; the paint happens in drain().
+    A click flips the switch before the controller answers. The refused start
+    here is v0-04's L18 state: a run that missed its 2 s join budget stays
+    registered, so the next start is refused and `listening` stays False.
+    """
+    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
+    controller = app_helpers.make_stuck_controller(path)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        window.drain()
+        assert window.listening_switch.get() == 1
+        assert window.status_text == controller.status_text
+
+        # Out of join budget: still registered, so the app is paused and the
+        # next start is refused (the run is never stopped twice). The wedged run
+        # emits no "stopped" event, so the test wakes the window itself.
+        assert controller.stop_listener() is False
+        window.request("refresh")
+        window.drain()
+        assert window.listening_switch.get() == 0
+        assert window.status_text == controller.status_text
+
+        window.listening_switch.toggle()            # the user clicks ON
+
+        def settled():
+            window.drain()
+            return window.listening_switch.get() == 0
+
+        assert app_helpers.wait_until(settled, timeout=5), (
+            f"switch shows {window.listening_switch.get()}, "
+            f"listening {controller.listening}, errors {controller.errors}")
+        assert controller.listening is False
+        assert "not stopped yet" in controller.errors[0]
+        assert window.status_text == controller.status_text
+    finally:
+        app_helpers.release_stuck(controller)
+        controller.exit()
+
+
+def test_worker_thread_requests_only_queue(tmp_path, model, windows):
+    """The tray handler and the dispatcher only queue; Tk stays on the main thread.
+
+    A worker thread runs the tray's "Open window" handler and starts a listener,
+    so the dispatcher notifies the window from ITS thread. Every Tk-touching
+    method records an off-main call in `window.tk_violations` and raises, so a
+    design that calls Tk (or `after`) from the tray/dispatcher thread fails here;
+    a subscriber that raises is swallowed into `controller.errors` (L20), which
+    is asserted empty too, AFTER the dispatcher has notified.
     """
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
     controller = make_controller(tmp_path, model, path, app_helpers.never_ending_audio)
-    tray_module = app_helpers.tray_module("tray")
     window = windows(controller)
     tray = app_helpers.make_tray(controller,
                                  on_open=lambda: window.request("open"),
                                  on_exit=lambda: window.request("exit"))
-    failures = []
+    notified, failures = [], []
+    controller.subscribe(lambda: notified.append(threading.current_thread().name))
 
     def worker():
         try:
             items = {item.text: item for item in tray.icon.menu}
             items["Open window"](tray.icon)      # the tray's handler, off the main thread
-            controller.start_listener()          # a real notify from the worker thread
+            controller.start_listener()          # the dispatcher then notifies the window
         except BaseException as exc:             # noqa: BLE001 - reported as a failure
             failures.append(exc)
 
@@ -381,7 +423,12 @@ def test_worker_thread_requests_never_touch_tk_ITEM05_REG(tmp_path, model,
 
         assert not worker_thread.is_alive()
         assert failures == []
+        # Wait for the dispatcher's own notify before judging any Tk call.
+        dispatch_thread = app_helpers.tray_module("controller").DISPATCH_THREAD
+        assert app_helpers.wait_until(
+            lambda: dispatch_thread in notified, timeout=10), notified
         assert window.tk_violations == []
+        assert controller.errors == []           # L20: a raising subscriber lands here
         assert app_helpers.wait_until(lambda: controller.listening)
         assert settle(window, controller)
         assert window.status_text == controller.status_text
