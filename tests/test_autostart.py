@@ -317,11 +317,19 @@ def test_the_migration_line_survives_a_listener_restart(autostart_test_key, tmp_
 # ---- the conftest guard (N4) ---------------------------------------------
 
 def test_the_guard_refuses_a_write_to_the_real_run_key(autostart_test_key):
-    """A real Run key write fails the test, and proves the guard itself trips."""
+    """A real Run key write fails the test, and proves the guard itself trips.
+
+    The real key is only ever OPENED (KEY_READ), which cannot modify a value even
+    without the guard; a PC without a Run key skips instead of failing, so this
+    test never depends on the key existing (audit v1-03, minor 3).
+    """
     autostart = app_helpers.tray_module("autostart")
-    # READ access: even without the guard this could never modify the value.
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, autostart.RUN_KEY, 0,
-                        winreg.KEY_READ) as key:
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, autostart.RUN_KEY, 0,
+                             winreg.KEY_READ)
+    except FileNotFoundError:
+        pytest.skip("this PC has no HKCU Run key to open read-only")
+    with key:
         with pytest.raises(AssertionError):
             winreg.SetValueEx(key, autostart.RUN_VALUE, 0, winreg.REG_SZ,
                               '"C:\\fake\\VoiceCommands.exe"')
@@ -339,16 +347,27 @@ def test_the_guard_refuses_a_write_to_the_real_startup_folder():
     with pytest.raises(AssertionError):
         os.rename(target, target + ".moved")
 
-def test_the_guard_checks_the_key_name_a_deletekey_names():
-    """N4 is literal: an ancestor handle + the real Run key NAME is refused too.
+def test_the_guard_checks_the_key_name_a_deletekey_names(autostart_test_key):
+    """N4 is literal: an ancestor handle + a Run key NAME is refused too.
 
-    Without the name check `DeleteKey(<handle at HKCU\\Software>, <the real Run
-    key>)` deletes the real key while the opened handle itself looks harmless.
+    Without the name check `DeleteKey(<handle at HKCU\\Software>, <a path ending
+    in ...\\CurrentVersion\\Run>)` deletes that key while the opened handle itself
+    looks harmless -- measured: KEY_READ does not protect the child.
+
+    The proof uses a CANARY name below the throwaway test key, never the real Run
+    key: the guard decides on the name alone, so this test stays harmless when
+    the guard regresses (it could then only raise FileNotFoundError for a key
+    that cannot exist). audit v1-03 blocker.
     """
+    canary = autostart_test_key + r"\Microsoft\Windows\CurrentVersion\Run"
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software", 0,
                         winreg.KEY_READ) as key:
-        with pytest.raises(AssertionError):
-            winreg.DeleteKey(key, r"Microsoft\Windows\CurrentVersion\Run")
+        with pytest.raises(AssertionError,
+                           match="deleted the real autostart key"):
+            winreg.DeleteKey(key, canary)
+        with pytest.raises(AssertionError,
+                           match="deleted the real autostart key"):
+            winreg.DeleteKeyEx(key, canary)
 
 
 def test_the_guard_refuses_a_file_write_in_the_real_startup_folder():
