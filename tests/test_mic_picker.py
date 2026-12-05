@@ -30,6 +30,7 @@ import sounddevice as sd
 
 import app_helpers
 import controller as controller_module
+import editor_helpers
 import listener
 import settings
 
@@ -167,3 +168,325 @@ def test_a_saved_microphone_name_resolves_to_its_index_at_start_MICNAME_REG(tmp_
 
     assert type(seen_device(config)) is int
     assert seen_device(config) == index
+
+
+# ---- the resolver (real device list of this PC) ---------------------------
+
+def test_the_resolver_answers_every_form_of_the_setting():
+    """null / an input index / an output-only index / a name / an unknown name."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    index, name = inputs[-1]
+    output_only = output_only_index()
+    if output_only is None:
+        pytest.skip("this PC has no output-only device")
+
+    assert resolve_input_device(None) == (None, None)
+    assert resolve_input_device(index) == (index, None)
+    assert resolve_input_device(output_only) == (
+        None, f"microphone device {output_only} is not an input device, "
+              "using the Windows default")
+    assert resolve_input_device(999999) == (
+        None, "microphone device 999999 not found, using the Windows default")
+    assert resolve_input_device(name) == (index, None)
+    assert resolve_input_device("Microphone (gone)") == (
+        None, "microphone 'Microphone (gone)' not found, "
+              "using the Windows default")
+
+
+def test_the_device_list_is_each_input_of_the_one_host_api_once():
+    """Every input device of the picker's host API, and no name twice."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+
+    expected = []
+    for _, name in inputs:
+        if name not in expected:
+            expected.append(name)
+
+    assert input_device_names() == expected
+
+
+# ---- settings.json --------------------------------------------------------
+
+@pytest.mark.parametrize("value, expected_errors, expected_mic", [
+    (None, [], None),
+    (2, [], 2),
+    ("Microphone (test device)", [], "Microphone (test device)"),
+    (-1, ["mic_device must be a device name, a device index or null, "
+          "using the default"], None),
+    ("", ["mic_device must be a device name, a device index or null, "
+          "using the default"], None),
+    (3.5, ["mic_device must be a device name, a device index or null, "
+           "using the default"], None),
+    ([], ["mic_device must be a device name, a device index or null, "
+          "using the default"], None),
+])
+def test_mic_device_validation(tmp_path, value, expected_errors, expected_mic):
+    """null | an index >= 0 | a non-empty name; anything else = error + default."""
+    path = write_settings(tmp_path / "settings.json", mic_device=value)
+    before = path.read_text(encoding="utf-8")
+
+    config, errors = settings.load(path)
+
+    assert errors == expected_errors
+    assert config.mic_device == expected_mic
+    assert path.read_text(encoding="utf-8") == before      # never rewritten
+
+
+def test_a_saved_name_round_trips_through_the_file(tmp_path):
+    """save() writes the name as JSON text and load() gives it back unchanged."""
+    path = tmp_path / "settings.json"
+
+    settings.save(settings.Settings(mic_device="Microphone (test device)"), path)
+    config, errors = settings.load(path)
+
+    assert errors == []
+    assert config.mic_device == "Microphone (test device)"
+    assert written(path)["mic_device"] == "Microphone (test device)"
+
+
+# ---- the picker in the window --------------------------------------------
+
+@pytest.fixture(scope="session")
+def mic_root():
+    """ONE withdrawn CTk root for this module (a fresh interpreter per test flakes)."""
+    return app_helpers.tk_root()
+
+
+@pytest.fixture
+def windows(mic_root):
+    made = []
+
+    def build(made_controller, **kwargs):
+        window = app_helpers.make_window(made_controller, root=mic_root, **kwargs)
+        made.append(window)
+        return window
+
+    yield build
+    for window in made:
+        app_helpers.discard_window(window, mic_root)
+
+
+def test_the_picker_lists_the_default_and_every_input_name_once(tmp_path, model,
+                                                               windows):
+    """The menu is "Windows default" + this host API's input names, no duplicates."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    path = write_settings(tmp_path / "settings.json")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+
+        # The picker reads the list on the Tk thread: measured, the first
+        # query_devices() costs 0.2 ms (sounddevice's 262 ms import is paid when
+        # listener.py is imported, never in a Tk callback), so the call must stay
+        # well under the 100 ms budget (L31).
+        began = time.perf_counter()
+        names_read = input_device_names()
+        enum_ms = (time.perf_counter() - began) * 1000
+        assert enum_ms < 100, f"enumeration took {enum_ms:.0f} ms"
+
+        values = list(window.mic_menu.cget("values"))
+
+        assert values[0] == MIC_DEFAULT
+        assert values[1:] == names_read
+        assert values[1:] == input_device_names()
+        assert len(values) == len(set(values))
+        assert window.mic_menu.get() == MIC_DEFAULT      # the saved null
+    finally:
+        controller.exit()
+
+
+def test_the_picker_preselects_the_saved_name(tmp_path, model, windows):
+    """A saved name that this PC still has is the menu's selected value."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    _, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json", mic_device=name)
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+
+        assert window.mic_menu.get() == name
+        assert name in window.mic_menu.cget("values")
+    finally:
+        controller.exit()
+
+
+def test_a_missing_saved_name_shows_not_connected_and_apply_keeps_it(tmp_path, model,
+                                                                    windows):
+    """The "(not connected)" label is display only: Apply saves the NAME again."""
+    saved = "Microphone (gone)"
+    path = write_settings(tmp_path / "settings.json", mic_device=saved)
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        label = saved + " (not connected)"
+
+        assert window.mic_menu.get() == label
+        assert label in window.mic_menu.cget("values")
+        assert label not in input_device_names()
+
+        window.mic_apply_clicked()
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert written(path)["mic_device"] == saved
+        assert controller.snapshot()["listening"] is False   # paused stays paused
+        assert app_helpers.listener_threads() == []
+        assert window.mic_message == ""                      # a clean apply
+    finally:
+        controller.exit()
+
+
+def test_a_legacy_index_is_shown_as_a_label_and_apply_keeps_it(tmp_path, model,
+                                                              windows):
+    """A legacy int is not a name: it shows as such and stays that int."""
+    path = write_settings(tmp_path / "settings.json", mic_device=4)
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+
+        assert window.mic_menu.get() == "device 4 (legacy index)"
+        assert window.mic_menu.get() in window.mic_menu.cget("values")
+
+        window.mic_apply_clicked()
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert written(path)["mic_device"] == 4
+    finally:
+        controller.exit()
+
+
+def test_apply_while_listening_restarts_one_listener_with_that_microphone(tmp_path,
+                                                                        model,
+                                                                        windows):
+    """A pick + Apply saves the name and restarts ONE run that opens its index."""
+    inputs = mme_inputs()
+    if not inputs:
+        pytest.skip("this PC has no input device")
+    index, name = inputs[-1]
+    path = write_settings(tmp_path / "settings.json")     # mic_device: null
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(
+            lambda: len(app_helpers.listener_threads()) == 1)
+        window.show_commands_tab()
+        require_picker(window)
+        assert window.mic_menu.get() == MIC_DEFAULT
+
+        # a dropdown pick writes the shown value and runs no command; set() is
+        # the same write without the command (ctk_optionmenu.py:365-395)
+        window.mic_menu.set(name)
+        window.mic_apply_clicked()
+        editor_helpers.wait_for_apply(window, controller)
+
+        assert written(path)["mic_device"] == name
+        assert controller.listening is True
+        assert len(app_helpers.listener_threads()) == 1     # never two listeners
+        assert window.mic_menu.get() == name
+        config = controller.made_configs[-1]
+        assert config.mic_device == name
+        assert seen_device(config) == index                 # resolved at start
+    finally:
+        controller.exit()
+
+
+def test_a_missing_microphone_warns_and_the_run_uses_the_default(monkeypatch):
+    """No name match: a warning event and device=None, never a crash."""
+    seen = {}
+
+    class Recorder:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(listener.sd, "RawInputStream", Recorder)
+    events = queue.Queue()
+    run = listener.Listener(events=events, mic_device="Microphone (gone)")
+
+    run._open_source(queue.Queue(), threading.Event())
+
+    assert seen["device"] is None
+    assert events.get_nowait() == {
+        "type": "warning",
+        "message": "microphone 'Microphone (gone)' not found, "
+                   "using the Windows default"}
+
+
+def test_a_phraseless_warning_reaches_the_status_tab_and_the_tooltip(tmp_path,
+                                                                     model):
+    """The mic warning has no "phrase": it must not be swallowed as an error."""
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    try:
+        controller.events.put({"type": "warning",
+                               "message": "microphone 'gone' not found"})
+        assert app_helpers.wait_until(
+            lambda: bool(controller.snapshot()["warnings"]))
+        snapshot = controller.snapshot()
+        assert snapshot["warnings"] == ("microphone 'gone' not found",)
+        assert snapshot["errors"] == ()
+        assert "microphone 'gone' not found" in controller.tooltip
+
+        # a warning that DOES name a command keeps its prefix
+        controller.events.put({"type": "warning", "phrase": "discord clip that",
+                               "message": "ignoring this command"})
+        assert app_helpers.wait_until(
+            lambda: len(controller.snapshot()["warnings"]) == 2)
+        assert controller.snapshot()["warnings"][1] == (
+            "discord clip that: ignoring this command")
+    finally:
+        controller.exit()
+
+
+def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, windows):
+    """Refresh re-initializes PortAudio with the listener stopped, on a worker."""
+    path = write_settings(tmp_path / "settings.json")
+    controller = make_controller(path, model)
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        require_picker(window)
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(
+            lambda: len(app_helpers.listener_threads()) == 1)
+        window.drain()      # the first paint (new rows) is the window's, not Refresh's
+
+        began = time.perf_counter()
+        window.refresh_microphones_clicked()
+        click_ms = (time.perf_counter() - began) * 1000
+
+        longest = [0.0]
+
+        def refreshed():
+            started = time.perf_counter()
+            window.drain()
+            longest[0] = max(longest[0], (time.perf_counter() - started) * 1000)
+            return window.refreshing is False
+
+        assert app_helpers.wait_until(refreshed, timeout=15.0, step=0.02)
+        assert click_ms < 100, f"the Refresh click blocked the Tk thread {click_ms:.0f} ms"
+        assert longest[0] < 100, f"a drain blocked the Tk thread {longest[0]:.0f} ms"
+        # _terminate() + _initialize() balance out: sounddevice's counter is 1
+        # again (sounddevice.py:2938/2954)
+        assert sd._initialized == 1
+        assert window.mic_names == input_device_names()
+        assert list(window.mic_menu.cget("values"))[0] == MIC_DEFAULT
+        assert window.mic_message == "microphones refreshed"
+        assert controller.listening is True
+        assert len(app_helpers.listener_threads()) == 1
+    finally:
+        controller.exit()

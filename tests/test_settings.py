@@ -229,9 +229,9 @@ def test_non_object_entry_is_dropped(tmp_path):
 def test_wrong_type_mic_device_and_model_path_use_defaults(tmp_path):
     """A bad device/path falls back field by field, adds one error, rewrites nothing."""
     config, errors = load_broken(tmp_path, None,
-                                 mic_device="0", model_path=42)
+                                 mic_device=3.5, model_path=42)
 
-    assert errors == ["mic_device must be an integer device index or null, "
+    assert errors == ["mic_device must be a device name, a device index or null, "
                       "using the default",
                       "model_path must be a non-empty string, using the default"]
     assert config.mic_device is listener.MIC_DEVICE
@@ -313,19 +313,30 @@ def test_run_uses_instance_model_path_not_the_global(monkeypatch):
 
 
 def test_mic_stream_uses_instance_mic_device(monkeypatch):
-    """_open_source passes the instance's device index, never the module global."""
+    """_open_source passes the instance's legacy device index (a real INPUT).
+
+    The old value here was 4, an OUTPUT-only MME device: a legacy index is only
+    honoured while it is an INPUT, so that value now falls back to the Windows
+    default with a warning (see tests/test_mic_picker.py).
+    """
     seen = {}
 
     class Recorder:
         def __init__(self, **kwargs):
             seen.update(kwargs)
 
+    inputs = [index
+              for index in listener.sd.query_hostapis(
+                  listener.INPUT_HOST_API)["devices"]
+              if listener.sd.query_devices(index)["max_input_channels"] > 0]
+    if not inputs:
+        pytest.skip("this PC has no input device")
     monkeypatch.setattr(listener.sd, "RawInputStream", Recorder)
-    listen = listener.Listener(mic_device=4)
+    listen = listener.Listener(mic_device=inputs[0])
 
     listen._open_source(queue.Queue(), threading.Event())
 
-    assert seen["device"] == 4
+    assert seen["device"] == inputs[0]
 
 
 def drain_events(events):

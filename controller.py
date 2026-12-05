@@ -29,7 +29,7 @@ import threading
 import time
 
 import settings
-from listener import Listener, Model
+from listener import (Listener, Model, input_device_names, reinitialize_audio)
 
 POLL_TIMEOUT = 0.25   # dispatcher read wait; a timeout only re-checks the stop event (L2)
 JOIN_TIMEOUT = 2.0    # the stop budget for a listener or dispatcher thread
@@ -420,6 +420,35 @@ class AppController:
         self._notify()
         return (False, RESTART_MESSAGE) if failed else (True, None)
 
+    def refresh_input_devices(self):
+        """Re-read PortAudio's device list; (names, message) for the picker.
+
+        PortAudio reads the list inside Pa_Initialize and keeps it, so a mic
+        plugged in after start is invisible until Pa_Terminate + Pa_Initialize
+        (listener.reinitialize_audio), which must never run under an open stream:
+        this is the one apply path's own order -- stop, re-initialize, read,
+        restart only if the app was listening. One _toggle_lock section, so no
+        other start/stop interleaves and there is never a second listener. The
+        window calls it on a worker thread (a cold re-init is measured 57 ms to
+        262 ms).
+        """
+        with self._toggle_lock:
+            if self._closed:
+                return None, CLOSED_MESSAGE
+            with self._run_lock:
+                listening = self.listening
+                # A stop that missed its budget (v0-04) leaves a run registered
+                # and its stream possibly open: never re-initialize under it.
+                stale = (not listening and self._listener_thread is not None
+                         and self._listener_thread.is_alive())
+            if (listening or stale) and not self._stop_locked():
+                return None, RESTART_MESSAGE
+            reinitialize_audio()
+            names = input_device_names()
+            failed = listening and not self._start_locked()
+        self._notify()
+        return names, (RESTART_MESSAGE if failed else None)
+
     # ---- the listener thread ---------------------------------------------
     def _run_listener(self, listener):
         try:
@@ -481,7 +510,13 @@ class AppController:
             self.state = STATE_ERROR
             self.message = event["message"]
         elif kind == "warning":
-            self.warnings.append(f'{event["phrase"]}: {event["message"]}')
+            # Not every warning names a command: the microphone warning has no
+            # "phrase" key, so the prefix is added only when there is one.
+            phrase = event.get("phrase")
+            if phrase is None:
+                self.warnings.append(event["message"])
+            else:
+                self.warnings.append(f'{phrase}: {event["message"]}')
         # "stopped" changes nothing here: a paused run is already recorded by
         # stop_listener / _note_end, which notify the subscribers themselves
         # (this event arrives before that change is made). "ignored" only adds a

@@ -48,6 +48,19 @@ Commands editor (v1-01a), same installed CustomTkinter 6.0.0:
     variable's trace, never on the command alone.
   * `CTkSlider` quantizes to `number_of_steps` (:375-381); 0.50-1.00 in 50 steps
     gives the 0.01 step the design asks for.
+
+Microphone picker (v1-01b), same installed CustomTkinter 6.0.0:
+  * `CTkOptionMenu.cget("values")` returns a copy of the list (:331-332) and
+    `configure(values=...)` replaces it WITHOUT touching the selection
+    (:271-273); `set(value)` writes the shown value but does not validate it
+    against `values` and does not run the command (:385-395), while a real
+    dropdown pick runs it (:365-375). So a label that is not a device ("Windows
+    default", "<name> (not connected)", "device <n> (legacy index)") is
+    display-only and the window maps it back to the saved value itself.
+  * The list is read on the Tk thread: `import sounddevice` costs 262 ms and
+    happens when this module is imported (listener.py imports it at line 48),
+    while the first `query_devices()` is measured 0.2 ms. Refresh re-initializes
+    PortAudio (57-262 ms), so it runs on DEVICES_THREAD through the controller.
 """
 
 import gc
@@ -61,7 +74,7 @@ import customtkinter as ctk
 
 import settings
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
-from listener import unknown_words
+from listener import input_device_names, unknown_words
 
 TITLE = "Voice Commands"
 GEOMETRY = "460x700"       # the whole inline form fits (item cap ~720)
@@ -70,6 +83,7 @@ DRAIN_MS = 100           # the drain timer: idle drain does no work at all
 HISTORY_ROWS = 20        # newest first, out of the controller's 50
 TOGGLE_THREAD = "vcv-toggle"
 APPLY_THREAD = "vcv-apply"
+DEVICES_THREAD = "vcv-devices"
 MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
 
 STATUS_TAB = "Status"
@@ -94,6 +108,16 @@ REQUEST_REFRESH = "refresh"
 REQUEST_OPEN = "open"
 REQUEST_EXIT = "exit"
 REQUEST_APPLIED = "applied"      # (REQUEST_APPLIED, ok, message) from APPLY_THREAD
+REQUEST_DEVICES = "devices"      # (REQUEST_DEVICES, names, message) from DEVICES_THREAD
+_KEEP_MIC = object()             # "use the loaded mic_device" for _start_apply
+
+# The Microphone section's labels; only "Windows default" and a real device name
+# can be saved -- the other two map back to the setting they show.
+MIC_DEFAULT = "Windows default"
+MIC_NOT_CONNECTED = "{name} (not connected)"
+MIC_LEGACY = "device {index} (legacy index)"
+MIC_REFRESHED = "microphones refreshed"
+MIC_UNREADABLE = "could not read the microphones: {}"
 
 
 class StatusWindow:
@@ -117,6 +141,14 @@ class StatusWindow:
         self.apply_running = False
         self.apply_message = ""
         self.editor_notice = ""
+        # The Microphone section (v1-01b): the names last read, the label ->
+        # saved value map, and whether a refresh is in flight.
+        self.mic_names = None
+        self.mic_message = ""
+        self.refreshing = False
+        self._mic_values = {}
+        self._mic_key = None
+        self._mic_notice = None
         self._poll_job = None
         self._editor_key = None
         self._rendered = {}
@@ -178,6 +210,8 @@ class StatusWindow:
                 # APPLY_THREAD's result, or any other worker's tuple payload.
                 if kind[0] == REQUEST_APPLIED:
                     self._finish_apply(kind[1], kind[2])
+                elif kind[0] == REQUEST_DEVICES:
+                    self._finish_refresh(kind[1], kind[2])
             elif kind == REQUEST_OPEN:
                 self.show()
             elif kind == REQUEST_EXIT:
@@ -379,6 +413,29 @@ class StatusWindow:
         self.form_message_label.grid(row=12, column=0, columnspan=2, sticky="ew")
         self.form_frame.grid_remove()
 
+        # The Microphone section (v1-01b): one host API's input devices, the
+        # Windows default, and an Apply that goes through the SAME apply path.
+        microphone = ctk.CTkFrame(scroller, fg_color="transparent")
+        microphone.grid(row=6, column=0, sticky="ew", pady=(10, 2))
+        microphone.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(microphone, text="Microphone", anchor="w",
+                     font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=0, column=0, columnspan=3, sticky="ew")
+        self.mic_menu = ctk.CTkOptionMenu(microphone, values=[MIC_DEFAULT],
+                                          width=250, dynamic_resizing=False)
+        self.mic_menu.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 4))
+        self.mic_refresh_button = ctk.CTkButton(
+            microphone, text="Refresh", width=70, fg_color="transparent",
+            border_width=1, command=self.refresh_microphones_clicked)
+        self.mic_refresh_button.grid(row=1, column=2, padx=(4, 0))
+        self.mic_apply_button = ctk.CTkButton(microphone, text="Apply", width=70,
+                                             command=self.mic_apply_clicked)
+        self.mic_apply_button.grid(row=2, column=0, sticky="w")
+        self.mic_notice_label = ctk.CTkLabel(microphone, text="", anchor="w",
+                                             justify="left", wraplength=260,
+                                             text_color=MUTED)
+        self.mic_notice_label.grid(row=2, column=1, columnspan=2, sticky="ew")
+
         # Live validation: every write to a field (typed, insert()ed, set() on
         # the slider) runs _on_form_change (CTkEntry traces its variable,
         # ctk_entry.py:75-76; CTkSlider writes its variable, ctk_slider.py:340).
@@ -405,13 +462,24 @@ class StatusWindow:
         if self.tabs.get() != COMMANDS_TAB:
             return
         self.controller.ensure_editor_ready()   # settings now, model on vcv-model
+        if self.mic_names is None:
+            # Measured: sounddevice's 262 ms import is paid when this module is
+            # imported, the first query_devices() is 0.2 ms -- so the list is
+            # read here and the Tk thread never waits on a device query (L31).
+            try:
+                self.mic_names = input_device_names()
+            except Exception as exc:              # noqa: BLE001 - shown in the tab
+                self.mic_names = []
+                self.mic_message = MIC_UNREADABLE.format(exc)
         self._paint_editor()
         self.check_model()
 
     def _paint_editor(self):
-        """Repaint the rows and the form from the controller's loaded settings."""
+        """Repaint the rows, the picker and the form from the loaded settings."""
         self._assert_main_thread()
-        self._render_editor(self.controller.editor_state())
+        state = self.controller.editor_state()
+        self._render_editor(state)
+        self._render_microphone(state)
         self._update_form()
 
     def _render_editor(self, state):
@@ -638,12 +706,17 @@ class StatusWindow:
         self._close_form()
         self._paint_editor()
 
-    def _start_apply(self, commands, state):
-        """Save + restart on a worker thread: stopping a run may take 2 s."""
+    def _start_apply(self, commands, state, mic_device=_KEEP_MIC):
+        """Save + restart on a worker thread: stopping a run may take 2 s.
+
+        mic_device: the picker's choice; omitted, the loaded setting is kept.
+        """
         self._assert_main_thread()
         new_settings = settings.Settings(commands=commands,
                                          version=state["version"],
-                                         mic_device=state["mic_device"],
+                                         mic_device=(state["mic_device"]
+                                                     if mic_device is _KEEP_MIC
+                                                     else mic_device),
                                          model_path=state["model_path"])
         self.apply_running = True
         self.apply_message = ""
@@ -704,8 +777,105 @@ class StatusWindow:
         self._render_commands(snapshot["commands"])
         self._render_history(snapshot["history"])
         self._render_notice(snapshot)
-        self._render_editor(self.controller.editor_state())
-        self._update_form()
+        self._paint_editor()
+
+    def _render_microphone(self, state):
+        """(Re)build the picker's list only when the saved mic or the list changed.
+
+        A repaint on every drain must NOT rebuild it: that would silently reset a
+        half-made choice. The labels that are not device names map back to the
+        setting they display, so Apply can never save a label as a device name.
+        """
+        self._assert_main_thread()
+        self._set_mic_notice(self.mic_message)
+        wanted = "disabled" if (bool(state["errors"]) or self.apply_running
+                                or self.refreshing) else "normal"
+        for widget in (self.mic_menu, self.mic_apply_button,
+                       self.mic_refresh_button):
+            # Only on a change: an option menu redraws on every configure (:225-230)
+            # and an idle drain must stay free.
+            if widget.cget("state") != wanted:
+                widget.configure(state=wanted)
+        if self.mic_names is None:
+            return
+        saved = state["mic_device"]
+        names = list(self.mic_names)
+        key = (saved, tuple(names))
+        if key == self._mic_key:
+            return
+        self._mic_key = key
+        labels = [MIC_DEFAULT] + names
+        self._mic_values = {MIC_DEFAULT: None, **{name: name for name in names}}
+        selected = MIC_DEFAULT
+        if isinstance(saved, str) and saved not in names:
+            selected = MIC_NOT_CONNECTED.format(name=saved)
+            labels.append(selected)
+            self._mic_values[selected] = saved
+        elif isinstance(saved, str):
+            selected = saved
+        elif isinstance(saved, int) and not isinstance(saved, bool):
+            selected = MIC_LEGACY.format(index=saved)
+            labels.append(selected)
+            self._mic_values[selected] = saved
+        self.mic_menu.configure(values=labels)
+        self.mic_menu.set(selected)
+
+    def _set_mic_notice(self, text):
+        if text == self._mic_notice:
+            return
+        self._mic_notice = text
+        self.mic_notice_label.configure(text=text)
+
+    def _mic_choice(self):
+        """The setting the picker's shown label means (a label is display only)."""
+        self._assert_main_thread()
+        label = self.mic_menu.get()
+        return self._mic_values.get(label, label)
+
+    def mic_apply_clicked(self):
+        """The Microphone section's Apply: save this choice via the one apply path."""
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if state["errors"] or self.apply_running or self.refreshing:
+            return
+        self._start_apply(list(state["commands"]), state,
+                          mic_device=self._mic_choice())
+
+    def refresh_microphones_clicked(self):
+        """Refresh: re-read the device list on a worker thread, never on Tk.
+
+        A microphone plugged in after start is only visible after PortAudio is
+        re-initialized (listener.reinitialize_audio), a measured 57-262 ms, and
+        the controller does that with the listener stopped (one apply path).
+        """
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if self.refreshing or self.apply_running or state["errors"]:
+            return
+        self.refreshing = True
+        self.mic_message = ""
+        self._render_microphone(state)
+        threading.Thread(target=self._refresh_worker, name=DEVICES_THREAD,
+                         daemon=True).start()
+
+    def _refresh_worker(self):
+        """On DEVICES_THREAD: no Tk at all; the result goes through the queue."""
+        try:
+            names, message = self.controller.refresh_input_devices()
+        except Exception as exc:               # noqa: BLE001 - shown in the tab
+            names, message = None, MIC_UNREADABLE.format(exc)
+        self.requests.put((REQUEST_DEVICES, names, message))
+
+    def _finish_refresh(self, names, message):
+        """On the main thread: adopt the new list and repaint the picker."""
+        self._assert_main_thread()
+        self.refreshing = False
+        if names is not None:
+            self.mic_names = list(names)
+        self.mic_message = message or MIC_REFRESHED
+        self._mic_key = None                   # the list may have changed
+        self._paint_editor()
+        self._dirty = True
 
     def _render_status(self, snapshot):
         if self._rendered.get("status") != snapshot["status_text"]:
