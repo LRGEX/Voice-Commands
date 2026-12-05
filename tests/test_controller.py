@@ -115,10 +115,15 @@ def test_unknown_word_warning_reaches_the_tooltip(tmp_path, model):
     controller = app_helpers.make_controller(path, model)
     try:
         controller.start_listener()
-        assert app_helpers.wait_until(lambda: controller.warnings != [])
+        # The `warning` event is queued BEFORE the `listening` event that narrows
+        # command_count to the filtered list (controller.py:577), and the start
+        # already set the RAW count (controller.py:286), so waiting on the warning
+        # alone can observe count 2 (L19). Wait for the values asserted below.
+        assert app_helpers.wait_until(
+            lambda: controller.warnings != []
+            and controller.state == "listening"
+            and controller.command_count == 1)
         assert "zorbulon" in controller.tooltip
-        assert controller.state == "listening"
-        assert controller.command_count == 1
     finally:
         controller.exit()
 
