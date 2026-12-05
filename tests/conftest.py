@@ -9,6 +9,7 @@ here too, so it protects every test module, not just the one that defined it.
 """
 
 import os
+import time
 import uuid
 
 import keyboard
@@ -44,6 +45,47 @@ def no_real_appdata(monkeypatch):
             "a test resolved the real APPDATA settings path; pass an explicit path")
 
     monkeypatch.setattr(settings, "default_path", forbidden)
+
+
+TCL_INIT_ATTEMPTS = 5
+TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_init
+
+
+@pytest.fixture(autouse=True, scope="session")
+def retry_tcl_init():
+    """Retry the root creation that this PC's Tcl intermittently refuses.
+
+    Measured here (Python 3.12, Windows 11): creating and destroying several Tk
+    interpreters in ONE process sometimes fails inside `_tkinter.create` with
+    `TclError: Can't find a usable init.tcl / tk.tcl in the following
+    directories ... couldn't read file ...` for a file that exists. Plain
+    `tkinter.Tk()` in a pytest file reproducing it 3 times out of 10 runs with
+    13 roots -- CustomTkinter and this app are not involved. The next attempt in
+    the same process succeeds, and the app creates exactly ONE root, so this is a
+    test-process guard (v0-05 runs the real window here): only that exact Tcl
+    error is retried, and a real Tk breakage still fails after the attempts.
+    """
+    import customtkinter
+    import tkinter
+
+    original = customtkinter.CTk
+
+    def retrying(*args, **kwargs):
+        last = None
+        for attempt in range(TCL_INIT_ATTEMPTS):
+            try:
+                return original(*args, **kwargs)
+            except tkinter.TclError as exc:
+                if TCL_INIT_MARKER not in str(exc):
+                    raise
+                last = exc
+                print(f"tk init retry {attempt + 1}/{TCL_INIT_ATTEMPTS}: {exc!r}")
+                time.sleep(0.1)
+        raise last
+
+    customtkinter.CTk = retrying
+    yield
+    customtkinter.CTk = original
 
 
 @pytest.fixture

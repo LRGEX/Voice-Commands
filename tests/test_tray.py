@@ -1,4 +1,4 @@
-"""The tray icon: state images, a 3-entry menu and a checked Listening item.
+"""The tray icon: state images, a 4-entry menu and a checked Listening item.
 
 Real pystray objects (no mocks) and real Pillow images, but `run()` /
 `run_detached()` is NEVER called: the tests must not put an icon into the user's
@@ -24,7 +24,7 @@ def controller(tmp_path, model):
 
 @pytest.fixture
 def tray(controller):
-    made = TrayIcon(controller)
+    made = app_helpers.make_tray(controller)
     yield made
     made.stop()
 
@@ -44,12 +44,48 @@ def test_images_are_64_square_and_differ_per_state():
     assert centres["error"][0] > centres["error"][1]              # red dominates
 
 
-def test_menu_has_status_listening_and_exit(tray, controller):
-    """Exactly three entries: a disabled status line, the toggle and Exit."""
+def test_menu_has_status_listening_open_and_exit(tray, controller):
+    """Exactly four entries: status, the toggle, the window and Exit."""
     items = list(tray.icon.menu)
 
-    assert [item.text for item in items] == ["paused", "Listening", "Exit"]
-    assert [item.enabled for item in items] == [False, True, True]
+    assert [item.text for item in items] == ["paused", "Listening", "Open window",
+                                             "Exit"]
+    assert [item.enabled for item in items] == [False, True, True, True]
+    # A left click on the icon runs the default item: "Open window" (pystray's
+    # Menu.__call__ picks the item whose `default` is true).
+    assert [item.default for item in items] == [False, False, True, False]
+
+
+def test_open_window_calls_the_injected_callback(controller):
+    """The default item hands the request to the app: a callback, no widget here."""
+    calls = []
+    tray = app_helpers.make_tray(controller, on_open=lambda: calls.append("open"))
+    try:
+        defaults = [item for item in tray.icon.menu if item.default]
+        assert [item.text for item in defaults] == ["Open window"]
+
+        defaults[0](tray.icon)                    # what a left click runs
+
+        assert calls == ["open"]
+    finally:
+        tray.stop()
+
+
+def test_exit_hands_the_shutdown_to_the_injected_callback(controller):
+    """Exit's callback runs on the tray thread: it must only ASK for the shutdown."""
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.listening)
+    calls = []
+    tray = app_helpers.make_tray(controller, on_exit=lambda: calls.append("exit"))
+    try:
+        list(tray.icon.menu)[-1](tray.icon)
+
+        assert calls == ["exit"]
+        # Nothing was stopped from this thread: the main thread does the join.
+        assert controller.listening is True
+    finally:
+        controller.stop_listener()
+        tray.stop()
 
 
 def test_checked_follows_the_controller(tray, controller):
@@ -96,8 +132,9 @@ def test_tray_follows_a_listener_that_ends_on_its_own(tmp_path, model):
     controller = app_helpers.make_controller(
         tmp_path / "settings.json", model,
         chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
-    tray = TrayIcon(controller)
+    tray = None
     try:
+        tray = app_helpers.make_tray(controller)
         assert controller.start_listener() is True
         assert app_helpers.wait_until(lambda: controller.state == "listening")
         assert app_helpers.wait_until(lambda: controller.last_trigger is not None, timeout=5)
@@ -110,13 +147,14 @@ def test_tray_follows_a_listener_that_ends_on_its_own(tmp_path, model):
         assert tray._image is IMAGES["paused"]
         assert "paused (listener ended)" in tray.icon.title
     finally:
-        tray.stop()
+        if tray is not None:
+            tray.stop()
         controller.exit()
 
 
 def test_stop_without_run_is_safe(controller):
     """Never started: stop() does not block and cannot leak a tray thread."""
-    tray = TrayIcon(controller)
+    tray = app_helpers.make_tray(controller)
     tray.stop()
     tray.stop()
     assert tray._stopped is True
