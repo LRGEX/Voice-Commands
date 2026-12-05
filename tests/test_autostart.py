@@ -15,6 +15,7 @@ Measured on this PC (winreg, not elevated): CreateKeyEx + SetValueEx round-trips
 
 import os
 import sys
+import types
 import winreg
 
 import pytest
@@ -175,6 +176,50 @@ def test_a_failed_write_keeps_the_vbs(autostart_test_key, tmp_path, monkeypatch)
     assert changed is False
     assert vbs.exists(), "the .vbs is the only autostart left; keep it"
     assert "could not enable" in message
+
+
+def test_an_unreadable_vbs_is_reported_and_the_key_stays_untouched(
+        autostart_test_key, tmp_path, monkeypatch):
+    """The read can fail (a locked file): keep it, write nothing, say why."""
+    autostart = app_helpers.tray_module("autostart")
+    folder, vbs = make_vbs(tmp_path)
+
+    def refuse(*args, **kwargs):
+        raise OSError("locked by another program")
+
+    # autostart.py's module-level `open` shadows the builtin for one test.
+    monkeypatch.setattr(autostart, "open", refuse, raising=False)
+
+    changed, message = autostart.migrate(startup_folder=str(folder), exe_path=EXE,
+                                         key_path=autostart_test_key)
+
+    assert changed is False
+    assert "could not read" in message and "locked by another program" in message
+    assert vbs.exists(), "an unreadable script is never deleted"
+    assert autostart.read_value(autostart_test_key) is None
+
+
+def test_a_vbs_that_cannot_be_removed_keeps_the_run_value(
+        autostart_test_key, tmp_path, monkeypatch):
+    """Enable succeeded but the delete failed: autostart still works via the key."""
+    autostart = app_helpers.tray_module("autostart")
+    folder, vbs = make_vbs(tmp_path)
+
+    def refuse(path, *args, **kwargs):
+        raise OSError("access denied")
+
+    # autostart's own `os` object is replaced, so the suite-wide guard on
+    # os.remove stays installed for every other path.
+    monkeypatch.setattr(autostart, "os", types.SimpleNamespace(
+        path=os.path, remove=refuse))
+
+    changed, message = autostart.migrate(startup_folder=str(folder), exe_path=EXE,
+                                         key_path=autostart_test_key)
+
+    assert changed is True
+    assert "could not be removed" in message and "access denied" in message
+    assert vbs.exists()
+    assert autostart.read_value(autostart_test_key) == f'"{EXE}"'
 
 
 def test_the_tray_item_follows_the_registry_both_ways(autostart_test_key, tmp_path,
