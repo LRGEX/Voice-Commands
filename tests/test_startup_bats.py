@@ -38,14 +38,21 @@ LOCAL_MODULES = {"app", "controller", "instance_lock", "listener", "model_locato
 TIMEOUT_SEC = 60
 
 
-def run_bat(path, extra_env):
+def run_bat(path, extra_env, args=(), timeout=TIMEOUT_SEC):
     """Run one real .bat in cmd.exe with the given environment additions."""
     assert path.exists(), f"script is missing: {path.name}"
     env = os.environ.copy()
     env.update(extra_env)
-    return subprocess.run([str(path)], cwd=str(REPO), env=env,
+    return subprocess.run([str(path), *args], cwd=str(REPO), env=env,
                           stdin=subprocess.DEVNULL, capture_output=True,
-                          text=True, timeout=TIMEOUT_SEC)
+                          text=True, timeout=timeout)
+
+
+def copy_start_bat(tmp_path):
+    """A copy of the repo's Start.bat, so `%~dp0start-error.log` lands in tmp_path."""
+    copy = tmp_path / "Start.bat"
+    copy.write_bytes((REPO / "Start.bat").read_bytes())
+    return copy
 
 
 def python_shim_dir(tmp_path):
@@ -81,6 +88,9 @@ def test_enable_startup_writes_hidden_vbs_and_disable_removes_it(tmp_path):
     assert ", 7," not in text
     assert "Start.bat" in text
     assert str(REPO).lower() in text.lower(), "the VBS must use the repo path"
+    run_line = next(line for line in text.splitlines() if ".Run" in line)
+    assert 'Start.bat"" /hidden"' in run_line, run_line
+    assert run_line.index("Start.bat") < run_line.index("/hidden"), run_line
 
     disabled = run_bat(REPO / "Disable-Startup.bat", {"APPDATA": str(appdata)})
 
@@ -108,6 +118,69 @@ def test_start_bat_dry_run_names_tray_deps_and_pyw_app_REG(tmp_path):
     # the dry run is inert: no Python ran, nothing was installed or started
     assert not log.exists()
     assert not (REPO / "start-error.log").exists()
+
+
+def test_start_bat_hidden_failure_exits_without_pause_REG(tmp_path):
+    """REGRESSION: start_bat_hidden_failure_exits_without_pause_REG.
+
+    At login the VBS runs `Start.bat /hidden` with window style 0, so a
+    `pause` waits forever in a console nobody reads or closes. A failure in
+    hidden mode must log, print the one dialog command (never shown here) and
+    exit non-zero well within the timeout.
+    """
+    copy = copy_start_bat(tmp_path)
+    result = run_bat(copy, {
+        "VCV_DRY_RUN": "1",
+        "VCV_FORCE_FAIL": "pip",
+        "APPDATA": str(tmp_path / "appdata"),
+    }, args=["/hidden"], timeout=10)
+    output = result.stdout + result.stderr
+
+    assert result.returncode != 0, output
+    assert "powershell" in output.lower(), output
+    assert "MessageBox" in output, output
+    assert "Press any key" not in output, "hidden mode must never wait at pause"
+    log = tmp_path / "start-error.log"
+    assert log.exists(), output
+    assert "the package install failed" in log.read_text(
+        encoding="utf-8", errors="replace")
+    assert not (REPO / "start-error.log").exists(), "the repo must stay clean"
+
+
+def test_start_bat_hidden_dry_run_prints_message_command(tmp_path):
+    copy = copy_start_bat(tmp_path)
+    result = run_bat(copy, {
+        "VCV_DRY_RUN": "1",
+        "APPDATA": str(tmp_path / "appdata"),
+    }, args=["/hidden"])
+    output = result.stdout + result.stderr
+
+    assert result.returncode == 0, output
+    assert "pyw -3 app.py" in output, output
+    assert "MessageBox" in output, output
+    assert "start-error.log" in output, output
+    assert not (tmp_path / "start-error.log").exists(), "the dry run writes no log"
+    assert not (REPO / "start-error.log").exists()
+
+
+def test_start_bat_visible_failure_still_pauses(tmp_path):
+    """Double-click (no /hidden) keeps today's echo + log + pause."""
+    copy = copy_start_bat(tmp_path)
+    result = run_bat(copy, {
+        "VCV_DRY_RUN": "1",
+        "VCV_FORCE_FAIL": "pip",
+        "APPDATA": str(tmp_path / "appdata"),
+    })
+    output = result.stdout + result.stderr
+
+    assert result.returncode != 0, output
+    assert "Press any key" in output, output
+    assert "MessageBox" not in output, output
+    log = tmp_path / "start-error.log"
+    assert log.exists(), output
+    assert "the package install failed" in log.read_text(
+        encoding="utf-8", errors="replace")
+    assert not (REPO / "start-error.log").exists(), "the repo must stay clean"
 
 
 def test_start_console_bat_dry_run_names_console_wrapper(tmp_path):
