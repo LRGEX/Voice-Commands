@@ -11,6 +11,12 @@ Run:
                            frozen VoiceCommands.exe uses the same flags; the
                            self-test runs BEFORE the lock below, so it also works
                            while this app is already running.
+  py -3 app.py --quit [--quit-event NAME]
+                           ask a RUNNING instance to exit through its own Exit
+                           path (quit_request.py) and return 0 once it is gone;
+                           exit 0 at once when nothing is running. The installer
+                           runs it before it replaces or removes files. Also
+                           ABOVE the lock: asking must not take the lock.
 
 One instance only: this app takes the same Windows mutex as the console wrapper
 (discord_clip_voice.py), so the two can never run together -- two listeners would
@@ -36,15 +42,18 @@ import sys
 import threading
 
 import instance_lock
+import quit_request
 from controller import AppController
 from tray import TrayIcon
 from window import StatusWindow
 
 START_THREAD = "vcv-start"       # never the Tk thread: the model load is 0.5 s
+WATCHER_THREAD = "vcv-quit-watch"  # --quit's watcher: it only queues the exit
+WATCH_JOIN_SEC = 1.0             # its wait is 100 ms, so it stops at once
 
 
 def main(start_listening=True, lock_name=None, show=False, self_test=False,
-         settings_path=None, report_path=None):
+         settings_path=None, report_path=None, quit_event_name=None):
     """Run the tray app until Exit; returns the process exit code."""
     if self_test:
         # ABOVE the lock on purpose: the frozen app's own check must run while the
@@ -57,13 +66,33 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
     if not lock.acquire():
         print("Voice Commands: already running")
         return 0
+    # The event a `--quit` signals (quit_request.py). Created as soon as this
+    # process owns the app, so a quit request during startup still finds it (a
+    # manual-reset event stays signalled); it is closed LAST in the finally, so
+    # "the event is gone" also means "the lock is free" (L39).
+    quit_event = quit_request.create(
+        quit_request.EVENT_NAME if quit_event_name is None else quit_event_name)
+    stop_watching = threading.Event()
     controller = None
     tray = None
     window = None
+    watcher = None
 
     def request_exit():
         """Any thread (tray, a signal): queue the exit, never do it here."""
         window.request("exit")
+
+    def watch_quit():
+        """--quit's watcher: queue the exit, nothing else.
+
+        Never Tk, the controller or the tray (window.py's thread rule): the main
+        thread's drain() runs the same shutdown the tray's Exit item does. A
+        daemon with a 100 ms wait, so it cannot hold the interpreter open.
+        """
+        while not stop_watching.is_set():
+            if quit_request.wait(quit_event):
+                request_exit()
+                return
 
     def shutdown():
         """The main thread's exit path, run from StatusWindow.drain()."""
@@ -80,6 +109,9 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         # and the window show the state, and it also reads the real Run key once.
         controller.migrate_autostart()
         window = StatusWindow(controller, on_exit=shutdown)
+        watcher = threading.Thread(target=watch_quit, name=WATCHER_THREAD,
+                                   daemon=True)
+        watcher.start()
         tray = TrayIcon(controller, on_exit=request_exit,
                         on_open=lambda: window.request("open"))
         tray.run()
@@ -101,6 +133,9 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         # dispatcher alive.
         if previous_sigint is not None:
             signal.signal(signal.SIGINT, previous_sigint)
+        stop_watching.set()
+        if watcher is not None:
+            watcher.join(WATCH_JOIN_SEC)   # its wait is 100 ms: no delay here
         if controller is not None:
             controller.exit()
         if tray is not None:
@@ -108,6 +143,9 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         if window is not None:
             window.close()
         lock.release()
+        # LAST (L39): a requester reads the event's disappearance as "the lock
+        # is released", so the handle may not go before the line above.
+        quit_request.close(quit_event)
     return 0
 
 
@@ -123,11 +161,21 @@ def _parse_args(argv=None):
                         help="settings file for --self-test (the real one is only read)")
     parser.add_argument("--report",
                         help="write the --self-test report to this file")
+    parser.add_argument("--quit", action="store_true",
+                        help="ask a running instance to exit, then return")
+    parser.add_argument("--quit-event",
+                        help="the quit event name (the tests use their own)")
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     options = _parse_args()
+    if options.quit:
+        # ABOVE main() and its mutex on purpose, like --self-test: asking the
+        # running instance to leave must never take (or wait for) the lock.
+        name = (quit_request.EVENT_NAME if options.quit_event is None
+                else options.quit_event)
+        sys.exit(quit_request.request_quit(name))
     sys.exit(main(start_listening=not options.paused, show=options.show,
                   self_test=options.self_test, settings_path=options.settings,
-                  report_path=options.report))
+                  report_path=options.report, quit_event_name=options.quit_event))

@@ -22,7 +22,8 @@ What it proves, one line each:
   autostart the HKCU Run value, READ only: this check never writes it
 
 `app.main` calls this BEFORE the single-instance lock, so it works while the
-user's tray app holds the lock. Exit code 0 = every check OK, 1 = any FAIL.
+user's tray app holds the lock. Exit code 0 = every check OK, 1 = any FAIL. The
+report's header names the build's version (`version.py`'s VERSION).
 """
 
 import gc
@@ -58,7 +59,8 @@ def _check_imports():
     import importlib
 
     names = ("listener", "settings", "controller", "tray", "window",
-             "instance_lock", "autostart", "keyboard")
+             "instance_lock", "autostart", "keyboard", "quit_request",
+             "version")
     for name in names:
         importlib.import_module(name)
     return f"{len(names)} modules"
@@ -132,8 +134,10 @@ def _check_autostart():
 def run_self_test(settings_path=None, report_path=None):
     """Run every check, report it, return the process exit code (0 = all OK)."""
     import listener
+    from version import VERSION
 
     lines = ["Voice Commands self-test",
+             f"version: {VERSION}",
              f"frozen: {bool(getattr(sys, 'frozen', False))}",
              f"executable: {sys.executable}",
              f"app folder: {listener.app_dir()}"]
