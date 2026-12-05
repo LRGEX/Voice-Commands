@@ -28,6 +28,7 @@ import queue
 import threading
 import time
 
+import autostart
 import settings
 from listener import (Listener, Model, input_device_names, reinitialize_audio,
                       resolve_model_path)
@@ -42,6 +43,7 @@ HISTORY_SIZE = 50     # the window shows the newest 20 of these
 STATE_LISTENING = "listening"
 STATE_PAUSED = "paused"
 STATE_ERROR = "error"
+AUTOSTART_FAILED = "could not change Start with Windows: {error}"
 ENDED_MESSAGE = "listener ended"
 RESTART_MESSAGE = "could not restart, try again"
 CLOSED_MESSAGE = "the app is closing"
@@ -77,9 +79,13 @@ class AppController:
     settings / settings_errors: the loaded settings, the commands editor's base.
     Both stay None / [] until ensure_editor_ready() runs or a start loads the
     file: building the controller must not touch settings.json.
+    autostart_key_path / autostart_value_name: the Run key to read and write.
+    The real one by default; the tests pass their own key, so a test never
+    touches the real HKCU Run key.
     """
 
-    def __init__(self, settings_path=None, listener_factory=None, model=None):
+    def __init__(self, settings_path=None, listener_factory=None, model=None,
+                 autostart_key_path=None, autostart_value_name=None):
         self.settings_path = settings_path
         self._factory = listener_factory
         self.events = queue.Queue()
@@ -96,6 +102,20 @@ class AppController:
         self.settings = None         # the commands editor's base, loaded lazily
         self.settings_errors = []
         self.history = collections.deque(maxlen=HISTORY_SIZE)
+        # "Start with Windows" (v1-03). Nothing is read here: refresh_autostart()
+        # reads the Run key once the app starts, so building a controller never
+        # touches the registry (a test builds one on every case).
+        self.autostart_key_path = (autostart.RUN_KEY if autostart_key_path is None
+                                   else autostart_key_path)
+        self.autostart_value_name = (autostart.RUN_VALUE
+                                     if autostart_value_name is None
+                                     else autostart_value_name)
+        self.autostart_available = autostart.available()
+        self.autostart_enabled = False
+        self.autostart_reason = "" if self.autostart_available else autostart.AVAILABLE_IN_EXE
+        # The migration's one status line ("moved autostart to ..."): a field,
+        # never `warnings`, because _start_locked() clears those on every start.
+        self.autostart_message = None
         self._subscribers = []
         self._toggle_lock = threading.Lock()   # one start/stop at a time
         self._run_lock = threading.Lock()      # guards _listener / listening / settings
@@ -147,6 +167,62 @@ class AppController:
         must hand the call to Tk's thread).
         """
         self._subscribers.append(callback)
+
+    # ---- Start with Windows (the HKCU Run key) ----------------------------
+    def refresh_autostart(self):
+        """Read the Run key and tell the UI; after app start and every change.
+
+        Measured: an OpenKey + QueryValueEx is 0.03 ms, so this may run on the
+        caller's thread. The write (enable/disable) is the caller's business:
+        the window gives it a worker (L31), the tray already runs off Tk.
+        """
+        enabled = autostart.is_enabled(key_path=self.autostart_key_path,
+                                       value_name=self.autostart_value_name)
+        available = autostart.available()
+        reason = autostart.reason(key_path=self.autostart_key_path,
+                                  value_name=self.autostart_value_name)
+        with self._run_lock:
+            self.autostart_enabled = enabled
+            self.autostart_available = available
+            self.autostart_reason = reason
+        self._notify()
+
+    def set_autostart(self, enabled):
+        """Turn Start with Windows on/off; (ok, message). Never from a Tk click.
+
+        The state shown afterwards is always the REAL registry state, so a
+        refused write (from source) or a failed one reverts the switch.
+        """
+        try:
+            if enabled:
+                autostart.enable(key_path=self.autostart_key_path,
+                                 value_name=self.autostart_value_name)
+            else:
+                autostart.disable(key_path=self.autostart_key_path,
+                                  value_name=self.autostart_value_name)
+        except (OSError, RuntimeError) as exc:
+            message = AUTOSTART_FAILED.format(error=exc)
+        else:
+            message = None
+        self.refresh_autostart()
+        return message is None, message
+
+    def migrate_autostart(self, startup_folder=None):
+        """Move the old Startup-folder .vbs to the Run key (frozen only).
+
+        Called once by app.py at start, before the tray and the window exist.
+        (changed, message); the message is kept in `autostart_message` so it
+        survives a listener restart and shows in the Status tab.
+        """
+        changed, message = autostart.migrate(
+            startup_folder=startup_folder,
+            key_path=self.autostart_key_path,
+            value_name=self.autostart_value_name)
+        if message:
+            with self._run_lock:
+                self.autostart_message = message
+        self.refresh_autostart()
+        return changed, message
 
     # ---- listening on/off -------------------------------------------------
     def start_listener(self):
@@ -546,7 +622,11 @@ class AppController:
                     "history": tuple(self.history),
                     "warnings": tuple(self.warnings),
                     "errors": tuple(self.errors),
-                    "message": self.message}
+                    "message": self.message,
+                    "autostart_enabled": self.autostart_enabled,
+                    "autostart_available": self.autostart_available,
+                    "autostart_reason": self.autostart_reason,
+                    "autostart_message": self.autostart_message}
 
     def _notify(self):
         for callback in list(self._subscribers):

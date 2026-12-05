@@ -1,4 +1,4 @@
-"""The tray icon: state images, a 4-entry menu and a checked Listening item.
+"""The tray icon: state images, a five-entry menu and the two checked toggles.
 
 Real pystray objects (no mocks) and real Pillow images, but `run()` /
 `run_detached()` is NEVER called: the tests must not put an icon into the user's
@@ -44,16 +44,20 @@ def test_images_are_64_square_and_differ_per_state():
     assert centres["error"][0] > centres["error"][1]              # red dominates
 
 
-def test_menu_has_status_listening_open_and_exit(tray, controller):
-    """Exactly four entries: status, the toggle, the window and Exit."""
+def test_menu_has_status_listening_autostart_open_and_exit(tray, controller):
+    """Exactly five entries: status, the two toggles, the window and Exit."""
     items = list(tray.icon.menu)
 
-    assert [item.text for item in items] == ["paused", "Listening", "Open window",
+    assert [item.text for item in items] == ["paused", "Listening",
+                                             "Start with Windows", "Open window",
                                              "Exit"]
-    assert [item.enabled for item in items] == [False, True, True, True]
+    # "Start with Windows" is disabled here because this process is not the
+    # frozen .exe (autostart.py: a Run key must never point at python.exe).
+    assert [item.enabled for item in items] == [False, True, False, True, True]
+    assert items[2].checked is False
     # A left click on the icon runs the default item: "Open window" (pystray's
     # Menu.__call__ picks the item whose `default` is true).
-    assert [item.default for item in items] == [False, False, True, False]
+    assert [item.default for item in items] == [False, False, False, True, False]
 
 
 def test_open_window_calls_the_injected_callback(controller):

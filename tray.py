@@ -20,12 +20,18 @@ Measured in the installed pystray 0.19.5
     inside the setter on a visible icon (measured), so the title is capped.
   * The menu handle is rebuilt on the calling thread (_win32.py:99-112) while the
     loop thread uses it in TrackPopupMenuEx, so this file never calls
-    `menu`/`update_menu`. It is not needed: every click is wrapped by `_handler`,
-    which re-runs `update_menu()` on the loop thread in a `finally`
-    (_win32.py:283, _base.py:314-332), re-evaluating `checked` for free.
+    `menu`/`update_menu` (v1-03 N2: no proof was found that it cannot destroy an
+    HMENU the popup is using, so the rule stays). It is not needed for a click:
+    every click is wrapped by `_handler`, which re-runs `update_menu()` on the
+    loop thread in a `finally` (_win32.py:283, _base.py:314-332), re-evaluating
+    `checked`/`enabled` for free. Consequence, by design: a state changed from
+    the WINDOW ("Listening", "Start with Windows") shows in the tray menu at the
+    next tray click, not immediately.
   * `MenuItem("Open window", ..., default=True)` is what a LEFT click on the icon
     runs: the left-button branch calls `self()` (_win32.py:203-204), and
     `Menu.__call__` runs the item whose `default` is true (_base.py:630-637).
+  * `checked` / `enabled` are re-evaluated on every property read
+    (`_base`._wrap), so the items hold callables that ask the controller.
 
 Callbacks injected here (`on_open`, `on_exit`) run on pystray's own thread, so
 v0-05 hands them window/controller REQUESTS that only put something into a queue
@@ -117,6 +123,9 @@ class TrayIcon:
                              enabled=False),
             pystray.MenuItem("Listening", self._toggle,
                              checked=lambda item: self.controller.listening),
+            pystray.MenuItem("Start with Windows", self._autostart,
+                             checked=lambda item: self.controller.autostart_enabled,
+                             enabled=lambda item: self.controller.autostart_available),
             pystray.MenuItem("Open window", self._open, default=True),
             pystray.MenuItem("Exit", self._exit))
 
@@ -131,6 +140,10 @@ class TrayIcon:
 
     def _toggle(self, icon, item):
         self.controller.toggle()
+
+    def _autostart(self, icon, item):
+        """Write the Run key here, on pystray's thread: 0.02-0.3 ms (measured)."""
+        self.controller.set_autostart(not self.controller.autostart_enabled)
 
     def _open(self, icon, item):
         """A left click (the default item) or the menu line: ask for the window."""

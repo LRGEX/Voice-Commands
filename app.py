@@ -75,6 +75,10 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
     previous_sigint = None
     try:
         controller = AppController()
+        # Start with Windows (v1-03): frozen only, so this is a no-op from source.
+        # The old Startup-folder .vbs becomes the Run key entry before the tray
+        # and the window show the state, and it also reads the real Run key once.
+        controller.migrate_autostart()
         window = StatusWindow(controller, on_exit=shutdown)
         tray = TrayIcon(controller, on_exit=request_exit,
                         on_open=lambda: window.request("open"))

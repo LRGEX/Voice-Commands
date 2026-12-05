@@ -50,6 +50,143 @@ def no_real_appdata(monkeypatch):
 TCL_INIT_ATTEMPTS = 5
 TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_init
 
+# The one autostart location a test must never write (v1-03 N4). The tests use
+# `HKCU\Software\VoiceCommandsTest\...` (autostart.py takes key_path /
+# value_name), and a tmp folder for the old Startup .vbs.
+REAL_RUN_KEYS = ("currentversion\\run", "currentversion\\runonce")
+
+
+def real_startup_folder():
+    """The user's Startup folder, taken from APPDATA at fixture setup time."""
+    appdata = os.environ.get("APPDATA", "")
+    return os.path.normcase(os.path.abspath(os.path.join(
+        appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup")))
+
+
+def _is_real_run_key(key_path):
+    """Is this key path (or a key below it) the real Run/RunOnce key?"""
+    path = os.path.normcase(str(key_path)).replace("/", "\\").strip("\\")
+    return any(path == tail or path.endswith("\\" + tail)
+               or ("\\" + tail + "\\") in path for tail in REAL_RUN_KEYS)
+
+
+def _is_real_startup_path(target, folder):
+    """Is this path inside the real Startup folder (and not a tmp copy)?"""
+    if not folder or not isinstance(target, (str, bytes, os.PathLike)):
+        return False
+    try:
+        path = os.path.normcase(os.path.abspath(os.fspath(target)))
+    except (TypeError, ValueError):
+        return False
+    return path == folder or path.startswith(folder + os.sep)
+
+
+@pytest.fixture(autouse=True)
+def no_real_autostart(monkeypatch):
+    """Fail any write to the real HKCU Run key or the real Startup folder.
+
+    Every autostart test passes its own key path; this guard is the safety net
+    for the one that forgets (v1-03 N4, L35). Registry handles opened through
+    OpenKey/CreateKeyEx are remembered (and kept alive, so their identity cannot
+    be reused), so a write is allowed only through a handle the guard itself
+    opened for a non-Run key; a write straight on HKEY_CURRENT_USER is refused.
+    """
+    import winreg
+
+    folder = real_startup_folder()
+    opened = {}          # id(PyHKEY) -> the sub_key it was opened with
+    keep = []            # keeps each PyHKEY alive: no id can be reused
+
+    def tracked(original):
+        def wrapper(key, sub_key=None, *args, **kwargs):
+            handle = original(key, sub_key, *args, **kwargs)
+            opened[id(handle)] = "" if sub_key is None else str(sub_key)
+            keep.append(handle)
+            return handle
+        return wrapper
+
+    def guarded_write(original):
+        def wrapper(key, *args, **kwargs):
+            sub_key = opened.get(id(key))
+            if sub_key is None:
+                raise AssertionError(
+                    "a test wrote the registry through a handle the guard did "
+                    "not open (an autostart test must pass its own key_path)")
+            if _is_real_run_key(sub_key):
+                raise AssertionError(
+                    f"a test wrote the real autostart key: {sub_key}")
+            return original(key, *args, **kwargs)
+        return wrapper
+
+    def guarded_remove(original):
+        def wrapper(path, *args, **kwargs):
+            if _is_real_startup_path(path, folder):
+                raise AssertionError(
+                    f"a test wrote the real Startup folder: {path}")
+            return original(path, *args, **kwargs)
+        return wrapper
+
+    def guarded_relocate(original):
+        def wrapper(src, dst, *args, **kwargs):
+            for path in (src, dst):
+                if _is_real_startup_path(path, folder):
+                    raise AssertionError(
+                        f"a test wrote the real Startup folder: {path}")
+            return original(src, dst, *args, **kwargs)
+        return wrapper
+
+    for name in ("OpenKey", "CreateKey", "CreateKeyEx"):
+        monkeypatch.setattr(winreg, name, tracked(getattr(winreg, name)))
+    for name in ("SetValue", "SetValueEx", "DeleteValue", "DeleteKey",
+                 "DeleteKeyEx"):
+        monkeypatch.setattr(winreg, name, guarded_write(getattr(winreg, name)))
+    for name in ("remove", "unlink"):
+        monkeypatch.setattr(os, name, guarded_remove(getattr(os, name)))
+    for name in ("rename", "replace"):
+        monkeypatch.setattr(os, name, guarded_relocate(getattr(os, name)))
+    yield
+
+
+def _drop_key_tree(key_path):
+    """Delete one test key's values, the key, and its now-empty parent."""
+    import winreg
+
+    parent, name = key_path.rsplit("\\", 1)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0,
+                            winreg.KEY_ALL_ACCESS) as key:
+            names = [winreg.EnumValue(key, index)[0]
+                     for index in range(winreg.QueryInfoKey(key)[1])]
+            for value_name in names:
+                winreg.DeleteValue(key, value_name)
+    except FileNotFoundError:
+        pass
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, parent, 0,
+                            winreg.KEY_ALL_ACCESS) as key:
+            winreg.DeleteKey(key, name)
+    except OSError:
+        pass
+    grand, parent_name = parent.rsplit("\\", 1)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, grand, 0,
+                            winreg.KEY_ALL_ACCESS) as key:
+            winreg.DeleteKey(key, parent_name)
+    except OSError:
+        pass                      # not empty: another test's key lives there
+
+
+@pytest.fixture
+def autostart_test_key():
+    """A throwaway key below HKCU Software\\VoiceCommandsTest (one uuid).
+
+    Never the real Run key: autostart.py takes key_path/value_name for exactly
+    this. The key and its parent are removed even when the test fails.
+    """
+    key_path = "Software\\VoiceCommandsTest\\" + uuid.uuid4().hex
+    yield key_path
+    _drop_key_tree(key_path)
+
 
 @pytest.fixture(autouse=True, scope="session")
 def retry_tcl_init():

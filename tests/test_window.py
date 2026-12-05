@@ -23,6 +23,7 @@ as a load error. Measure facts this file pins down:
 
 import json
 import re
+import sys
 import threading
 import time
 import tkinter
@@ -483,3 +484,71 @@ def test_the_exit_request_ends_every_thread_and_destroys_the_root(controller, wi
     assert window._closed is True
     with pytest.raises(tkinter.TclError):     # the Tk app itself is gone
         window.root.winfo_exists()
+
+
+# ---- the App section: Start with Windows ----------------------------------
+
+def test_the_autostart_switch_follows_the_registry_both_ways(
+        autostart_test_key, tmp_path, model, windows, monkeypatch):
+    """v1-03: the switch writes the Run key on a worker and shows the REAL state.
+
+    A click flips the switch before the write answers, so the paint must compare
+    with the widget; a change made OUTSIDE the app (the Run key itself) must be
+    picked up by the next drain, after the controller notified (L19).
+    """
+    autostart = app_helpers.tray_module("autostart")
+    monkeypatch.setattr(autostart, "frozen", lambda: True)
+    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
+    controller = make_controller(tmp_path, model, path,
+                                 app_helpers.never_ending_audio)
+    controller.autostart_key_path = autostart_test_key
+    controller.autostart_value_name = autostart.RUN_VALUE
+    controller.refresh_autostart()
+    window = windows(controller)
+    try:
+        window.show_commands_tab()
+        window.drain()
+        assert window.autostart_switch.cget("state") == "normal"
+        assert window.autostart_switch.get() == 0
+        assert window.autostart_reason_label.cget("text") == ""
+
+        started = time.perf_counter()
+        window.autostart_switch.toggle()          # what a real click runs
+        assert time.perf_counter() - started < 0.2, "the write blocked Tk"
+
+        def on():
+            window.drain()
+            return window.autostart_switch.get() == 1
+
+        # Wait for the WRITE (the switch already flipped on the click), then for
+        # the paint: the registry is the truth, the widget only follows it.
+        assert app_helpers.wait_until(lambda: controller.autostart_enabled,
+                                      timeout=5), "the Run value was not written"
+        assert app_helpers.wait_until(on, timeout=5), "the switch never turned on"
+        assert autostart.is_enabled(exe_path=sys.executable,
+                                    key_path=autostart_test_key) is True
+
+        # The tray's own item reads the same state (the drawn menu is rebuilt on
+        # the next tray click only: tray.py's docstring, v1-03 N2).
+        tray = app_helpers.make_tray(controller)
+        try:
+            item = next(item for item in tray.icon.menu
+                        if item.text == "Start with Windows")
+            assert item.enabled is True
+            assert item.checked is True
+        finally:
+            tray.stop()
+
+        # The other side: the registry changes outside the app (a reinstall, or
+        # the tray's own item); the app start / next change reads it back.
+        autostart.disable(key_path=autostart_test_key)
+        controller.refresh_autostart()
+
+        def off():
+            window.drain()
+            return window.autostart_switch.get() == 0
+
+        assert app_helpers.wait_until(off, timeout=5), "the switch never followed"
+        assert controller.snapshot()["autostart_message"] is None
+    finally:
+        controller.exit()

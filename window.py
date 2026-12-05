@@ -82,6 +82,7 @@ MIN_SIZE = (400, 440)
 DRAIN_MS = 100           # the drain timer: idle drain does no work at all
 HISTORY_ROWS = 20        # newest first, out of the controller's 50
 TOGGLE_THREAD = "vcv-toggle"
+AUTOSTART_THREAD = "vcv-autostart"   # the Run-key write, never on Tk (L31)
 APPLY_THREAD = "vcv-apply"
 DEVICES_THREAD = "vcv-devices"
 MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
@@ -118,6 +119,10 @@ MIC_NOT_CONNECTED = "{name} (not connected)"
 MIC_LEGACY = "device {index} (legacy index)"
 MIC_REFRESHED = "microphones refreshed"
 MIC_UNREADABLE = "could not read the microphones: {}"
+
+# The App section (v1-03): the real HKCU Run key, so it needs a frozen build.
+AUTOSTART_TITLE = "Start with Windows"
+AUTOSTART_UNAVAILABLE = "available in VoiceCommands.exe"
 
 
 class StatusWindow:
@@ -437,6 +442,23 @@ class StatusWindow:
                                              justify="left", wraplength=260,
                                              text_color=MUTED)
         self.mic_notice_label.grid(row=2, column=1, columnspan=2, sticky="ew")
+
+        # The App section (v1-03): "Start with Windows" is the HKCU Run key, not
+        # a Startup-folder script. From source the switch is DISABLED (a Run key
+        # must never point at python.exe + app.py); the reason label says why.
+        application = ctk.CTkFrame(scroller, fg_color="transparent")
+        application.grid(row=7, column=0, sticky="ew", pady=(10, 2))
+        application.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(application, text="App", anchor="w",
+                     font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=0, column=0, columnspan=2, sticky="ew")
+        self.autostart_switch = ctk.CTkSwitch(application, text=AUTOSTART_TITLE,
+                                              command=self._on_autostart_switch)
+        self.autostart_switch.grid(row=1, column=0, sticky="w")
+        self.autostart_reason_label = ctk.CTkLabel(
+            application, text="", anchor="w", justify="left", wraplength=200,
+            text_color=MUTED)
+        self.autostart_reason_label.grid(row=1, column=1, sticky="ew", padx=(8, 0))
 
         # Live validation: every write to a field (typed, insert()ed, set() on
         # the slider) runs _on_form_change (CTkEntry traces its variable,
@@ -783,8 +805,31 @@ class StatusWindow:
         self._render_status(snapshot)
         self._render_commands(snapshot["commands"])
         self._render_history(snapshot["history"])
+        self._render_autostart(snapshot)
         self._render_notice(snapshot)
         self._paint_editor()
+
+    def _render_autostart(self, snapshot):
+        """The App section's switch follows the REAL Run-key state (L19).
+
+        Compared with the WIDGET (like the Listening switch): a click flips it
+        before the worker answers, so a failed or refused write must revert it.
+        """
+        self._assert_main_thread()
+        available = snapshot["autostart_available"]
+        reason = snapshot["autostart_reason"] if available else AUTOSTART_UNAVAILABLE
+        if self._rendered.get("autostart_reason") != reason:
+            self._rendered["autostart_reason"] = reason
+            self.autostart_reason_label.configure(text=reason)
+        wanted = 1 if snapshot["autostart_enabled"] else 0
+        if self.autostart_switch.get() != wanted:
+            if wanted:
+                self.autostart_switch.select()
+            else:
+                self.autostart_switch.deselect()
+        state = "normal" if available else "disabled"
+        if self.autostart_switch.cget("state") != state:
+            self.autostart_switch.configure(state=state)
 
     def _render_microphone(self, state):
         """(Re)build the picker's list only when the saved mic or the list changed.
@@ -945,6 +990,10 @@ class StatusWindow:
 
     def _render_notice(self, snapshot):
         lines = list(snapshot["errors"]) + list(snapshot["warnings"])
+        # The migration's one line (v1-03 N3): a controller field, not a warning,
+        # because a listener start clears `warnings`.
+        if snapshot["autostart_message"]:
+            lines.append(snapshot["autostart_message"])
         if snapshot["state"] == STATE_ERROR and snapshot["message"]:
             lines.append(snapshot["message"])
         text = "\n".join(lines)
@@ -1001,6 +1050,20 @@ class StatusWindow:
             self.controller.toggle()
         finally:
             self.request(REQUEST_REFRESH)     # paint the outcome, even after an error
+
+    def _on_autostart_switch(self):
+        """A click: the registry write runs on a worker, never on the Tk thread."""
+        self._assert_main_thread()
+        wanted = bool(self.autostart_switch.get())
+        threading.Thread(target=self._write_autostart, args=(wanted,),
+                         name=AUTOSTART_THREAD, daemon=True).start()
+
+    def _write_autostart(self, wanted):
+        """On AUTOSTART_THREAD: no Tk; the result is painted by drain()."""
+        try:
+            self.controller.set_autostart(wanted)
+        finally:
+            self.request(REQUEST_REFRESH)     # paint the REAL state, even on failure
 
     def _on_close(self):
         self.hide()

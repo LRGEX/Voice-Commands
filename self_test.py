@@ -19,6 +19,7 @@ What it proves, one line each:
   devices   sounddevice.query_devices(): the device list only, NO stream opened
   tk        a WITHDRAWN CustomTkinter root, created, checked, destroyed
   tray      pystray + the tray icon image (never icon.run())
+  autostart the HKCU Run value, READ only: this check never writes it
 
 `app.main` calls this BEFORE the single-instance lock, so it works while the
 user's tray app holds the lock. Exit code 0 = every check OK, 1 = any FAIL.
@@ -57,7 +58,7 @@ def _check_imports():
     import importlib
 
     names = ("listener", "settings", "controller", "tray", "window",
-             "instance_lock", "keyboard")
+             "instance_lock", "autostart", "keyboard")
     for name in names:
         importlib.import_module(name)
     return f"{len(names)} modules"
@@ -118,6 +119,16 @@ def _check_tray():
     return f"pystray {ICON_SIZE}x{ICON_SIZE} icon image"
 
 
+def _check_autostart():
+    """winreg + autostart import and the Run value READS; nothing is written."""
+    import autostart
+
+    saved = autostart.read_value()
+    state = "on" if autostart.is_enabled() else "off"
+    detail = f"{autostart.RUN_KEY} {autostart.RUN_VALUE}: {state}"
+    return detail + (f" ({saved})" if saved else "")
+
+
 def run_self_test(settings_path=None, report_path=None):
     """Run every check, report it, return the process exit code (0 = all OK)."""
     import listener
@@ -161,6 +172,7 @@ def run_self_test(settings_path=None, report_path=None):
     check("devices", _check_devices)
     check("tk", _check_tk)
     check("tray", _check_tray)
+    check("autostart", _check_autostart)
 
     lines.append(f"RESULT: {'failed' if failed else 'ok'}")
     text = "\n".join(lines) + "\n"
