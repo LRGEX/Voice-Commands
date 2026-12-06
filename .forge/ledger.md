@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v3.0 in progress (v3-00 + v3-01-r accepted; v3-02 parallel tests next). Released + installed: 2.1.0 (`main` 742c8b4); v3-01 not installed yet (user OK needed). Suite 305 pass + 2 slow skipped (197 s).
+- 2026-12-06: v3.0 in progress (v3-00 + v3-01-r accepted; v3-02 parallel tests next). Released + installed: 2.1.0 (`main` 742c8b4); v3-01 build INSTALLED 2026-12-06 14:22 (user "approved"; dev c7059dd, still version 2.1.0, no release; self-test ok). Suite 305 pass + 2 slow skipped (197 s).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -13,7 +13,7 @@
 - Never run two listeners at once (double Alt+C clips). Tests NEVER send real keystrokes: the key sender is injected.
 - Items must state: the builder never edits `CLAUDE.md` or `.forge/**` (runner-forbidden), even if a gate note allows it; docs go in the result as DOCS FOR ARCHITECT.
 - The user's app runs as the INSTALLED VoiceCommands.exe (holds the mutex). Roles never start app.py or the exe in normal mode.
-- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04; PyInstaller 6.22.3 --user 2026-12-05 (run `py -3 -m PyInstaller`); Inno Setup 6.7.3 per-user 2026-12-05: `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
+- Python: `py -3` = C:\Program Files\Python312 (3.12.10) with vosk, sounddevice, keyboard; pytest-xdist 3.8.0 --user 2026-12-06 (user I26/"approved"); pytest 9.2.0, pystray 0.19.5, pillow 12.3.0, customtkinter 6.0.0 installed --user 2026-12-04; PyInstaller 6.22.3 --user 2026-12-05 (run `py -3 -m PyInstaller`); Inno Setup 6.7.3 per-user 2026-12-05: `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` (roles never pip-install; the Architect installs). Windows TTS voice: Microsoft Zira Desktop (en-US).
 - Anti-hallucination rules (DeepSeek non-hallucination rate only ~36-39%, reasoning level barely changes it):
   1. Tests import the REAL libraries (vosk, sounddevice, keyboard, the UI toolkit). No catch-all mocks; a fake of an external API is an allow-list that rejects unknown methods.
   2. Items touching the audio thread, the UI thread or their interaction get `risk: high` (adversarial auditor).
@@ -49,6 +49,7 @@
 - I24 2026-12-06 user: "loads white and changes to dark" + light theme: "the button itself is white so it merges with the background" → folded into v3-01 (switch contrast >= 3:1 both themes).
 - I25 2026-12-06 user: "switching themes is slow also" → folded into v3-01 (measure; a theme save must not restart the listener).
 - I26 2026-12-06 user "ok" to the Architect's proposal: pytest-xdist (parallel tests) = a separate item AFTER v3-01 (v3-02-parallel-tests; new dev dependency, the Architect installs it; mutex/registry/test-name isolation per worker). v3-00 gave only -7 % wall time and removed no test (no proven-redundant test found).
+- I27 2026-12-06 user "approved": install pytest-xdist 3.8.0 (done) + install the v3-01 build for the user's feel check (done 14:22).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
