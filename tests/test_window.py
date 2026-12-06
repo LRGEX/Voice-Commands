@@ -382,13 +382,16 @@ def test_the_switch_click_returns_at_once_and_follows_the_state(controller, wind
         controller.exit()
 
 
-def test_the_switch_follows_a_refused_start(tmp_path, model, windows):
+def test_the_switch_follows_a_refused_start(tmp_path, model, windows, monkeypatch):
     """A refused start leaves the app paused: the switch must show OFF again.
 
     A click flips the switch before the controller answers. The refused start
     here is v0-04's L18 state: a run that missed its 2 s join budget stays
     registered, so the next start is refused and `listening` stays False.
     """
+    controller_module = app_helpers.tray_module("controller")
+    real_join_timeout = controller_module.JOIN_TIMEOUT
+    monkeypatch.setattr(controller_module, "JOIN_TIMEOUT", 0.25)
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
     controller = app_helpers.make_stuck_controller(path)
     window = windows(controller)
@@ -420,6 +423,7 @@ def test_the_switch_follows_a_refused_start(tmp_path, model, windows):
         assert "not stopped yet" in controller.errors[0]
         assert window.status_text == controller.status_text
     finally:
+        controller_module.JOIN_TIMEOUT = real_join_timeout
         app_helpers.release_stuck(controller)
         controller.exit()
 

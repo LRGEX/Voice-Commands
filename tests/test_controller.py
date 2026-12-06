@@ -265,10 +265,12 @@ class _StuckListener:
         self.release.wait()
 
 
-def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path):
+def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path, monkeypatch):
     """Two live listeners press Alt+C twice: a late stop must block the next start."""
     release = threading.Event()
     controller_module = app_helpers.tray_module("controller")
+    real_join_timeout = controller_module.JOIN_TIMEOUT
+    monkeypatch.setattr(controller_module, "JOIN_TIMEOUT", 0.25)
 
     def factory(config, events, stop_event):
         return _StuckListener(stop_event, release)
@@ -291,6 +293,7 @@ def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path):
         assert any("has not stopped" in text for text in seen), \
             "a refusal must repaint the tray: no listener event will carry it"
     finally:
+        controller_module.JOIN_TIMEOUT = real_join_timeout
         release.set()
         controller.exit()
 

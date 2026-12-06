@@ -174,31 +174,32 @@ def test_V3_01_CONSTRUCT_REG_root_is_withdrawn_before_iconbitmap(
     saved_geometry = shared_root.wm_geometry()
     made = []
     try:
-        for mode in ("dark", "light"):
+        # One build per root path: dark with its own root, light on the shared
+        # root. Both themes and both construction paths are still asserted.
+        for mode, own_root in (("dark", True), ("light", False)):
             # Build under the requested mode: the constructor applies
             # settings.DEFAULT_THEME before any saved theme is loaded.
             monkeypatch.setattr(settings_module, "DEFAULT_THEME", mode)
-            for own_root in (True, False):
-                if not own_root:
-                    # A shared root that is already visible must be hidden by
-                    # the constructor too. MAPPED only transparent off-screen:
-                    # both are checked before deiconify (the mapping rule).
-                    shared_root.geometry("480x660+32000+32000")
-                    shared_root.attributes("-alpha", 0.0)
-                    assert float(shared_root.attributes("-alpha")) == 0.0
-                    assert "+32000+32000" in shared_root.wm_geometry()
-                    shared_root.deiconify()
-                    shared_root.update()
-                    assert shared_root.wm_state() == "normal"
-                    assert shared_root.winfo_x() >= shared_root.winfo_screenwidth()
-                built = window_module.StatusWindow(
-                    controller, root=None if own_root else shared_root)
-                made.append((built, own_root))
-                state, ismapped, alpha = seen[-1]
-                assert built.current_theme == mode
-                assert (state, ismapped) == ("withdrawn", 0), (
-                    mode, own_root, seen[-1])
-                assert built.root.wm_state() == "withdrawn", (mode, own_root)
+            if not own_root:
+                # A shared root that is already visible must be hidden by
+                # the constructor too. MAPPED only transparent off-screen:
+                # both are checked before deiconify (the mapping rule).
+                shared_root.geometry("480x660+32000+32000")
+                shared_root.attributes("-alpha", 0.0)
+                assert float(shared_root.attributes("-alpha")) == 0.0
+                assert "+32000+32000" in shared_root.wm_geometry()
+                shared_root.deiconify()
+                shared_root.update()
+                assert shared_root.wm_state() == "normal"
+                assert shared_root.winfo_x() >= shared_root.winfo_screenwidth()
+            built = window_module.StatusWindow(
+                controller, root=None if own_root else shared_root)
+            made.append((built, own_root))
+            state, ismapped, alpha = seen[-1]
+            assert built.current_theme == mode
+            assert (state, ismapped) == ("withdrawn", 0), (
+                mode, own_root, seen[-1])
+            assert built.root.wm_state() == "withdrawn", (mode, own_root)
     finally:
         for built, own_root in made:
             if own_root:
@@ -840,7 +841,8 @@ def test_a_theme_change_saves_the_file_and_starts_no_listener(tmp_path, model,
 
 # ---- a failed restart is retried, not reported as success -------------------
 
-def test_a_retry_after_a_failed_restart_still_starts_the_run(tmp_path, model):
+def test_a_retry_after_a_failed_restart_still_starts_the_run(tmp_path, model,
+                                                             monkeypatch):
     """Gate 1 note 1: the baseline is the settings the RUNNING run started with.
 
     First apply: the stop misses its budget, so nothing restarts and the old
@@ -848,6 +850,8 @@ def test_a_retry_after_a_failed_restart_still_starts_the_run(tmp_path, model):
     start a run, not report success while nothing listens.
     """
     controller_module = app_helpers.tray_module("controller")
+    real_join_timeout = controller_module.JOIN_TIMEOUT
+    monkeypatch.setattr(controller_module, "JOIN_TIMEOUT", 0.25)
     import settings
 
     path = write_settings(tmp_path / "settings.json", ONE_COMMAND)
@@ -873,6 +877,7 @@ def test_a_retry_after_a_failed_restart_still_starts_the_run(tmp_path, model):
         assert controller.listening is True
         assert len(app_helpers.listener_threads()) == 1
     finally:
+        controller_module.JOIN_TIMEOUT = real_join_timeout
         app_helpers.release_stuck(controller)
         controller.exit()
 

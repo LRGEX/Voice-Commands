@@ -357,10 +357,14 @@ def test_ten_fast_saves_never_leave_two_listeners(tmp_path, model, windows):
 
 
 def test_a_save_whose_stop_is_refused_reports_it_and_starts_nothing(tmp_path, model,
-                                                                    windows):
+                                                                    windows,
+                                                                    monkeypatch):
     """A run that misses the join budget: the apply says so and never doubles it."""
     window_module = app_helpers.tray_module("window")
-    restart_message = app_helpers.tray_module("controller").RESTART_MESSAGE
+    controller_module = app_helpers.tray_module("controller")
+    restart_message = controller_module.RESTART_MESSAGE
+    real_join_timeout = controller_module.JOIN_TIMEOUT
+    monkeypatch.setattr(controller_module, "JOIN_TIMEOUT", 0.25)
     path = write_settings(tmp_path / "settings.json", ONE_COMMAND)
     controller = app_helpers.make_stuck_controller(path)
     controller.use_model(model)
@@ -390,6 +394,7 @@ def test_a_save_whose_stop_is_refused_reports_it_and_starts_nothing(tmp_path, mo
         window.form_cancel_clicked()
         assert window.editor_notice_label.cget("text") == ""
     finally:
+        controller_module.JOIN_TIMEOUT = real_join_timeout
         app_helpers.release_stuck(controller)
         controller.exit()
 
