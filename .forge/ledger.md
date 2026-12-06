@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07 02:2x: PAUSED (user). v3.0 + v3-04 + v3-05 done and INSTALLED (dev 8c43575, version 2.1.0); user check passed except the static logo must be the V (I41 → v3-06-logo-v, not started). Roles on MiMo (pilot, no MiMo item run yet). Released: 2.1.0.
+- 2026-12-07 wrap-up: PAUSED. v3.0 + v3-04 + v3-05 accepted and installed; user check passed except the static logo must be the V → v3-06-logo-v written, not started. Roles on MiMo (pilot, no item run yet). Released 2.1.0. Runner synced to b05867ea. Next Architect: agy (user test).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -141,12 +141,13 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (2026-12-07 02:2x local):
-0. USER PAUSE: "don't start anything, I have a forge item that must run" (the user's other forge run). Start NO item here until the user says "continue".
-1. Colours CONFIRMED (I42); item v3-06-logo-v WRITTEN. On "continue": run v3-06-logo-v (tier 1; first MiMo pilot item; roles already on xiaomi/mimo-v2.6-flash): static icons = V everywhere, bars only in the header animation.
-2. `test hygiene due: 326 s > 320 s`: Architect recommends raising `testHygiene.maxSuiteSec` to 390 (326 + 20 %) — needs the user's OK.
-3. Then install with the user's OK → user check → release 2.2.0 on "release" (BUILD.md "Release"): version.py 2.2.0, merge dev → main, tag v2.2.0.
-4. Later: Forge role-usage / OpenRouter spend feature is in the forge inbox (amendments 1-3); MiMo spend vs the $12 credit after each item (I40).
+HANDOFF (wrap-up 2026-12-07, Claude Code session → the user continues in agy to test it):
+0. USER PAUSE: start NO item until the user says "continue" (user: "don't start work here, wrap up, I'm going to continue in agy to test it"). A new Architect (agy) reads AGENTS.md → CLAUDE.md → this ledger first.
+1. On "continue": run v3-06-logo-v (item written, colours confirmed I41/I42): static icons = the V everywhere (tray green/grey/red, exe/window green), bars only in the header animation. It is the FIRST MiMo pilot item (roles = xiaomi/mimo-v2.6-flash, thinking high/medium/medium; fallback DeepSeek, one config line). After it: measure cost with `.forge/drafts/usage_per_item.py` (MiMo sessions are in the same pi session dir), report MiMo spend vs the user's $12 Xiaomi credit (I40), compare first pass / rounds / wall time vs DeepSeek ($0.12/item).
+2. `forge status` says `test hygiene due: 326 s > 320 s`: Architect recommends raising `testHygiene.maxSuiteSec` to 390 (326 + 20 %); needs the user's OK (two hygiene items already gave only -7 % / -5 %).
+3. Then: install with the user's OK (`py -3 build_installer.py`, silent setup, restart the exe; never while the user games without asking) → user check → release 2.2.0 only on the user's "release" (BUILD.md "Release": version.py 2.2.0, ff main to dev, tag v2.2.0 → release.yml builds and publishes).
+4. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates stay `gate.mode: claude` (Opus); the F132 agy gate is available but NOT enabled — enable only on the user's word.
+State for a new session: dev = origin/dev (pushed); main = 742c8b4 (release 2.1.0); installed build = dev 8c43575 (v3-05, version 2.1.0); no runner lock; escalated records v3-03, v3-05, v3-05-r are history (their re-runs were accepted).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
