@@ -15,7 +15,6 @@ run it on its own thread. The sleeping-player test measures that.
 """
 
 import array
-import json
 import threading
 import time
 import wave
@@ -29,11 +28,7 @@ ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3}]
 
 
-def write_settings(path, **extra):
-    data = {"commands": ONE_COMMAND}
-    data.update(extra)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+write_settings = app_helpers.write_settings
 
 
 def make_controller(path, model, fixture):
@@ -54,12 +49,15 @@ def make_controller(path, model, fixture):
 class RecordingPlayer:
     """The injected player: records the thread it ran on, never plays a sound."""
 
-    def __init__(self, sleep=0.0):
+    def __init__(self, sleep=0.0, block=None):
         self.calls = []
         self.sleep = sleep
+        self.block = block
 
     def play_click(self):
         self.calls.append(threading.current_thread().name)
+        if self.block is not None:
+            self.block.wait()
         if self.sleep:
             time.sleep(self.sleep)
 
@@ -75,12 +73,12 @@ class ExplodingPlayer:
         raise RuntimeError("no sound device")
 
 
-def record(controller, sleep=0.0):
+def record(controller, sleep=0.0, block=None):
     """Install the recording player, or fail as a plain assertion (L18)."""
     seam = getattr(controller, "use_sound_player", None)
     if seam is None:
         pytest.fail("sound on trigger is not built yet", pytrace=False)
-    player = RecordingPlayer(sleep)
+    player = RecordingPlayer(sleep, block=block)
     seam(player)
     return player
 
@@ -163,29 +161,36 @@ def test_an_ignored_event_plays_nothing(tmp_path, model):
         controller.exit()
 
 
-def test_a_sleeping_player_does_not_delay_the_next_recognition(tmp_path, model):
-    """A 2 s blocking player runs on `vcv-sound`; the listener moves on at once.
+def test_a_blocked_player_does_not_delay_the_next_recognition(tmp_path, model):
+    """A player held on an Event runs on `vcv-sound`; the listener moves on.
 
-    The two results of `phrase_twice.wav` (a fire, then the cooldown repeat) are
-    recorded with `time.time()`; if the click ran on the recognition path the
-    second entry would trail the first by the player's 2 s sleep. Measured here:
-    0.06 s apart with the sleeping player.
+    Machine-independent: the first fire's player is blocked on an Event the
+    TEST owns. If the click ran on the recognition path the second result of
+    `phrase_twice.wav` (the cooldown repeat) could not be recorded until the
+    test released the player; a correct controller records it while the player
+    is still blocked. The old version compared the two history timestamps with
+    a 0.5 s bound against a 2 s sleeping player.
     """
+    release = threading.Event()
     path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
     controller = make_controller(path, model, "phrase_twice.wav")
-    player = record(controller, sleep=2.0)
+    player = record(controller, block=release)
     try:
         assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: bool(player.calls), timeout=10), (
+            "the fired command never reached the player")
+        assert not release.is_set()
+        # The player is still blocked here: the second result must land anyway.
         assert app_helpers.wait_until(lambda: len(controller.history) >= 2,
-                                      timeout=10)
+                                      timeout=10), (
+            "the next result waited for the blocked sound")
+        assert not release.is_set(), "the player was released before the assert"
         entries = list(controller.history)
         assert entries[0]["outcome"] == "fired"
         assert entries[1]["outcome"].startswith("ignored")
-        gap = entries[1]["time"] - entries[0]["time"]
-        assert gap < 0.5, f"the next result waited {gap:.2f}s for the sound"
-        assert app_helpers.wait_until(lambda: bool(player.calls))
         assert player.calls == ["vcv-sound"]
     finally:
+        release.set()
         controller.exit()
 
 

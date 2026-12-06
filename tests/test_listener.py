@@ -118,7 +118,12 @@ def test_low_confidence_ignored(model):
 
 
 def test_stop_ends_loop_and_emits_stopped(model):
-    """A source that never delivers a chunk: only the timed read plus the stop event can end it."""
+    """A source that never delivers a chunk: only the timed read plus the stop event can end it.
+
+    Kept wall-clock budget (2 s): the read's own timeout is 10 s. Measured 0.210 s
+    idle and 0.238 s under 31 CPU hogs (cores-1), so the bound is ~8x the worst
+    measured value -- it only catches a stop that waits for the full read.
+    """
     release = threading.Event()
 
     def silent_source():
@@ -140,6 +145,7 @@ def test_stop_ends_loop_and_emits_stopped(model):
     elapsed = time.time() - stopped_at
     release.set()
 
+    print(f"\nstop wait: {elapsed:.3f} s from a source blocked in a 10 s read")
     assert still_running is False
     assert elapsed < 2
     seen = kinds(drain(events))

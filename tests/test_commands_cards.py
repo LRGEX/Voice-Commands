@@ -67,17 +67,8 @@ def cards_root():
 
 @pytest.fixture
 def windows(cards_root):
-    made = []
-
-    def build(made_controller, **kwargs):
-        window = app_helpers.make_window(made_controller, root=cards_root,
-                                         **kwargs)
-        made.append(window)
-        return window
-
-    yield build
-    for window in made:
-        app_helpers.discard_window(window, cards_root)
+    with app_helpers.windows_on(cards_root) as build:
+        yield build
 
 
 def widgets_module():

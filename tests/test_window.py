@@ -21,7 +21,6 @@ as a load error. Measure facts this file pins down:
   the window manager runs; `root.tk.call(name)` runs the close handler.
 """
 
-import json
 import re
 import sys
 import threading
@@ -43,9 +42,7 @@ TWO_COMMANDS = ONE_COMMAND + [{"phrase": "the weather is nice today",
                                "min_confidence": 0.9, "cooldown_sec": 3}]
 
 
-def write_settings(path, commands):
-    path.write_text(json.dumps({"commands": commands}), encoding="utf-8")
-    return path
+write_settings = app_helpers.write_settings
 
 
 @pytest.fixture
@@ -64,20 +61,8 @@ def shared_root():
 @pytest.fixture
 def windows(shared_root):
     """Build windows on the shared root; `own_root=True` gives one its own root."""
-    made = []
-
-    def build(made_controller, own_root=False, **kwargs):
-        window = app_helpers.make_window(
-            made_controller, root=None if own_root else shared_root, **kwargs)
-        made.append((window, own_root))
-        return window
-
-    yield build
-    for window, own_root in made:
-        if own_root:
-            window.close()
-        else:
-            app_helpers.discard_window(window, shared_root)
+    with app_helpers.windows_on(shared_root) as build:
+        yield build
 
 
 def make_controller(tmp_path, model, settings, chunks):
@@ -343,16 +328,36 @@ def test_status_agrees_after_an_error(tmp_path, model, windows):
         controller.exit()
 
 
-def test_the_switch_click_returns_at_once_and_follows_the_state(controller, windows):
-    """The switch toggles on a worker thread: the Tk main thread never waits (<=0.2s)."""
+def test_the_switch_click_returns_at_once_and_follows_the_state(controller, windows,
+                                                                monkeypatch):
+    """The switch toggles on a worker thread: the Tk main thread never waits.
+
+    Machine-independent: the controller's toggle is held on an Event the test
+    owns, so the click must return while the worker is still blocked. The old
+    0.2 s bound measured 1-8 ms here, but on a loaded PC it is a wall-clock
+    bet on someone else's scheduler. The positive control releases the toggle
+    and asserts the state still follows.
+    """
+    real_toggle = controller.toggle
+    toggling = threading.Event()
+    release = threading.Event()
+
+    def blocked_toggle():
+        toggling.set()
+        release.wait()
+        return real_toggle()
+
+    monkeypatch.setattr(controller, "toggle", blocked_toggle)
     window = windows(controller)
     window.drain()
 
-    started = time.perf_counter()
-    window.listening_switch.toggle()          # what a real click runs
-    elapsed = time.perf_counter() - started
+    app_helpers.returns_while_blocked(
+        release, window.listening_switch.toggle,     # what a real click runs
+        what="the switch click blocked Tk on the toggle")
+    assert toggling.wait(10.0), "the click never started the toggle worker"
+    assert controller.listening is False, "the toggle ran on the Tk thread"
 
-    assert elapsed < 0.2, f"the switch blocked Tk for {elapsed:.3f}s"
+    release.set()                            # positive control: it still toggles
     assert app_helpers.wait_until(lambda: controller.listening)
     assert settle(window, controller)
     assert window.listening_switch.get() == 1
@@ -489,7 +494,12 @@ def test_the_close_button_hides_the_window_and_keeps_listening(controller, windo
 
 
 def test_the_exit_request_ends_every_thread_and_destroys_the_root(controller, windows):
-    """Exit: on_exit runs on the main thread, all threads are gone within 3 s."""
+    """Exit: on_exit runs on the main thread, all threads are gone within 3 s.
+
+    Kept wall-clock budget: this is a real join of the listener and the
+    dispatcher, so there is no event barrier to hold. Measured 1.507 s idle and
+    0.562 s under 31 CPU hogs (cores-1); the worst is ~2x under the bound.
+    """
     ended = []
     # Its OWN root: this test exercises the production close()/destroy path.
     window = windows(controller, own_root=True,
@@ -505,6 +515,7 @@ def test_the_exit_request_ends_every_thread_and_destroys_the_root(controller, wi
     window.drain()
     elapsed = time.perf_counter() - started
 
+    print(f"\nexit request: {elapsed:.3f} s")
     assert ended == ["exit"]
     assert elapsed < 3.0, f"exit took {elapsed:.2f}s"
     assert controller.listening is False
@@ -599,9 +610,22 @@ def test_the_autostart_switch_follows_the_registry_both_ways(
         assert window.autostart_switch.get() == 0
         assert window.autostart_reason_label.cget("text") == ""
 
-        started = time.perf_counter()
-        window.autostart_switch.toggle()          # what a real click runs
-        assert time.perf_counter() - started < 0.2, "the write blocked Tk"
+        real_set = controller.set_autostart
+        writing = threading.Event()
+        release = threading.Event()
+
+        def blocked_set(wanted):
+            writing.set()
+            release.wait()
+            return real_set(wanted)
+
+        monkeypatch.setattr(controller, "set_autostart", blocked_set)
+        app_helpers.returns_while_blocked(
+            release, window.autostart_switch.toggle,     # what a real click runs
+            what="the autostart write blocked Tk")
+        assert writing.wait(10.0), "the click never started the write worker"
+        assert controller.autostart_enabled is False, "the write ran on the Tk thread"
+        release.set()                            # positive control: it still writes
 
         def on():
             window.drain()

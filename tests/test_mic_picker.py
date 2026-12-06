@@ -130,11 +130,7 @@ def pick(window, value):
 
 # ---- files ----------------------------------------------------------------
 
-def write_settings(path, **extra):
-    data = {"commands": ONE_COMMAND}
-    data.update(extra)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+write_settings = app_helpers.write_settings
 
 
 def written(path):
@@ -297,16 +293,8 @@ def mic_root():
 
 @pytest.fixture
 def windows(mic_root):
-    made = []
-
-    def build(made_controller, **kwargs):
-        window = app_helpers.make_window(made_controller, root=mic_root, **kwargs)
-        made.append(window)
-        return window
-
-    yield build
-    for window in made:
-        app_helpers.discard_window(window, mic_root)
+    with app_helpers.windows_on(mic_root) as build:
+        yield build
 
 
 def test_the_picker_lists_the_default_and_every_input_name_once(tmp_path, model,
@@ -497,8 +485,26 @@ def test_a_phraseless_warning_reaches_the_status_tab_and_the_tooltip(tmp_path,
         controller.exit()
 
 
-def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, windows):
-    """Refresh re-initializes PortAudio with the listener stopped, on a worker."""
+def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, windows,
+                                                          monkeypatch):
+    """Refresh re-initializes PortAudio with the listener stopped, on a worker.
+
+    Machine-independent: the re-init is held on an Event the test owns, so the
+    click and a drain must return while the worker is still inside it. The old
+    100 ms budget flaked 4/5 runs on a loaded PC (v2-06 11-auditor) for work
+    that is not on the Tk thread; the barrier measures that intent directly.
+    """
+    release = threading.Event()
+    reinitializing = threading.Event()
+    real_reinitialize = controller_module.reinitialize_audio
+
+    def blocked_reinitialize():
+        reinitializing.set()
+        release.wait()
+        real_reinitialize()
+
+    monkeypatch.setattr(controller_module, "reinitialize_audio",
+                        blocked_reinitialize)
     path = write_settings(tmp_path / "settings.json")
     controller = make_controller(path, model)
     window = windows(controller)
@@ -510,21 +516,23 @@ def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, wind
             lambda: len(app_helpers.listener_threads()) == 1)
         window.drain()      # the first paint (new rows) is the window's, not Refresh's
 
-        began = time.perf_counter()
-        window.refresh_microphones_clicked()
-        click_ms = (time.perf_counter() - began) * 1000
+        app_helpers.returns_while_blocked(
+            release, window.refresh_microphones_clicked,
+            what="the Refresh click blocked Tk on the device re-init")
+        assert reinitializing.wait(10.0), "the refresh never reached PortAudio"
+        assert window.refreshing is True
+        app_helpers.returns_while_blocked(
+            release, window.drain,
+            what="a drain blocked Tk on the device refresh")
+        assert window.refreshing is True
 
-        longest = [0.0]
+        release.set()                          # positive control: it still finishes
 
         def refreshed():
-            started = time.perf_counter()
             window.drain()
-            longest[0] = max(longest[0], (time.perf_counter() - started) * 1000)
             return window.refreshing is False
 
         assert app_helpers.wait_until(refreshed, timeout=15.0, step=0.02)
-        assert click_ms < 100, f"the Refresh click blocked the Tk thread {click_ms:.0f} ms"
-        assert longest[0] < 100, f"a drain blocked the Tk thread {longest[0]:.0f} ms"
         # The _terminate()/_initialize() pair itself is pinned by a call count in
         # test_refresh_terminates_and_reinitializes_portaudio_once below: the
         # global counter is 1 again whether or not the pair ran.
@@ -560,6 +568,8 @@ def test_the_first_device_read_is_cheap_in_a_fresh_process():
 
     `import listener` pays sounddevice's Pa_Initialize (pre-existing, at app
     start); the read itself is what must be cheap, so it is timed here first.
+    Kept budget measured 0.2 ms idle and 0.1 ms under 31 CPU hogs (cores-1): the
+    100 ms bound only catches a real device enumeration on the Tk thread.
     """
     script = (
         "import time\n"
@@ -573,6 +583,7 @@ def test_the_first_device_read_is_cheap_in_a_fresh_process():
 
     assert done.returncode == 0, "a fresh process could not read the devices"
     cold_ms = float(done.stdout.strip().splitlines()[-1])
+    print(f"\ncold device read: {cold_ms:.1f} ms")
     assert cold_ms < 100, f"a cold device read took {cold_ms:.0f} ms"
 
 

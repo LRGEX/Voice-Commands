@@ -14,10 +14,12 @@ audio is a plain bytes iterator, so no microphone is opened.
 
 import gc
 import importlib
+import json
 import threading
 import time
 import uuid
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -55,6 +57,43 @@ def make_window(controller, root=None, **kwargs):
     """A real StatusWindow; `root=None` gives it its own (fresh) CTk root."""
     window_module = tray_module("window")
     return window_module.StatusWindow(controller, root=root, **kwargs)
+
+
+ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
+                "min_confidence": 0.9, "cooldown_sec": 3}]
+
+
+def write_settings(path, commands=None, **extra):
+    """Write a settings.json for a test: the shared ONE_COMMAND unless given."""
+    data = {"commands": ONE_COMMAND if commands is None else commands}
+    data.update(extra)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+@contextmanager
+def windows_on(root):
+    """A `windows` fixture body: build real windows on `root`, tear them down.
+
+    `own_root=True` gives one window its own CTk root and exercises the
+    production close() path; every other window shares `root` and is discarded.
+    """
+    made = []
+
+    def build(made_controller, own_root=False, **kwargs):
+        window = make_window(made_controller,
+                             root=None if own_root else root, **kwargs)
+        made.append((window, own_root))
+        return window
+
+    try:
+        yield build
+    finally:
+        for window, own_root in made:
+            if own_root:
+                window.close()
+            else:
+                discard_window(window, root)
 
 
 def make_tray(controller, **kwargs):
@@ -127,14 +166,44 @@ def never_ending_audio():
         yield silence
 
 
-def wait_until(predicate, timeout=2.0, step=0.01):
-    """True as soon as predicate() does; the last check result otherwise."""
+def wait_until(predicate, timeout=5.0, step=0.01):
+    """True as soon as predicate() does; the last check result otherwise.
+
+    The 5 s default is a FAILURE-path cost only: a satisfied wait returns on the
+    first poll. The old 2 s default was the suite's one real flake on a loaded
+    PC (v2-06 11-auditor: the same test's 0.2 s assert passed while the 2 s wait
+    timed out). Every fast path is unchanged.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         if predicate():
             return True
         time.sleep(step)
     return predicate()
+
+
+def returns_while_blocked(release, call, what="the call", timeout=10.0):
+    """Assert `call()` returns while the worker still holds `release`.
+
+    Machine-independent "does not wait": the worker is blocked on an Event the
+    TEST owns, so a correct caller (which queues the work) returns with the
+    event still unset, however slow or loaded the machine is. A caller that
+    joins the worker inline cannot return until the event is set.
+
+    `timeout` is a WATCHDOG for the failing case only: it sets the event after
+    10 s so a joining caller returns and the assertion fails instead of hanging
+    the suite. On the passing path the watchdog is cancelled and the event is
+    left for the test to release (a positive control must still complete).
+    """
+    watchdog = threading.Timer(timeout, release.set)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        call()
+        returned = not release.is_set()
+    finally:
+        watchdog.cancel()
+    assert returned, f"{what} blocked until the worker was released"
 
 
 def listener_threads():

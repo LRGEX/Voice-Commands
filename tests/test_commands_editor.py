@@ -33,11 +33,7 @@ HISTORY_WAIT = 20.0   # a 5 s fixture decodes faster than real time, then a rest
 GAP_BLOCKS = 10       # 1 s of silence: the utterance boundary between two fixtures
 
 
-def write_settings(path, commands, **extra):
-    data = {"commands": commands}
-    data.update(extra)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+write_settings = app_helpers.write_settings
 
 
 def written(path):
@@ -79,16 +75,8 @@ def editor_root():
 @pytest.fixture
 def windows(editor_root):
     """Build real windows on the shared root and tear their rows down afterwards."""
-    made = []
-
-    def build(made_controller, **kwargs):
-        window = app_helpers.make_window(made_controller, root=editor_root, **kwargs)
-        made.append(window)
-        return window
-
-    yield build
-    for window in made:
-        app_helpers.discard_window(window, editor_root)
+    with app_helpers.windows_on(editor_root) as build:
+        yield build
 
 
 # ---- the regression: add a second command through the form ----------------
@@ -335,7 +323,12 @@ def test_save_stays_disabled_while_the_model_cannot_be_loaded(tmp_path, windows)
 # ---- restart safety -------------------------------------------------------
 
 def test_ten_fast_saves_never_leave_two_listeners(tmp_path, model, windows):
-    """Ten appliest in a row while listening: exactly one listener thread all along."""
+    """Ten appliest in a row while listening: exactly one listener all along.
+
+    The 10->3 cut was rejected: the second-click-applies mutation passed 10/10
+    with three cycles (no cycle saw the queued apply), so the ten-cycle stress
+    stays (Gate 1 note 4).
+    """
     path = write_settings(tmp_path / "settings.json", ONE_COMMAND)
     controller = app_helpers.make_controller(path, model)
     window = windows(controller)
@@ -498,16 +491,20 @@ class SlowModel:
     measure "ONE model built" without holding a second 121 MB copy.
     """
 
-    def __init__(self, model, delay=0.5):
+    def __init__(self, model, delay=0.5, release=None):
         self.model = model
         self.delay = delay
+        self.release = release
         self.calls = []
         self.started = threading.Event()
 
     def __call__(self, model_path):
         self.calls.append(model_path)
         self.started.set()
-        time.sleep(self.delay)
+        if self.release is not None:
+            self.release.wait()          # the TEST decides when the load ends
+        else:
+            time.sleep(self.delay)
         return self.model
 
 
@@ -535,7 +532,8 @@ def test_the_commands_tab_never_waits_for_a_model_load_in_flight(tmp_path, model
     thread and `Model(...)` constructed twice.
     """
     controller_module = app_helpers.tray_module("controller")
-    slow = SlowModel(model)
+    release = threading.Event()
+    slow = SlowModel(model, release=release)
     monkeypatch.setattr(controller_module, "Model", slow)
     path = write_settings(tmp_path / "settings.json", ONE_COMMAND)
     controller = plain_controller(controller_module, path, model)
@@ -545,16 +543,21 @@ def test_the_commands_tab_never_waits_for_a_model_load_in_flight(tmp_path, model
                                    name="vcv-start", daemon=True)
         starter.start()
         assert slow.started.wait(10.0), "the start never began its model load"
+        assert not release.is_set()
 
-        began = time.perf_counter()          # high resolution on Windows
-        controller.ensure_editor_ready()      # what the Commands tab calls (window.py)
-        elapsed = time.perf_counter() - began
-
-        assert elapsed < 0.1, f"the Tk thread waited {elapsed * 1000:.0f} ms " \
-                              "for a model load that was already running"
+        # The worker is BLOCKED on the load, so a caller that queued the work
+        # returns; one that joined it would only return once released (watchdog).
+        app_helpers.returns_while_blocked(
+            release, controller.ensure_editor_ready,
+            what="the Commands tab waited for a model load that was already running")
         assert len(slow.calls) == 1, slow.calls      # never a second Model
-        editor_helpers.open_commands(window)         # the real user path
+        app_helpers.returns_while_blocked(
+            release, lambda: editor_helpers.open_commands(window),
+            what="opening the Commands tab waited for the model load")
         assert len(slow.calls) == 1, slow.calls
+
+        # positive control: releasing the load lets the start finish normally
+        release.set()
         starter.join(10.0)
         assert controller.model is model             # the editor's model
         assert app_helpers.wait_until(lambda: controller.listening, timeout=10.0)
@@ -564,6 +567,7 @@ def test_the_commands_tab_never_waits_for_a_model_load_in_flight(tmp_path, model
         assert window.phrase_problem_label.cget("text") == \
             "All words known to the speech model"
     finally:
+        release.set()
         controller.exit()
 
 

@@ -387,7 +387,14 @@ def test_no_meter_timer_chain_while_hidden_or_on_another_tab(meter, monkeypatch)
 
 
 def test_the_meter_tick_costs_under_the_budget(meter, monkeypatch):
-    """One meter tick that REPAINTS: measured median < 10 ms, worst < 50 ms."""
+    """One meter tick that REPAINTS: measured median < 10 ms, worst < 50 ms.
+
+    Kept wall-clock budgets: a Tk paint has no event barrier that means the same
+    thing. Measured idle median 3.829 / worst 6.910 ms, under 31 CPU hogs
+    (cores-1) median 1.952 / worst 2.890 ms. The worst case stays asserted: 20
+    hog runs were green (no flake), so Gate 1 note 3 keeps the worst bound
+    instead of p90.
+    """
     window_module = app_helpers.tray_module("window")
     window, controller = meter
     # A clock that advances one drain tick per render, so every call repaints

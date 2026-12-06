@@ -29,11 +29,7 @@ SETTINGS_API = ("mic_menu", "mic_refresh_button", "settings_level_bar",
                 "setting_rows", "theme_selector", "autostart_switch")
 
 
-def write_settings(path, commands=None, **extra):
-    data = {"commands": ONE_COMMAND if commands is None else commands}
-    data.update(extra)
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+write_settings = app_helpers.write_settings
 
 
 def written(path):
@@ -50,17 +46,22 @@ def require_settings(window):
 class RecordingSoundPlayer:
     """The injected player (L27): records the thread and can sleep or refuse."""
 
-    def __init__(self, sleep=0.0, error=None):
+    def __init__(self, sleep=0.0, error=None, block=None):
         self.calls = 0
         self.threads = []
         self.sleep = sleep
         self.error = error
+        self.block = block
+        self.finished = threading.Event()
 
     def play_click(self):
         self.calls += 1
         self.threads.append(threading.current_thread().name)
+        if self.block is not None:
+            self.block.wait()
         if self.sleep:
             time.sleep(self.sleep)
+        self.finished.set()
         if self.error is not None:
             raise self.error
 
@@ -79,17 +80,8 @@ def settings_root():
 
 @pytest.fixture
 def windows(settings_root):
-    made = []
-
-    def build(made_controller, **kwargs):
-        window = app_helpers.make_window(made_controller, root=settings_root,
-                                         **kwargs)
-        made.append(window)
-        return window
-
-    yield build
-    for window in made:
-        app_helpers.discard_window(window, settings_root)
+    with app_helpers.windows_on(settings_root) as build:
+        yield build
 
 
 # ---- the three cards -----------------------------------------------------
@@ -293,10 +285,16 @@ def test_a_failed_sound_test_explains_itself_in_the_sound_notice(
 
 def test_the_sound_test_button_never_blocks_the_tk_thread(tmp_path, model,
                                                           windows):
-    """A 1 s player: the press returns at once and Tk keeps painting."""
+    """A blocking player: the press returns while the cue still runs on Tk-free.
+
+    Machine-independent: the player is held on an Event the test owns, so the
+    press must return with the cue still blocked. The old 0.25 s budget against
+    a 1 s sleep measured the same thing, but as a wall-clock bet.
+    """
+    release = threading.Event()
     path = write_settings(tmp_path / "settings.json", sound_on_trigger=True)
     controller = app_helpers.make_controller(path, model)
-    player = RecordingSoundPlayer(sleep=1.0)
+    player = RecordingSoundPlayer(block=release)
     controller.use_sound_player(player)
     window = windows(controller)
     try:
@@ -304,16 +302,18 @@ def test_the_sound_test_button_never_blocks_the_tk_thread(tmp_path, model,
         open_settings_tab(window)
         window.drain()
 
-        started = time.monotonic()
-        window._on_sound_test()
-        elapsed = time.monotonic() - started
-
-        assert elapsed < 0.25, f"the press waited {elapsed:.2f}s on Tk"
+        app_helpers.returns_while_blocked(
+            release, window._on_sound_test,
+            what="the Test press blocked Tk on the player")
         assert app_helpers.wait_until(lambda: player.calls > 0, timeout=5)
         assert player.threads == ["vcv-sound"]
         window.drain()                           # Tk is still usable meanwhile
         assert window.sound_test_button.cget("text") == "Test"
+
+        release.set()                            # positive control: the cue ends
+        assert player.finished.wait(5.0), "the released cue never finished"
     finally:
+        release.set()
         controller.exit()
 
 

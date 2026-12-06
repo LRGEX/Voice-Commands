@@ -98,20 +98,8 @@ def shared_root():
 
 @pytest.fixture
 def windows(shared_root):
-    made = []
-
-    def build(made_controller, own_root=False, **kwargs):
-        window = app_helpers.make_window(
-            made_controller, root=None if own_root else shared_root, **kwargs)
-        made.append((window, own_root))
-        return window
-
-    yield build
-    for window, own_root in made:
-        if own_root:
-            window.close()
-        else:
-            app_helpers.discard_window(window, shared_root)
+    with app_helpers.windows_on(shared_root) as build:
+        yield build
 
 
 @pytest.fixture(autouse=True)
