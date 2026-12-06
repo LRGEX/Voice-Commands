@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3.0 + v3-04/v3-05 done (v3-05-new-logo-r-r accepted). Roles switched to MiMo (pilot). Next: install with user OK → user check (logo, animation, About, knob) → release 2.2.0 on "release". `test hygiene due: 326 s > 320 s` → ask the user. Released 2.1.0; installed v3-03-r build.
+- 2026-12-07: v3.0 + v3-04/v3-05 done (v3-05-new-logo-r-r accepted). Roles switched to MiMo (pilot). Next: install with user OK → user check (logo, animation, About, knob) → release 2.2.0 on "release". `test hygiene due: 326 s > 320 s` → ask the user. Released 2.1.0; INSTALLED v3-05-r-r build (dev 8c43575, version 2.1.0) 2026-12-07 02:10 local, user "install"; self-test OK incl. `OK assets`; assets/ present in the install folder.
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
