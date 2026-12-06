@@ -32,15 +32,18 @@ files and the generated `.spec` go) and `--model` (another model folder).
 dist\VoiceCommands\VoiceCommands.exe          the app (no console window)
 dist\VoiceCommands\_internal\                 PyInstaller 6 puts the program's files here
 dist\VoiceCommands\vosk-model-small-en-us-0.15\   a COPY of the model
+dist\VoiceCommands\assets\                   a COPY of the two LRGEX logo PNGs
 build\                                        PyInstaller's working files
 ```
 
 The .exe's icon (also the window and tray logo) is drawn at build time by
-`icons.py` into the work folder and passed to PyInstaller with `--icon`; no image
-file is kept in the repo.
+`icons.py` into the work folder and passed to PyInstaller with `--icon`, so the
+app icons are code, not files. The only committed images are the two LRGEX logo
+PNGs in `assets/` (used by the About card); the build FAILS when either is
+missing and copies the folder beside the .exe.
 
 `build\` and `dist\` are gitignored. The build copies the source model folder and
-never changes it.
+the `assets\` folder and never changes them.
 
 **Measured on this PC** (Windows 11, Python 3.12.10, PyInstaller 6.22.3):
 **177 MB total**, **30 s** for the whole build (the cache is cleared first;
@@ -65,6 +68,7 @@ OK grammar -- 1 phrase(s) + [unk]
 OK devices -- 39 device(s)
 OK tk -- withdrawn root created and destroyed
 OK tray -- pystray 64x64 icon image
+OK assets -- 2 logo(s) in C:\Users\...\dist\VoiceCommands\assets
 OK autostart -- Software\Microsoft\Windows\CurrentVersion\Run VoiceCommands: on
 RESULT: ok
 ```

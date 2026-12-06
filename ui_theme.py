@@ -53,6 +53,13 @@ SWITCH_KNOB = ("#ffffff", "#ffffff")
 OK = ("#35c97a", "#35c97a")
 WARN = ("#f2b13e", "#f2b13e")
 BAD = ("#ef5d5d", "#ef5d5d")
+# The "E . Solid key" mark (v3-05, design/Listening mode animation-html.zip):
+# theme-INDEPENDENT (one hex, not a light/dark tuple), so the header has ONE
+# frame cache, not one per theme. ON (listening) = the design's green bars,
+# OFF (paused) = grey V, ERROR = the app's existing red meaning as a V.
+MARK_ON = "#3ddc84"
+MARK_OFF = "#8a9099"
+MARK_ERROR = "#ef5d5d"
 
 # color-mix(state 16%, transparent) over win, per appearance mode.
 ORB_OK = ("#d7f0e5", "#1a332b")

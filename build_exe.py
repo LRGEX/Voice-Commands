@@ -43,6 +43,13 @@ https://pyinstaller.org/en/stable/usage.html):
                  .spec go (#cmdoption-distpath, #cmdoption-workpath,
                  #cmdoption-specpath); the .spec is generated, so it stays under
                  the work folder and is gitignored with it
+The two LRGEX logo PNGs (`assets/`) are copied beside the .exe too (keep the
+folder; `listener.app_dir()` resolves them there). They are NOT added with
+--add-data for the same reason as the model: PyInstaller 6 puts --add-data in
+_internal/, not beside the .exe. The build FAILS when `assets/` or either PNG is
+missing (user: the logo must always ship), and the frozen `--self-test` reports
+`FAIL assets` when they are not beside the .exe.
+
 sounddevice, customtkinter and pystray need no extra flag: the installed
 pyinstaller-hooks-contrib ships hook-sounddevice.py (collects
 _sounddevice_data/portaudio-binaries), hook-customtkinter.py and hook-pystray.py.
@@ -64,6 +71,7 @@ from settings import MODEL_PATH as MODEL_DIR
 REPO = os.path.dirname(os.path.abspath(__file__))
 ENTRY = "app.py"
 NAME = "VoiceCommands"
+ASSET_NAMES = ("lrgex-logo-light-theme.png", "lrgex-logo-dark-theme.png")
 EXCLUDES = ("pandas", "numpy", "scipy", "matplotlib", "pytest", "_pytest",
             "fsspec", "pydantic", "pydantic_core", "jinja2", "pygments")
 
@@ -72,6 +80,24 @@ def folder_size(path):
     """Bytes under `path` (the built folder's size for the report)."""
     return sum(os.path.getsize(os.path.join(root, name))
                for root, _, names in os.walk(path) for name in names)
+
+
+def copy_assets(dist_dir, assets=None):
+    """Copy `assets/` (both LRGEX PNGs) beside the exe; missing files FAIL.
+
+    The installer copies `{SourceDir}/*` recursively, so the folder reaches the
+    user's install automatically (installer/VoiceCommands.iss:126).
+    """
+    assets = os.path.join(REPO, "assets") if assets is None else assets
+    for name in ASSET_NAMES:
+        if not os.path.isfile(os.path.join(assets, name)):
+            raise SystemExit(f"the logo asset is missing: "
+                             f"{os.path.join(assets, name)}")
+    target = os.path.join(dist_dir, "assets")
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    shutil.copytree(assets, target)
+    return target
 
 
 def build(dist=None, work=None, spec=None, model=None, entry=None):
@@ -102,6 +128,7 @@ def build(dist=None, work=None, spec=None, model=None, entry=None):
     if not os.path.isfile(exe):
         raise SystemExit(f"PyInstaller did not produce {exe}")
     shutil.copytree(model, os.path.join(dist, NAME, MODEL_DIR))   # copy, never move
+    copy_assets(os.path.join(dist, NAME))
     return exe
 
 

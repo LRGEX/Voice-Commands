@@ -1,0 +1,373 @@
+"""The v3-05 "E . Solid key" mark, its header animation, the footer removal and
+the About logo.
+
+Real Pillow and real CustomTkinter on the pytest main thread. A window is only
+ever mapped TRANSPARENT and off every monitor (the same `map_hidden` prelude as
+test_window_responsiveness.py), so nothing reaches the user's screen (L27).
+Reduced motion is INJECTED: the real SPI value is never asserted.
+"""
+
+import time
+import tkinter
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+import app_helpers
+
+REPO = Path(__file__).resolve().parent.parent
+MARK_ON = (61, 220, 132, 255)
+MARK_OFF = (138, 144, 153, 255)
+MARK_ERROR = (239, 93, 93, 255)
+FOOTER_TEXTS = ("Offline \u00b7 nothing leaves this PC", "Close hides to tray")
+
+
+def unit_point(size, x, y):
+    """A viewBox (120 units) point as a pixel in a `size` px mark."""
+    return round(x * size / 120), round(y * size / 120)
+
+
+def assert_body(pixel, colour, tolerance=3):
+    """LANCZOS may shift a body pixel by 1-2 per channel; alpha stays opaque."""
+    assert pixel[3] >= 245, pixel
+    for index in range(3):
+        assert abs(pixel[index] - colour[index]) <= tolerance, (pixel, colour)
+
+
+@pytest.fixture(scope="session")
+def shared_root():
+    return app_helpers.tk_root()
+
+
+@pytest.fixture
+def windows(shared_root):
+    with app_helpers.windows_on(shared_root) as build:
+        yield build
+
+
+@pytest.fixture
+def animating(monkeypatch, tmp_path, model, windows):
+    """A real window with reduced motion OFF; returns (window, controller, module)."""
+    window_module = app_helpers.tray_module("window")
+    monkeypatch.setattr(window_module, "reduced_motion", lambda: False)
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    window = windows(controller)
+    window.drain()
+    try:
+        yield window, controller, window_module
+    finally:
+        controller.exit()
+
+
+def widget_texts(widget):
+    """Every `text` option in the tree, so a removed label cannot hide."""
+    texts = []
+    stack = [widget]
+    while stack:
+        current = stack.pop()
+        try:
+            text = current.cget("text")
+        except Exception:                  # noqa: BLE001 - not every widget has one
+            text = ""
+        if text:
+            texts.append(str(text))
+        stack.extend(current.winfo_children())
+    return texts
+
+
+def start_animation(window, window_module):
+    """Put the window in the 'visible + listening' state the animation needs."""
+    window._visible = True
+    window._listening = True
+    window._state = "listening"
+    window._sync_animation()
+    return window._anim_job
+
+
+# ---- the mark itself ------------------------------------------------------
+
+def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path):
+    """REGRESSION: V3_05_TRAY_REG -- the tray ON image is the cut-out bars mark.
+
+    Pre-fix the tray image is the old badge with an opaque dark pill in the
+    centre, so the cut-out assertion fails (alpha 255, not 0) on the PRE-EXISTING
+    `tray.IMAGES` / `icons.mark` code path.
+    """
+    icons = app_helpers.tray_module("icons")
+    tray = app_helpers.tray_module("tray")
+
+    listening = tray.IMAGES["listening"]
+    paused = tray.IMAGES["paused"]
+    error = tray.IMAGES["error"]
+    assert listening.size == paused.size == error.size == (64, 64)
+    assert listening.mode == "RGBA"
+
+    # ON: the middle bar is CUT OUT of the square, the body is the state colour.
+    assert listening.getpixel(unit_point(64, 60, 60))[3] == 0
+    assert_body(listening.getpixel(unit_point(64, 16, 60)), MARK_ON)
+    # paused: the V leaves the centre solid; the dot (60, 88) is cut out.
+    assert_body(paused.getpixel(unit_point(64, 60, 60)), MARK_OFF)
+    assert paused.getpixel(unit_point(64, 60, 88))[3] == 0
+    # error keeps the app's red meaning, as a V
+    assert_body(error.getpixel(unit_point(64, 60, 60)), MARK_ERROR)
+    assert error.getpixel(unit_point(64, 60, 88))[3] == 0
+
+    # The .ico is the ON mark at every ICO_SIZES size.
+    path = icons.write_ico(tmp_path / "voice-commands.ico")
+    with Image.open(path) as handle:
+        assert handle.ico.sizes() == {(size, size) for size in icons.ICO_SIZES}
+
+
+def test_the_mark_reads_the_same_at_24_and_256_px():
+    """The cut-outs survive LANCZOS: probe stroke centres and modal body pixels."""
+    icons = app_helpers.tray_module("icons")
+    for size in (24, 256):
+        on = icons.mark(size, icons.ON_COLOUR, on=True)
+        off = icons.mark(size, icons.OFF_COLOUR, on=False)
+        assert on.getpixel((0, 0))[3] == 0                 # transparent corner
+        assert on.getpixel(unit_point(size, 60, 60))[3] == 0   # middle bar cut
+        assert_body(on.getpixel(unit_point(size, 16, 60)), MARK_ON)
+        assert off.getpixel((0, 0))[3] == 0
+        assert_body(off.getpixel(unit_point(size, 16, 60)), MARK_OFF)
+        if size == 256:
+            # 24 px is narrower than the dot; 256 keeps the exact cut-out.
+            assert off.getpixel(unit_point(size, 60, 88))[3] == 0
+
+
+# ---- the header animation -------------------------------------------------
+
+def test_frames_are_scheduled_only_while_visible_and_listening(animating):
+    window, _controller, window_module = animating
+    assert window._anim_job is None                 # hidden and paused
+    assert window.mark_state == "off"
+
+    job = start_animation(window, window_module)
+    assert job is not None
+    assert window.mark_state == "on"
+
+    # Each tick replaces its job: never two chains (L59).
+    previous = window._anim_job
+    window.anim_tick()
+    assert window._anim_job is not None and window._anim_job != previous
+    with pytest.raises(tkinter.TclError):
+        window.root.tk.call("after", "info", previous)
+
+    # A tab switch (child <Map>/<Unmap> events) must not add a second job.
+    job = window._anim_job
+    window.tabs.set(window.tabs.cget("values")[2], from_button_callback=True)
+    window.root.update_idletasks()
+    window._sync_animation()
+    assert window._anim_job == job
+
+    # Hidden: no timer at all.
+    armed = window._anim_job
+    window._visible = False
+    window._sync_animation()
+    assert window._anim_job is None
+    jobs = window.root.tk.splitlist(window.root.tk.call("after", "info"))
+    assert armed not in jobs
+
+    # A pause stops the bounce and shows the still V at once (<= 9 frames).
+    start_animation(window, window_module)
+    window._listening = False
+    window._state = "paused"
+    window._sync_animation()
+    assert window._anim_job is None
+    assert window.mark_state == "off"
+    assert window._mark_image is window._still_image("off")
+
+    # An error is a still red V, also without a timer.
+    window._listening = False
+    window._state = "error"
+    window._sync_animation()
+    assert window._anim_job is None
+    assert window.mark_state == "error"
+    assert window._mark_image is window._still_image("error")
+
+
+def test_a_pause_during_the_morph_ends_on_the_still_v(animating):
+    window, _controller, window_module = animating
+    start_animation(window, window_module)
+    assert window._anim_frames is window._morph_images()   # morph in progress
+    window.anim_tick()
+    window._listening = False
+    window._state = "paused"
+    window._sync_animation()
+    assert window._anim_job is None
+    assert window._mark_image is window._still_image("off")
+
+
+def test_reduced_motion_shows_the_end_shape_and_schedules_nothing(
+        animating, monkeypatch):
+    window, _controller, window_module = animating
+    monkeypatch.setattr(window_module, "reduced_motion", lambda: True)
+    window._visible = True
+    window._listening = True
+    window._state = "listening"
+    window._sync_animation()
+    assert window._anim_job is None
+    assert window.mark_state == "on"
+    assert window._mark_image is window._still_image("on")
+
+
+def test_a_minimised_window_has_no_timer(animating):
+    window, _controller, window_module = animating
+    root = window.root
+    start_animation(window, window_module)
+    assert window._anim_job is not None
+
+    saved_geometry = root.wm_geometry()
+    try:
+        root.geometry("480x660+32000+32000")
+        root.attributes("-alpha", 0.0)
+        assert root.wm_state() == "withdrawn"
+        root.deiconify()
+        root.update()
+        assert root.winfo_x() >= root.winfo_screenwidth()
+
+        root.iconify()
+        root.update()
+        assert root.wm_state() == "iconic"
+        assert window._minimised is True
+        assert window._anim_job is None
+
+        root.deiconify()
+        root.update()
+        assert root.wm_state() == "normal"
+        assert window._minimised is False
+        assert window._anim_job is not None
+    finally:
+        root.wm_geometry(saved_geometry)
+        root.attributes("-alpha", 0.0)
+
+
+def test_the_header_mark_follows_the_three_states(animating):
+    window, _controller, window_module = animating
+    # paused
+    window._state = "paused"
+    window._listening = False
+    window._sync_animation()
+    assert window.mark_colour == MARK_OFF
+    # listening while hidden: the still ON bars
+    window._listening = True
+    window._state = "listening"
+    window._sync_animation()
+    assert window.mark_state == "on"
+    assert window.mark_colour == MARK_ON
+    # error
+    window._state = "error"
+    window._listening = False
+    window._sync_animation()
+    assert window.mark_colour == MARK_ERROR
+
+
+def test_the_per_frame_main_thread_cost_is_measured(animating):
+    """Report the one-off frame build and the cached per-frame swap cost."""
+    window, _controller, window_module = animating
+    started = time.perf_counter()
+    window._morph_images()
+    window._loop_images()
+    one_off = time.perf_counter() - started
+
+    start_animation(window, window_module)
+    warmup = (window_module.ANIM_MORPH_FRAMES
+              + window_module.ANIM_LOOP_FRAMES)
+    for _ in range(warmup):                    # show every frame once: fill caches
+        window.anim_tick()
+    samples = []
+    for _ in range(window_module.ANIM_LOOP_FRAMES):
+        started = time.perf_counter()
+        window.anim_tick()
+        samples.append(time.perf_counter() - started)
+    average = sum(samples) / len(samples)
+    print(f"\nmark frames: {one_off * 1000:.1f} ms one-off for "
+          f"{warmup} pre-rendered PIL frames; cached swap "
+          f"{average * 1000:.3f} ms/frame "
+          f"(max {max(samples) * 1000:.3f} ms, {len(samples)} frames)")
+    assert average < 0.25, "a frame took longer than a generous 250 ms"
+
+
+# ---- the removed footer ---------------------------------------------------
+
+def test_no_footer_and_the_body_fills_the_height(animating):
+    window, _controller, window_module = animating
+    window.root.update_idletasks()
+    texts = widget_texts(window.root)
+    for footer in FOOTER_TEXTS:
+        assert footer not in texts
+    # rows: header, tabs, body -- the footer's two rows are gone.
+    assert window.root.grid_size() == (1, 3)
+    body_bottom = window.body.winfo_y() + window.body.winfo_height()
+    assert body_bottom == window.root.winfo_height()
+
+
+# ---- the About card's "Developed by" + LRGEX logo -------------------------
+
+def test_about_shows_developed_by_and_the_real_logo(animating):
+    window, _controller, window_module = animating
+    window.tabs.set(window.tabs.cget("values")[2], from_button_callback=True)
+    window.root.update_idletasks()
+
+    assert window.about_developer_label.cget("text") == "Developed by"
+    image = window.about_developer_image
+    assert image is not None
+    light = image.cget("light_image")
+    dark = image.cget("dark_image")
+    assert light.size == dark.size == (77, 16)
+    # Pixel probe of a letter: navy in the light theme, grey in the dark one.
+    navy = light.getpixel((18, 0))
+    grey = dark.getpixel((18, 0))
+    assert navy[3] == 255 and navy[0] < 40 and navy[2] < 70      # (4, 0, 31)
+    assert grey[3] == 255 and abs(grey[0] - grey[1]) < 4 and grey[0] > 150
+    texts = widget_texts(window.root)
+    assert not [text for text in texts if "LRGEX" in text.upper()]
+
+
+def test_a_vanished_logo_does_not_break_the_about_card(tmp_path, model,
+                                                       shared_root, monkeypatch):
+    window_module = app_helpers.tray_module("window")
+    monkeypatch.setattr(window_module, "app_dir", lambda: str(tmp_path))
+    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    try:
+        with app_helpers.windows_on(shared_root) as build:
+            window = build(controller)
+            assert window.about_developer_label is not None
+            assert window.about_logo_label is None
+            assert window.about_developer_image is None
+    finally:
+        controller.exit()
+
+
+# ---- shipping the two PNGs ------------------------------------------------
+
+def test_a_build_without_assets_fails(tmp_path):
+    build_exe = app_helpers.tray_module("build_exe")
+    empty = tmp_path / "assets"
+    empty.mkdir()
+    with pytest.raises(SystemExit):
+        build_exe.copy_assets(str(tmp_path / "dist"), assets=str(empty))
+
+
+def test_copy_assets_copies_the_folder_unchanged(tmp_path):
+    build_exe = app_helpers.tray_module("build_exe")
+    source = tmp_path / "assets"
+    source.mkdir()
+    for name in build_exe.ASSET_NAMES:
+        (source / name).write_bytes((REPO / "assets" / name).read_bytes())
+    target = build_exe.copy_assets(str(tmp_path / "dist"), assets=str(source))
+    assert Path(target) == tmp_path / "dist" / "assets"
+    for name in build_exe.ASSET_NAMES:
+        assert (Path(target) / name).read_bytes() == (source / name).read_bytes()
+
+
+def test_self_test_reports_assets_and_fails_without_them(tmp_path, monkeypatch):
+    self_test = app_helpers.tray_module("self_test")
+    import listener
+
+    detail = self_test._check_assets()          # the real repo assets
+    assert "2 logo(s)" in detail
+
+    monkeypatch.setattr(listener, "app_dir", lambda: str(tmp_path))
+    with pytest.raises(RuntimeError):
+        self_test._check_assets()

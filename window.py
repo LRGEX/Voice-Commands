@@ -101,6 +101,7 @@ import customtkinter as ctk
 import keyboard
 from customtkinter.windows.widgets.appearance_mode.appearance_mode_tracker import \
     AppearanceModeTracker
+from PIL import Image, ImageTk
 from customtkinter.windows.widgets.scaling.scaling_tracker import ScalingTracker
 
 import autostart
@@ -110,7 +111,8 @@ import ui_theme
 import version
 import widgets
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
-from listener import input_device_names, resolve_model_path, unknown_words
+from listener import (app_dir, input_device_names, resolve_model_path,
+                      unknown_words)
 
 # v3-01: CTk's appearance switch withdraws and re-deiconifies the ROOT
 # (ctk_tk.py:276-331). The flag is a CLASS attribute read by that method, so it
@@ -175,21 +177,75 @@ TITLE_ERROR = "Microphone problem"
 HEADER_TITLES = {STATE_LISTENING: TITLE_LISTENING, STATE_PAUSED: TITLE_PAUSED,
                  STATE_ERROR: TITLE_ERROR}
 HEADER_PAUSED_HINT = "Turn on to listen for your commands"
+# The mark E (v3-05, design/Listening mode animation-html.zip): a 42 px header
+# cell holding a ~34 px mark, so the 1.25x halo only clips where its alpha is
+# near 0 (Gate 1 decision).
 ORB_SIZE = 42
-CORE_SIZE = 14
-BREATHE_MS = 150          # <= 10 frames/s (the item's cap); 16 frames = 2.4 s
-BREATHE_FRAMES = 16       # the design's 2.4 s breathe at 150 ms per frame
-BREATHE_MIN = 0.72        # `@keyframes breathe { 50% { transform: scale(.72) } }`
-FOOTER_OFFLINE = "Offline \u00b7 nothing leaves this PC"
-FOOTER_TRAY = "Close hides to tray"
+MARK_SIZE = 34
+ANIM_MS = 50               # 20 fps: offsets 0.45/0.15/-0.15 s = 9/3/-3 frames
+ANIM_LOOP_FRAMES = 36      # bounce 0.9 s + halo 1.8 s = 36 frames, both periodic
+ANIM_MORPH_FRAMES = 9      # 0.45 s V -> bars
+BAR_MIN = 0.35             # scaleY .35 to 1 around the bar's centre
+BAR_OFFSETS = (9, 3, -3)   # m1 +0.45 s, m2 +0.15 s, m3 -0.15 s
+HALO_MIN = 0.85            # scales .85 -> 1.25 while fading .5 -> 0
+HALO_MAX = 1.25
+HALO_ALPHA = 0.5
+HALO_REFERENCE = 160       # the design states the halo's radius/width at 160 px
+ABOUT_DEVELOPER_TITLE = "Developed by"
+ABOUT_LOGO_HEIGHT = 16     # <= the FONT_SUB value line (~16 px)
 
-# The design's state colours (ui_theme ok/warn/bad), as (light, dark) tuples.
+# The design's state colours (ui_theme), as (light, dark) tuples.
 MUTED = ui_theme.MUTED
 WARNING = ui_theme.WARN
-ORB_COLOURS = {STATE_LISTENING: ui_theme.ORB_OK, STATE_PAUSED: ui_theme.ORB_WARN,
-               STATE_ERROR: ui_theme.ORB_BAD}
-CORE_COLOURS = {STATE_LISTENING: ui_theme.OK, STATE_PAUSED: ui_theme.WARN,
-                STATE_ERROR: ui_theme.BAD}
+MARK_COLOURS = {STATE_LISTENING: ui_theme.MARK_ON,
+                STATE_PAUSED: ui_theme.MARK_OFF,
+                STATE_ERROR: ui_theme.MARK_ERROR}
+
+# Windows' "Show animations" switch (SPI_GETCLIENTAREAANIMATION, 0x1042):
+# https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-systemparametersinfow
+SPI_GETCLIENTAREAANIMATION = 0x1042
+
+
+class _WindowImage(ctk.CTkImage):
+    """A CTkImage whose PhotoImages bind to THIS window's Tk root.
+
+    CTkImage.create_scaled_photo_image builds `ImageTk.PhotoImage(source)` with
+    no master (customtkinter/windows/widgets/image/ctk_image.py:88-104), so the
+    image binds to `tkinter._default_root`. The app has exactly one root, but a
+    second root (the test harness) then gets `image "pyimageN" doesn't exist`;
+    passing the window's own root fixes it for both.
+    """
+
+    def __init__(self, master, **kwargs):
+        self._master = master
+        super().__init__(**kwargs)
+
+    def _scaled(self, image, scaled_size, cache):
+        if scaled_size not in cache:
+            cache[scaled_size] = ImageTk.PhotoImage(
+                image.resize(scaled_size), master=self._master)
+        return cache[scaled_size]
+
+    def _get_scaled_light_photo_image(self, scaled_size):
+        return self._scaled(self._light_image, scaled_size,
+                            self._scaled_light_photo_images)
+
+    def _get_scaled_dark_photo_image(self, scaled_size):
+        return self._scaled(self._dark_image, scaled_size,
+                            self._scaled_dark_photo_images)
+
+
+def reduced_motion():
+    """True when Windows animations are OFF (SPI_GETCLIENTAREAANIMATION)."""
+    if not hasattr(ctypes, "windll"):
+        return False
+    enabled = ctypes.c_int(1)
+    try:
+        ok = ctypes.windll.user32.SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(enabled), 0)
+    except Exception:                  # noqa: BLE001 - no API: keep animating
+        return False
+    return bool(ok) and not bool(enabled.value)
 # The Settings tab's theme control: label -> the stored value.
 THEME_VALUES = {"Dark": "dark", "Light": "light", "System": "system"}
 THEME_LABELS = {value: label for label, value in THEME_VALUES.items()}
@@ -370,13 +426,28 @@ class StatusWindow:
         self.about_version_label = None
         self.about_model_label = None
         self.about_path_label = None
+        self.about_developer_label = None
+        self.about_logo_label = None    # the LRGEX logo image in the About card
+        self.about_developer_image = None   # the CTkImage (an Image per theme)
+        self._about_logo_sources = None      # (light, dark) PIL images, until shown
         self.open_settings_button = None
         self.settings_file = None       # the full path the About card names
         self._visible = False
         self._listening = False
-        self._breathe_job = None
-        self._breathe_step = 0
-        self._breathe_size = CORE_SIZE
+        self._state = STATE_PAUSED
+        self._minimised = False         # <Unmap> with wm_state() == "iconic"
+        # The header mark (v3-05): the still/animation frames are drawn lazily
+        # at the first use and cached at the current DPI scaling.
+        self.mark_label = None
+        self._mark_scale = None
+        self._mark_stills = {}
+        self._mark_loop = None
+        self._mark_morph = None
+        self._mark_image = None
+        self._mark_kind = "off"
+        self._anim_job = None
+        self._anim_frames = None
+        self._anim_index = 0
         self._theme_loaded = False      # the loaded theme was adopted once
         self.theme_message = ""         # a theme pick that could not be saved
         # The appearance mode must be set before a CTk root exists (CTk reads it
@@ -415,6 +486,11 @@ class StatusWindow:
             pass                        # an icon is cosmetic, never fatal
         self._set_titlebar_colour(self.current_theme)
         self._build()
+        # v3-05: a minimise must stop the header animation at once. Tk's
+        # <Map>/<Unmap> fire for CHILD widgets too (the root is in every child's
+        # bindtags), so the handler only acts on the root itself.
+        self.root.bind("<Map>", self._on_root_map, add="+")
+        self.root.bind("<Unmap>", self._on_root_unmap, add="+")
         self.root.withdraw()
         controller.subscribe(self.on_state_changed)
 
@@ -432,9 +508,14 @@ class StatusWindow:
         return [banner["label"].cget("text") for banner in self.banners]
 
     @property
-    def orb_colour(self):
-        """The header orb's background (the tint of the state colour)."""
-        return self._rendered.get("orb", ORB_COLOURS[STATE_PAUSED])
+    def mark_state(self):
+        """The header mark's current kind: "on", "off" or "error"."""
+        return self._mark_kind
+
+    @property
+    def mark_colour(self):
+        """The header mark's current colour as an opaque RGBA tuple."""
+        return icons._rgba(MARK_COLOURS.get(self._state, ui_theme.MARK_OFF))
 
     # ---- what other threads may call: queue only --------------------------
     def request(self, kind):
@@ -530,7 +611,7 @@ class StatusWindow:
         else:
             self.root.lift()
         self._visible = True
-        self._sync_breathe()
+        self._sync_animation()
 
     def hide(self):
         """The close button: hide to the tray, keep listening."""
@@ -538,7 +619,7 @@ class StatusWindow:
         self._stop_recording()
         self.root.withdraw()
         self._visible = False
-        self._sync_breathe()
+        self._sync_animation()
 
     def close(self):
         """Stop the Tk loop and destroy the root; safe to call twice."""
@@ -556,7 +637,7 @@ class StatusWindow:
             except Exception:                  # noqa: BLE001 - a job that already ran
                 pass
         self._poll_job = None
-        self._breathe_job = None
+        self._anim_job = None
         icons.discard_window_icon()      # the temp .ico; a failed delete is ignored
         self.root.quit()
         self.root.destroy()
@@ -584,7 +665,6 @@ class StatusWindow:
         self._build_status(self.activity_tab)
         self._build_editor(self.commands_tab)
         self._build_settings(self.settings_tab)
-        self._build_footer(self.root)
         self._show_frame(ACTIVITY_TAB)
         # Settle the layout ONCE, here: the v2 tree is bigger, and a later widget
         # configure (e.g. the picker's state during Refresh) would otherwise pay
@@ -592,25 +672,17 @@ class StatusWindow:
         self.root.update_idletasks()
 
     def _build_header(self, parent):
-        """The status orb, the title/subtitle and the MASTER Listening switch."""
+        """The mark E, the title/subtitle and the MASTER Listening switch."""
         self._assert_main_thread()
         header = ctk.CTkFrame(parent, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=18, pady=(12, 8))
         header.grid_columnconfigure(1, weight=1)
-        # 42 px tinted circle with a 14 px core; grid_propagate(False) keeps the
-        # ring 42 px while the core's breathe changes its size.
-        self.status_orb = ctk.CTkFrame(header, width=ORB_SIZE, height=ORB_SIZE,
-                                       corner_radius=ORB_SIZE // 2,
-                                       fg_color=ORB_COLOURS[STATE_PAUSED])
-        self.status_orb.grid(row=0, column=0, rowspan=2, padx=(0, 14))
-        self.status_orb.grid_propagate(False)
-        self.status_orb.grid_rowconfigure(0, weight=1)
-        self.status_orb.grid_columnconfigure(0, weight=1)
-        self.orb_core = ctk.CTkFrame(self.status_orb, width=CORE_SIZE,
-                                     height=CORE_SIZE,
-                                     corner_radius=CORE_SIZE // 2,
-                                     fg_color=CORE_COLOURS[STATE_PAUSED])
-        self.orb_core.grid(row=0, column=0)
+        # The same 42 px header cell as the old orb; the mark is drawn inside it
+        # and its image is set lazily (the still V first, at the first render).
+        self.mark_label = ctk.CTkLabel(header, text="", width=ORB_SIZE,
+                                       height=ORB_SIZE)
+        self.mark_label.grid(row=0, column=0, rowspan=2, padx=(0, 14))
+        self.mark_label.grid_propagate(False)
         self.header_title = ctk.CTkLabel(header, text=TITLE_PAUSED, anchor="w",
                                          font=ui_theme.font(ui_theme.FONT_H1, "bold"),
                                          text_color=ui_theme.TEXT)
@@ -655,24 +727,6 @@ class StatusWindow:
             text_color=ui_theme.MUTED)
         self.tabs.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 4))
         self.tabs.set(ACTIVITY_TAB)
-
-    def _build_footer(self, parent):
-        self._assert_main_thread()
-        # The design's .footer has border-top: 1px solid var(--border); a Tk frame
-        # has no per-side border, so the rule is its own one-pixel frame.
-        ctk.CTkFrame(parent, height=1, corner_radius=0,
-                     fg_color=ui_theme.BORDER).grid(row=3, column=0, sticky="ew")
-        footer = ctk.CTkFrame(parent, fg_color="transparent")
-        footer.grid(row=4, column=0, sticky="ew", padx=18, pady=(6, 10))
-        footer.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(footer, text=FOOTER_OFFLINE, anchor="w",
-                     font=ui_theme.font(ui_theme.FONT_LABEL),
-                     text_color=ui_theme.FAINT).grid(
-            row=0, column=0, sticky="w")
-        ctk.CTkLabel(footer, text=FOOTER_TRAY, anchor="e",
-                     font=ui_theme.font(ui_theme.FONT_LABEL),
-                     text_color=ui_theme.FAINT).grid(
-            row=0, column=1, sticky="e")
 
     def _build_status(self, tab):
         """The Activity tab (design #p-activity): banners, Last trigger,
@@ -1040,6 +1094,65 @@ class StatusWindow:
             command=self.open_settings_folder_clicked)
         self.open_settings_button.grid(row=3, column=2, sticky="e", padx=(6, 14),
                                        pady=(2, 14))
+        # v3-05 fold I37: "Developed by" + the LRGEX logo (one image per theme).
+        self._build_about_developer(about, 4)
+
+    def _build_about_developer(self, parent, row):
+        """The About card's last row: the text and the shipped LRGEX logo.
+
+        The image is used AS IS (never recoloured/cropped): only a proportional
+        LANCZOS downscale to the value line's ~16 px height, 77 px wide. A file
+        that vanished after install skips the image and never raises (the build
+        and the self-test are the real guards).
+        """
+        self._assert_main_thread()
+        self.about_developer_label = ctk.CTkLabel(
+            parent, text=ABOUT_DEVELOPER_TITLE, anchor="w",
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            text_color=ui_theme.MUTED)
+        self.about_developer_label.grid(row=row, column=0, sticky="w",
+                                        padx=(14, 10), pady=(0, 14))
+        light = self._load_about_logo("light")
+        dark = self._load_about_logo("dark")
+        if light is None or dark is None:
+            return
+        width = max(1, round(light.width * ABOUT_LOGO_HEIGHT / light.height))
+        # CTkImage builds its PhotoImage through ImageTk, which binds to the
+        # DEFAULT Tk root (ctk_image.py:99-104); create it when the Settings tab
+        # is first shown (the window's own root is the default in the app) so a
+        # second test root can never receive an image from another interpreter.
+        self._about_logo_sources = (light, dark)
+        self.about_logo_label = ctk.CTkLabel(parent, text="")
+        self.about_logo_label.grid(row=row, column=1, sticky="w",
+                                   padx=(0, 6), pady=(0, 14))
+
+    def _ensure_about_logo(self):
+        """Create the LRGEX CTkImage once, on the Settings tab's first paint."""
+        self._assert_main_thread()
+        if self.about_developer_image is not None or \
+                self._about_logo_sources is None or self.about_logo_label is None:
+            return
+        light, dark = self._about_logo_sources
+        image = _WindowImage(self.root, light_image=light, dark_image=dark,
+                             size=(light.width, light.height))
+        self.about_developer_image = image
+        self.about_logo_label.configure(image=image)
+
+    @staticmethod
+    def _load_about_logo(theme):
+        """The theme's LRGEX PNG at ABOUT_LOGO_HEIGHT, or None if it is gone."""
+        path = os.path.join(app_dir(), "assets",
+                            f"lrgex-logo-{theme}-theme.png")
+        if not os.path.isfile(path):
+            return None
+        try:
+            with Image.open(path) as handle:
+                source = handle.convert("RGBA")
+        except OSError:
+            return None
+        height = ABOUT_LOGO_HEIGHT
+        width = max(1, round(source.width * height / source.height))
+        return source.resize((width, height), Image.LANCZOS)
 
     def _settings_card(self, scroller, row, title, columns=2, pady=(12, 8)):
         """One design card whose .label names it; the label is kept for tests."""
@@ -2250,6 +2363,7 @@ class StatusWindow:
         # The status line moved into the header in v2; `status_text` stays the one
         # value every test compares with the controller's (L19).
         self._rendered["status"] = snapshot["status_text"]
+        self._state = snapshot["state"]
         self._render_header(snapshot)
         # Compare with the WIDGET, never with the last snapshot: a click already
         # flips the switch before the controller answers, so a REFUSED start
@@ -2268,7 +2382,7 @@ class StatusWindow:
         if self.listening_switch.cget("state") != state:
             self.listening_switch.configure(state=state)
         self._listening = snapshot["state"] == STATE_LISTENING
-        self._sync_breathe()
+        self._sync_animation()
 
     def _render_theme(self):
         """Adopt the loaded settings' theme once; a LOST save reverts with a why.
@@ -2290,7 +2404,7 @@ class StatusWindow:
         self._theme_loaded = True
 
     def _render_header(self, snapshot):
-        """The v2 header: orb (tint + core), title and subtitle (design .header)."""
+        """The header: the mark E, the title and the subtitle (design .header)."""
         self._assert_main_thread()
         state = snapshot["state"]
         title = HEADER_TITLES.get(state, TITLE_PAUSED)
@@ -2301,12 +2415,6 @@ class StatusWindow:
         if self._rendered.get("header_subtitle") != subtitle:
             self._rendered["header_subtitle"] = subtitle
             self.header_subtitle.configure(text=subtitle)
-        orb = ORB_COLOURS.get(state, ORB_COLOURS[STATE_PAUSED])
-        core = CORE_COLOURS.get(state, CORE_COLOURS[STATE_PAUSED])
-        if self._rendered.get("orb") != orb:
-            self._rendered["orb"] = orb
-            self.status_orb.configure(fg_color=orb)
-            self.orb_core.configure(fg_color=core)
 
     def _header_subtitle(self, snapshot):
         """"2 commands \u00b7 <mic>" / the paused hint / the error text."""
@@ -2335,59 +2443,203 @@ class StatusWindow:
             return mic_display_name(device)
         return MIC_LEGACY.format(index=device)
 
-    # ---- the breathe (v2-01) ----------------------------------------------
-    def _sync_breathe(self):
-        """Arm the orb's breathe while visible AND listening, else stop it.
+    # ---- the header mark and its listening animation (v3-05) --------------
+    def _on_root_map(self, event):
+        """A root <Map>: the window is no longer minimised; re-sync the mark."""
+        self._assert_main_thread()
+        if event.widget is not self.root or self._closed:
+            return
+        self._minimised = False
+        self._sync_animation()
 
-        A CTk root always has one pending `after` job (the AppearanceModeTracker,
-        appearance_mode_tracker.py:11/35/92), so the animation is tracked by its
-        OWN id; "after info is empty" proves nothing (measured).
+    def _on_root_unmap(self, event):
+        """A root <Unmap>: withdraw is handled by _visible; iconic is a minimise."""
+        self._assert_main_thread()
+        if event.widget is not self.root or self._closed:
+            return
+        self._minimised = self.root.wm_state() == "iconic"
+        self._sync_animation()
+
+    def _bounce_active(self):
+        """Visible, listening and not minimised -- the timer's own predicate.
+
+        The reduced-motion SPI value is read ONCE per arm (in _sync_animation),
+        never on every tick.
+        """
+        return (self._visible and self._listening and not self._closed
+                and not self._minimised)
+
+    def _sync_animation(self):
+        """Arm the mark's bounce while visible + listening, else stop it.
+
+        Hidden (withdrawn) carries _visible False; a minimise sets _minimised
+        from the root's <Unmap>. Either way NO animation `after` job survives.
+        A pause/error immediately shows the still V (no timer at all). A CTk
+        root always has its own pending `after` job (AppearanceModeTracker), so
+        the animation is tracked by its OWN id (measured).
         """
         self._assert_main_thread()
-        active = self._visible and self._listening and not self._closed
-        if active and self._breathe_job is None:
-            self._breathe_step = 0
-            self._set_core_size(CORE_SIZE)
-            self._breathe_job = self.root.after(BREATHE_MS, self.breathe_tick)
-        elif not active and self._breathe_job is not None:
-            self._cancel_breathe()
+        if self._closed or self.mark_label is None:
+            return
+        active = self._bounce_active() and not reduced_motion()
+        if active:
+            self._show_mark()
+            if self._anim_job is None:
+                self._start_animation()
+        else:
+            self._cancel_animation()
+            self._show_still()
 
-    def breathe_tick(self):
-        """One breathe frame (plain method: a test calls it, no Tk loop needed)."""
+    def _mark_pixel_size(self):
+        """The frame's pixel side: the 42 px cell at the window's DPI scaling.
+
+        CTkImage resizes its source to `size * widget scaling`, so a source
+        drawn at exactly that size is a no-op resize at scaling > 1.0 (no blur).
+        """
+        self._assert_main_thread()
+        try:
+            scaling = ScalingTracker.get_window_scaling(self.root)
+        except Exception:                  # noqa: BLE001 - no tracker entry
+            scaling = 1.0
+        return max(1, round(ORB_SIZE * scaling)), scaling
+
+    def _mark_canvas(self):
+        """(pixel side, mark size in canvas px); clears caches on a DPI change."""
+        pixel, scaling = self._mark_pixel_size()
+        if self._mark_scale != scaling:
+            self._mark_stills = {}
+            self._mark_loop = None
+            self._mark_morph = None
+            self._mark_scale = scaling
+        return pixel, MARK_SIZE * pixel / ORB_SIZE
+
+    def _mark_photo(self, image):
+        self._assert_main_thread()
+        return _WindowImage(self.root, light_image=image, dark_image=image,
+                            size=(ORB_SIZE, ORB_SIZE))
+
+    def _still_image(self, kind):
+        """The cached still mark for "off", "on" or "error"."""
+        image = self._mark_stills.get(kind)
+        if image is None:
+            pixel, mark_px = self._mark_canvas()
+            if kind == "error":
+                colour, on = ui_theme.MARK_ERROR, False
+            elif kind == "on":
+                colour, on = ui_theme.MARK_ON, True
+            else:
+                colour, on = ui_theme.MARK_OFF, False
+            image = self._mark_photo(
+                icons.draw_mark(pixel, mark_px, colour,
+                                icons.ON_STROKES if on else icons.OFF_STROKES))
+            self._mark_stills[kind] = image
+        return image
+
+    def _loop_images(self):
+        """36 pre-rendered frames: the bounce + halo, one 1.8 s period."""
+        if self._mark_loop is None:
+            pixel, mark_px = self._mark_canvas()
+            frames = []
+            half = ANIM_LOOP_FRAMES / 2
+            for frame in range(ANIM_LOOP_FRAMES):
+                strokes = []
+                for stroke, offset in zip(icons.ON_STROKES, BAR_OFFSETS):
+                    phase = ((frame - offset) % ANIM_LOOP_FRAMES) / half
+                    value = 0.5 + 0.5 * math.cos(math.pi * phase)
+                    strokes.append(icons.scaled_strokes(
+                        (stroke,), BAR_MIN + (1 - BAR_MIN) * value)[0])
+                progress = frame / ANIM_LOOP_FRAMES
+                ease = 1 - (1 - progress) ** 3          # ease-out
+                side = mark_px * (HALO_MIN + (HALO_MAX - HALO_MIN) * ease)
+                halo = (side, side * 40 / HALO_REFERENCE,
+                        max(1.0, 4 * pixel / HALO_REFERENCE),
+                        HALO_ALPHA * (1 - ease))
+                frames.append(self._mark_photo(icons.draw_mark(
+                    pixel, mark_px, ui_theme.MARK_ON, tuple(strokes), halo)))
+            self._mark_loop = frames
+        return self._mark_loop
+
+    def _morph_images(self):
+        """9 pre-rendered frames: the OFF V morphing into the ON bars."""
+        if self._mark_morph is None:
+            pixel, mark_px = self._mark_canvas()
+            frames = []
+            for step in range(1, ANIM_MORPH_FRAMES + 1):
+                amount = step / ANIM_MORPH_FRAMES
+                strokes = []
+                for off, on in zip(icons.OFF_STROKES, icons.ON_STROKES):
+                    start = icons.scaled_strokes((off,), 1)[0]
+                    end = icons.scaled_strokes((on,), 1)[0]
+                    strokes.append(tuple(
+                        (a[0] + (b[0] - a[0]) * amount,
+                         a[1] + (b[1] - a[1]) * amount)
+                        for a, b in zip(start, end)))
+                colour = icons.blend(ui_theme.MARK_OFF, ui_theme.MARK_ON, amount)
+                frames.append(self._mark_photo(icons.draw_mark(
+                    pixel, mark_px, colour, tuple(strokes))))
+            self._mark_morph = frames
+        return self._mark_morph
+
+    def _start_animation(self):
+        self._assert_main_thread()
+        self._anim_frames = self._morph_images()
+        self._anim_index = 0
+        self._set_mark_image(self._anim_frames[0], "on")
+        self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
+
+    def anim_tick(self):
+        """One animation frame (plain method: a test calls it, no Tk loop needed)."""
         self._assert_main_thread()
         # Cancel the job this call replaces, so a manual tick can never stack a
-        # second chain (the same rule check_model's poll chain follows).
-        pending, self._breathe_job = self._breathe_job, None
+        # second chain; >=1 job at most (L59).
+        pending, self._anim_job = self._anim_job, None
         if pending is not None:
             try:
                 self.root.after_cancel(pending)
             except Exception:               # noqa: BLE001 - this call IS that job
                 pass
-        if not (self._visible and self._listening and not self._closed):
-            self._set_core_size(CORE_SIZE)
+        if not self._bounce_active():
+            self._show_still()
             return
-        self._breathe_step = (self._breathe_step + 1) % BREATHE_FRAMES
-        wave = math.cos(2 * math.pi * self._breathe_step / BREATHE_FRAMES)
-        middle = (1 + BREATHE_MIN) / 2            # 0.86
-        amplitude = (1 - BREATHE_MIN) / 2         # 0.14
-        self._set_core_size(round(CORE_SIZE * (middle + amplitude * wave)))
-        self._breathe_job = self.root.after(BREATHE_MS, self.breathe_tick)
+        self._anim_index += 1
+        if self._anim_index >= len(self._anim_frames):
+            self._anim_frames = self._loop_images()
+            self._anim_index = 0
+        self._set_mark_image(self._anim_frames[self._anim_index], "on")
+        self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
 
-    def _set_core_size(self, size):
-        self._breathe_size = size
-        self.orb_core.configure(width=size, height=size,
-                                corner_radius=max(1, size // 2))
-
-    def _cancel_breathe(self):
+    def _cancel_animation(self):
         self._assert_main_thread()
-        job, self._breathe_job = self._breathe_job, None
+        job, self._anim_job = self._anim_job, None
         if job is not None:
             try:
                 self.root.after_cancel(job)
             except Exception:               # noqa: BLE001 - the job already ran
                 pass
-        self._breathe_step = 0
-        self._set_core_size(CORE_SIZE)
+        self._anim_frames = None
+        self._anim_index = 0
+
+    def _show_still(self):
+        """The state's still mark: green bars (on), grey V or red V (error)."""
+        if self._state == STATE_ERROR:
+            kind = "error"
+        elif self._listening:
+            kind = "on"
+        else:
+            kind = "off"
+        self._set_mark_image(self._still_image(kind), kind)
+
+    def _show_mark(self):
+        """While animating, keep the current frame (do not restart the morph)."""
+        if self._anim_frames is not None:
+            return
+        self._show_still()
+
+    def _set_mark_image(self, image, kind):
+        if self._mark_image is not image:
+            self._mark_image = image
+            self.mark_label.configure(image=image)
+        self._mark_kind = kind
 
     # ---- the Activity tab's four blocks (v2-02) ---------------------------
     def _render_banners(self, snapshot):
@@ -2957,6 +3209,7 @@ class StatusWindow:
         text to fall back on.
         """
         self._assert_main_thread()
+        self._ensure_about_logo()
         if state["model_path"] is None:
             return                     # the settings are not loaded yet
         model = os.path.basename(resolve_model_path(state["model_path"]))

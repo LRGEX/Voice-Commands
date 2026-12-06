@@ -1,4 +1,4 @@
-"""The v2 UI shell (v2-01): header, segmented tabs, theme, logo and breathe.
+"""The v2 UI shell (v2-01): header, segmented tabs, theme and logo.
 
 Real CustomTkinter on the pytest main thread, with the root WITHDRAWN before it
 is ever mapped: no test here calls `deiconify()` / `show()` (L27), so nothing
@@ -35,10 +35,10 @@ BAD_COMMAND = [{"phrase": "zorbnic clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3}]
 ADDED_PHRASE = "the weather is nice today"
 # Everything a pre-fix window does not have: the v2 shell itself.
-SHELL_API = ("header_title", "header_subtitle", "status_orb", "orb_core",
-             "listening_switch", "tabs", "activity_tab", "commands_tab",
-             "settings_tab", "theme_selector", "current_theme", "breathe_tick",
-             "theme_notice_label", "_breathe_job")
+SHELL_API = ("header_title", "header_subtitle", "mark_label", "mark_state",
+             "mark_colour", "listening_switch", "tabs", "activity_tab",
+             "commands_tab", "settings_tab", "theme_selector", "current_theme",
+             "anim_tick", "theme_notice_label", "_anim_job")
 TOKEN_API = ("WIN", "SURFACE", "SURFACE_2", "SURFACE_3", "BORDER", "TEXT",
              "MUTED", "ACCENT", "ACCENT_2", "RADIUS", "RADIUS_S",
              "FONT_SUB")
@@ -58,9 +58,9 @@ def require_shell(window):
             pytest.fail("the v2 header is not built yet", pytrace=False)
     module = app_helpers.tray_module("window")
     for name in ("ACTIVITY_TAB", "COMMANDS_TAB", "SETTINGS_TAB",
-                 "HEADER_PAUSED_HINT", "CORE_SIZE", "BREATHE_MS",
-                 "BREATHE_FRAMES", "BREATHE_MIN", "THEME_NOT_SAVED",
-                 "THEME_BROKEN_SETTINGS"):
+                 "HEADER_PAUSED_HINT", "MARK_SIZE", "ANIM_MS",
+                 "ANIM_LOOP_FRAMES", "ANIM_MORPH_FRAMES", "BAR_MIN",
+                 "THEME_NOT_SAVED", "THEME_BROKEN_SETTINGS"):
         if not hasattr(module, name):
             pytest.fail("the v2 header is not built yet", pytrace=False)
     return window
@@ -115,9 +115,9 @@ def dark_by_default():
 
 def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
                                                               windows):
-    """REGRESSION: V2_01_UI_SHELL_REG -- the header orb/title/switch per state.
+    """REGRESSION: V2_01_UI_SHELL_REG -- the header mark/title/switch per state.
 
-    Pre-fix the window has no header at all (a CTkTabview, no orb, no title and
+    Pre-fix the window has no header at all (a CTkTabview, no mark, no title and
     no master switch there), so this fails as an assertion, never a load error.
     """
     window_module = app_helpers.tray_module("window")
@@ -128,23 +128,23 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
     try:
         require_shell(window)
         window.drain()
-        # paused: the design's title/subtitle, the warn orb, the switch OFF
+        # paused: the design's title/subtitle, the grey V, the switch OFF
         assert window.header_title.cget("text") == "Paused"
         assert window.header_subtitle.cget("text") == window_module.HEADER_PAUSED_HINT
-        assert window.orb_colour == ui_theme.ORB_WARN
-        assert window.orb_core.cget("fg_color") == ui_theme.WARN
+        assert window.mark_state == "off"
+        assert window.mark_colour == (138, 144, 153, 255)
         assert window.listening_switch.get() == 0
         assert window.listening_switch.cget("state") == "normal"
         assert window.status_text == controller.status_text
 
-        # listening: "n commands · <mic>", the ok orb, the switch ON
+        # listening: "n commands · <mic>", the green mark, the switch ON
         assert controller.start_listener() is True
         assert app_helpers.wait_until(lambda: controller.listening)
         assert drained(window, lambda: window.header_title.cget("text")
                        == "Listening")
         assert window.header_subtitle.cget("text") == "1 command · Windows default"
-        assert window.orb_colour == ui_theme.ORB_OK
-        assert window.orb_core.cget("fg_color") == ui_theme.OK
+        assert window.mark_state == "on"
+        assert window.mark_colour == (61, 220, 132, 255)
         assert window.listening_switch.get() == 1
         assert window.status_text == controller.status_text
 
@@ -164,7 +164,7 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
     finally:
         controller.exit()
 
-    # an error state: the bad title/subtitle, the bad orb, the switch DISABLED
+    # an error state: the bad title/subtitle, the red V, the switch DISABLED
     bad_path = write_settings(tmp_path / "bad.json", BAD_COMMAND)
     error_controller = app_helpers.make_controller(bad_path, model)
     error_window = windows(error_controller)
@@ -176,8 +176,8 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
         assert drained(error_window, lambda: error_window.header_title.cget("text")
                        == "Microphone problem")
         assert error_window.header_subtitle.cget("text")
-        assert error_window.orb_colour == ui_theme.ORB_BAD
-        assert error_window.orb_core.cget("fg_color") == ui_theme.BAD
+        assert error_window.mark_state == "error"
+        assert error_window.mark_colour == (239, 93, 93, 255)
         assert error_window.listening_switch.cget("state") == "disabled"
         assert error_window.status_text == error_controller.status_text
 
@@ -205,7 +205,7 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
                            == "Listening")
             assert error_window.listening_switch.cget("state") == "normal"
             assert error_window.listening_switch.get() == 1
-            assert error_window.orb_colour == ui_theme.ORB_OK
+            assert error_window.mark_state == "on"
             assert error_window.status_text == error_controller.status_text
         finally:
             tray.stop()
@@ -299,8 +299,7 @@ def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
     A green `ui_theme` module can coexist with a shell painted entirely by CTk's
     defaults, so every token group the shell uses is read back from the real
     widget: the root (--win), the tab rail/selected segment (.tabs + --radius),
-    the header title/.sub (--text/--muted + 12 px) and the footer rule
-    (--border).
+    and the header title/.sub (--text/--muted + 12 px).
     """
     tokens = require_tokens()
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
@@ -328,10 +327,6 @@ def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
         assert window.theme_selector.cget("selected_color") == tokens.SURFACE_3
         assert window.theme_selector.cget("corner_radius") == tokens.RADIUS_S
         assert window.add_button.cget("hover_color") == tokens.ACCENT_2
-        # the one-pixel footer rule carries --border
-        rules = [child for child in window.root.winfo_children()
-                 if child.cget("height") == 1]
-        assert [rule.cget("fg_color") for rule in rules] == [tokens.BORDER]
     finally:
         controller.exit()
 
@@ -451,23 +446,24 @@ def test_a_theme_pick_that_cannot_be_saved_is_put_back_and_reported(tmp_path, mo
 
 # ---- the logo -------------------------------------------------------------
 
-def test_the_logo_draws_the_badge_with_the_dark_pill_and_the_ico_holds_six_sizes(
-        tmp_path):
-    """icons.logo: RGBA, a transparent corner, the dark pill and the badge."""
+def test_the_logo_draws_the_mark_e_and_the_ico_holds_six_sizes(tmp_path):
+    """icons.mark: RGBA, transparent corners, the V/bars cut-outs, six .ico sizes."""
     icons = app_helpers.tray_module("icons")
     tray = app_helpers.tray_module("tray")
 
-    image = icons.logo(64, "#35c97a")
-    assert image.mode == "RGBA"
-    assert image.size == (64, 64)
-    assert image.getpixel((0, 0))[3] == 0                     # corner: transparent
-    assert image.getpixel((32, 32)) == (21, 23, 28, 255)      # centre: the pill
-    assert image.getpixel((32, 8)) == (53, 201, 122, 255)     # badge: the colour
+    off = icons.mark(64, "#8a9099")
+    assert off.mode == "RGBA"
+    assert off.size == (64, 64)
+    assert off.getpixel((0, 0))[3] == 0                       # corner: transparent
+    body = off.getpixel((32, 32))                             # the V: body
+    assert body[:3] == (138, 144, 153) and body[3] >= 245
+    assert off.getpixel((32, 47))[3] == 0                     # the dot: cut out
 
     # A tuple colour works too (the tray passes RGBA tuples).
-    big = icons.logo(256, (53, 201, 122, 255))
-    assert big.size == (256, 256)
-    assert big.getpixel((128, 128)) == (21, 23, 28, 255)
+    on = icons.mark(256, (61, 220, 132, 255), on=True)
+    assert on.size == (256, 256)
+    assert on.getpixel((128, 128))[3] == 0                    # middle bar: cut out
+    assert on.getpixel((round(16 * 256 / 120), 128)) == (61, 220, 132, 255)
 
     # Pillow drops sizes larger than the source, so the .ico is drawn at 256.
     path = icons.write_ico(tmp_path / "voice-commands.ico")
@@ -475,69 +471,12 @@ def test_the_logo_draws_the_badge_with_the_dark_pill_and_the_ico_holds_six_sizes
         assert handle.ico.sizes() == {(16, 16), (24, 24), (32, 32), (48, 48),
                                       (64, 64), (256, 256)}
 
-    # The tray image per state is the logo in that state's colour.
+    # The tray image per state is the mark in that state's colour.
     for state in ("listening", "paused", "error"):
         drawn = tray.IMAGES[state]
         assert drawn.size == (tray.ICON_SIZE, tray.ICON_SIZE)
         assert drawn.getpixel((tray.ICON_SIZE // 2, tray.ICON_SIZE // 8)) \
             == tray.COLOURS[state]
-
-
-# ---- the breathe ----------------------------------------------------------
-
-def test_the_breathe_is_slow_and_stops_when_the_window_is_hidden(tmp_path, model,
-                                                                 windows):
-    """The orb breathes <= 10 frames/s while visible+listening, then stops.
-
-    The frame size is read from the WIDGET (`orb_core.cget("width")`), never from
-    the window's own counter: a no-op `_set_core_size` must fail here (audit m2).
-    """
-    window_module = app_helpers.tray_module("window")
-    path = write_settings(tmp_path / "one.json", ONE_COMMAND)
-    controller = app_helpers.make_controller(path, model)
-    window = windows(controller)
-    try:
-        require_shell(window)
-        window.drain()
-        assert window._breathe_job is None               # paused and hidden
-        assert window_module.BREATHE_MS >= 100                  # <= 10 frames per second
-
-        assert controller.start_listener() is True
-        assert app_helpers.wait_until(lambda: controller.listening)
-        assert drained(window, lambda: window.header_title.cget("text")
-                       == "Listening")
-        assert window._breathe_job is None               # still hidden
-
-        # What show() sets. The test never deiconifies the real window (L27).
-        window._visible = True
-        window.request("refresh")
-        window.drain()
-        assert window._breathe_job is not None
-        assert window.orb_core.cget("width") == window_module.CORE_SIZE
-
-        sizes = []
-        for _ in range(window_module.BREATHE_FRAMES // 2):
-            previous = window._breathe_job
-            window.breathe_tick()                        # one plain frame
-            assert window._breathe_job is not None       # re-armed, not stacked
-            # The replaced job is gone: `after info <id>` raises TclError.
-            with pytest.raises(tkinter.TclError):
-                window.root.tk.call("after", "info", previous)
-            sizes.append(window.orb_core.cget("width"))
-        assert min(sizes) == round(window_module.CORE_SIZE * window_module.BREATHE_MIN)
-        assert max(sizes) == window_module.CORE_SIZE
-
-        armed = window._breathe_job
-        window.hide()                                    # close hides to tray
-        assert window._breathe_job is None
-        assert window.orb_core.cget("width") == window_module.CORE_SIZE
-        jobs = window.root.tk.splitlist(window.root.tk.call("after", "info"))
-        assert armed not in jobs
-
-        window.breathe_tick()                            # a tick while hidden
-        assert window._breathe_job is None
-    finally:
-        controller.exit()
 
 
 # ---- the generated window icon (Gate 1 note 4) ----------------------------
