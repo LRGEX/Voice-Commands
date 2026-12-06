@@ -38,11 +38,9 @@ v0-05 hands them window/controller REQUESTS that only put something into a queue
 (`window.request`): no Tk call, no join, nothing that can wait for the main
 thread is done from this thread.
 
-Pillow images (the v2 logo, icons.py: a rounded square in the state colour
-with a dark pill in the centre -- design/ui-v2.html `.titlebar .logo`):
-  Image.new -- https://pillow.readthedocs.io/en/stable/reference/Image.html#PIL.Image.new
-  ImageDraw.rounded_rectangle
-      -- https://pillow.readthedocs.io/en/stable/reference/ImageDraw.html#PIL.ImageDraw.ImageDraw.rounded_rectangle
+Pillow images (the v3-05 "E . Solid key" mark, icons.py): the tray is always
+STILL -- green bars while listening, the grey V while paused, the red V on an
+error (user I35: the animation runs only in the window). No halo here.
 """
 
 import threading
@@ -55,20 +53,21 @@ from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
 ICON_SIZE = 64
 TITLE_MAX = 120          # szTip is 128 wide; leave room, never raise in the setter
 READY_TIMEOUT = 2.0      # the stop budget when the loop has not come up yet
-# The design's state colours (ui_theme ok/warn/bad): listening, paused, error.
+# The mark's state colours (ui_theme MARK_*), theme-independent.
 COLOURS = {
-    STATE_LISTENING: (53, 201, 122, 255),    # ok: listening
-    STATE_PAUSED: (242, 177, 62, 255),       # warn: paused
-    STATE_ERROR: (239, 93, 93, 255),         # bad: error / no command left
+    STATE_LISTENING: (61, 220, 132, 255),    # MARK_ON: green bars
+    STATE_PAUSED: (138, 144, 153, 255),      # MARK_OFF: grey V
+    STATE_ERROR: (239, 93, 93, 255),         # MARK_ERROR: red V
 }
 
 
-def icon_image(colour):
-    """The v2 logo in `colour` on a transparent 64x64 canvas."""
-    return icons_module.logo(ICON_SIZE, colour)
+def icon_image(colour, on=False):
+    """The mark in `colour` on a transparent 64x64 canvas (ON bars / OFF V)."""
+    return icons_module.mark(ICON_SIZE, colour, on=on)
 
 
-IMAGES = {state: icon_image(colour) for state, colour in COLOURS.items()}
+IMAGES = {state: icon_image(colour, on=(state == STATE_LISTENING))
+          for state, colour in COLOURS.items()}
 
 
 class TrayIcon:
