@@ -1,0 +1,137 @@
+{
+  "state": "accepted",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T00:38:50.210Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T00:38:50.214Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T00:38:50.285Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator cac11c02e7f042b826b1aa33feea5d373c566f0f"
+    },
+    {
+      "ts": "2026-12-06T00:38:50.292Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T00:38:50.294Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 03cca3acf7f402cc61562cd4b3e72c8697c25f424bed0cdfae7897e44691ef18"
+    },
+    {
+      "ts": "2026-12-06T01:02:27.687Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-06T01:03:18.257Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-06T01:03:18.289Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder cac11c02e7f042b826b1aa33feea5d373c566f0f"
+    },
+    {
+      "ts": "2026-12-06T01:03:18.321Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T01:03:18.322Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 03cca3acf7f402cc61562cd4b3e72c8697c25f424bed0cdfae7897e44691ef18"
+    },
+    {
+      "ts": "2026-12-06T01:48:40.300Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built cac11c02e7f042b826b1aa33feea5d373c566f0f..00ad5d587419db19d0dfd5bc16d8c12b8ea29625 (test-only fix: 11 files, no fail-before)"
+    },
+    {
+      "ts": "2026-12-06T01:48:40.466Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 00ad5d587419db19d0dfd5bc16d8c12b8ea29625"
+    },
+    {
+      "ts": "2026-12-06T01:48:40.474Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 04-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T01:48:40.476Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 03cca3acf7f402cc61562cd4b3e72c8697c25f424bed0cdfae7897e44691ef18"
+    },
+    {
+      "ts": "2026-12-06T02:17:50.623Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 04-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T02:17:50.625Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 03cca3acf7f402cc61562cd4b3e72c8697c25f424bed0cdfae7897e44691ef18"
+    },
+    {
+      "ts": "2026-12-06T02:47:00.704Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 04-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T02:47:00.706Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 03cca3acf7f402cc61562cd4b3e72c8697c25f424bed0cdfae7897e44691ef18"
+    },
+    {
+      "ts": "2026-12-06T03:14:13.777Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (05, 1 command)"
+    },
+    {
+      "ts": "2026-12-06T03:14:13.778Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-06T03:14:42.327Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 06]"
+    }
+  ]
+}
