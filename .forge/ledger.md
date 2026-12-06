@@ -59,6 +59,7 @@
 - I31 2026-12-06 user "ok accepted and we should set the max": v3-02b accepted as is (small gain); `testHygiene.maxSuiteSec` 240 → 320 (measured 264 s + 20 %; this PC measured the same suite at 197 s on 2026-12-06 morning and 274 s in the afternoon — load varies).
 - I32 2026-12-06 user "approved": a short "## Test hygiene" section in CLAUDE.md (4 lines, "without bloating it") — added.
 - I33 2026-12-06 user "A approved": v3-03 escalated (fail-before after-run failed at the builder commit e567dfe with old-code behaviour; the same command passes there in a fresh worktree and in the main checkout — CORRECTED: the after-run failed a load-sensitive timing ratio 2.22 > 1.6, not stale code; runner inbox corrected) → `forge rerun` → v3-03-window-polish-r (reuse e567dfe; no PRE-FIX: the record code is not the pre-fix).
+- I34 2026-12-06 user on the v3-03-r build (screenshot): scrollbar drag better, theme switch better, tray open good; "only problem the toggle is still white in light theme" (knob = track height, touches the card at the ends; Architect item gap again). "approved" → v3-04-switch-knob (track-coloured ring around the knob, follows state). Then release v3.0 as 2.2.0 on the user's "release".
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -116,7 +117,8 @@
 | v3.1 | item | v3-01-window-responsiveness | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
 | v3.2 | item | v3-02b-slow-tests | v3.1 | | test hygiene: the ~10 slowest tests faster, same proofs (v3-02 parallel tests DROPPED, I30). Tier 1, TEST-ONLY. |
 | v3.3 | item | v3-03-window-polish | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
-| v3.CP | checkpoint | | v3.3 | | USER: the window feels responsive; release only on the user's "release". |
+| v3.4 | item | v3-04-switch-knob | v3.3 | | track-coloured ring around the knob (border_color follows state), user I34. Tier 1. |
+| v3.CP | checkpoint | | v3.4 | | USER: the window feels responsive; release only on the user's "release". |
 
 ## Backlog
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
@@ -130,7 +132,7 @@ HANDOFF (2026-12-06 15:50):
 0. USER PAUSE released 2026-12-06 (user: "Continue").
 1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
    Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
-2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). Next: v3.CP — build installed; the user judges the window (knob in light mode, fast scrollbar drag, theme switch). Cost experiment: 1 more item.
+2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). v3.CP partly passed (I34: scroll, theme, open OK; knob not). Next: v3-04-switch-knob (cost experiment item 3/3), install with user OK, user eye check, then release 2.2.0 on "release". Cost experiment: 1 more item.
 3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
 
 ## Metrics
