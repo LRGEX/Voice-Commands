@@ -24,7 +24,6 @@ from customtkinter.windows.widgets.scaling.scaling_tracker import (
     ScalingTracker)
 
 import app_helpers
-import editor_helpers
 
 PHRASE = "discord clip that"
 ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
