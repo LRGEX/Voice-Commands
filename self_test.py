@@ -19,6 +19,8 @@ What it proves, one line each:
   devices   sounddevice.query_devices(): the device list only, NO stream opened
   tk        a WITHDRAWN CustomTkinter root, created, checked, destroyed
   tray      pystray + the tray icon image (never icon.run())
+  assets    both LRGEX PNGs beside the app (assets/, never the cwd): a frozen
+            build without them FAILS here, so a missing logo cannot ship
   autostart the HKCU Run value, READ only: this check never writes it
 
 `app.main` calls this BEFORE the single-instance lock, so it works while the
@@ -115,10 +117,34 @@ def _check_tray():
     from controller import STATE_LISTENING
     from tray import COLOURS, ICON_SIZE, icon_image
 
-    image = icon_image(COLOURS[STATE_LISTENING])
+    image = icon_image(COLOURS[STATE_LISTENING], on=True)
     if image.size != (ICON_SIZE, ICON_SIZE):
         raise RuntimeError(f"icon image is {image.size}, expected {ICON_SIZE}x{ICON_SIZE}")
     return f"pystray {ICON_SIZE}x{ICON_SIZE} icon image"
+
+
+ASSET_NAMES = ("lrgex-logo-light-theme.png", "lrgex-logo-dark-theme.png")
+ASSET_SIZE = (1039, 215)          # the two committed source PNGs, exact
+
+
+def _check_assets():
+    """Both LRGEX theme PNGs load from <app folder>/assets (never the cwd)."""
+    from PIL import Image
+
+    import listener
+
+    folder = os.path.join(listener.app_dir(), "assets")
+    for name in ASSET_NAMES:
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            raise RuntimeError(f"missing: {path}")
+        with Image.open(path) as handle:
+            handle.load()
+            if handle.size != ASSET_SIZE:
+                raise RuntimeError(
+                    f"{name} is {handle.size[0]}x{handle.size[1]}, "
+                    f"expected {ASSET_SIZE[0]}x{ASSET_SIZE[1]}")
+    return f"{len(ASSET_NAMES)} logo(s) in {folder}"
 
 
 def _check_autostart():
@@ -176,6 +202,7 @@ def run_self_test(settings_path=None, report_path=None):
     check("devices", _check_devices)
     check("tk", _check_tk)
     check("tray", _check_tray)
+    check("assets", _check_assets)
     check("autostart", _check_autostart)
 
     lines.append(f"RESULT: {'failed' if failed else 'ok'}")

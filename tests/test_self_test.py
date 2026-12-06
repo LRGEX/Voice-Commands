@@ -32,7 +32,7 @@ REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "app.py"
 RUN_TIMEOUT = 600
 CHECK_NAMES = ("imports", "settings", "model", "grammar", "devices", "tk", "tray",
-               "autostart")
+               "assets", "autostart")
 BUILD_RUN = os.environ.get("VCV_BUILD_TEST") == "1"
 
 
@@ -43,7 +43,7 @@ def ok_checks(report_text):
 
 
 def assert_report_ok(report_text):
-    """Every check passed: no FAIL line, the RESULT line, all eight checks."""
+    """Every check passed: no FAIL line, the RESULT line, all nine checks."""
     assert [line for line in report_text.splitlines() if line.startswith("FAIL")] == []
     assert ok_checks(report_text) == list(CHECK_NAMES)
     assert "RESULT: ok" in report_text
