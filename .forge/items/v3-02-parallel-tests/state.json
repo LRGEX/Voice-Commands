@@ -1,0 +1,71 @@
+{
+  "state": "escalated",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T11:22:23.279Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T11:22:23.282Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T11:22:23.359Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 29a73d9af48e56ac86ce5fa1d70baa8146bb0581"
+    },
+    {
+      "ts": "2026-12-06T11:22:23.366Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T11:22:23.369Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 97c2d0f6d9057a495f3bdeb25ee89af0a787d0245263ddbb79c79bbfa9834cd1"
+    },
+    {
+      "ts": "2026-12-06T11:51:33.501Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T11:51:33.503Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 97c2d0f6d9057a495f3bdeb25ee89af0a787d0245263ddbb79c79bbfa9834cd1"
+    },
+    {
+      "ts": "2026-12-06T12:20:43.584Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T12:20:43.587Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 97c2d0f6d9057a495f3bdeb25ee89af0a787d0245263ddbb79c79bbfa9834cd1"
+    },
+    {
+      "ts": "2026-12-06T12:49:53.697Z",
+      "from": "investigating",
+      "to": "escalated",
+      "why": "role timeout (investigator): timed out (exit 124), no usable result after 3 attempts (1750s each)"
+    }
+  ]
+}

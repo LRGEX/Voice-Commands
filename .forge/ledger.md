@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v3.0 in progress (v3-00 + v3-01-r accepted; v3-02 parallel tests next). Released + installed: 2.1.0 (`main` 742c8b4); v3-01 build INSTALLED 2026-12-06 14:22 (user "approved"; dev c7059dd, still version 2.1.0, no release; self-test ok). Suite 305 pass + 2 slow skipped (197 s).
+- 2026-12-06 15:50: PAUSED by the user ("pause after v3-02"). v3-00, v3-01-r accepted; v3-02 ESCALATED (investigator timeout x3, no result); v3-03 written, not started. Installed: v3-01 build (dev c7059dd, version 2.1.0). Released: 2.1.0. Suite 305 pass + 2 slow skipped.
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -50,6 +50,8 @@
 - I25 2026-12-06 user: "switching themes is slow also" → folded into v3-01 (measure; a theme save must not restart the listener).
 - I26 2026-12-06 user "ok" to the Architect's proposal: pytest-xdist (parallel tests) = a separate item AFTER v3-01 (v3-02-parallel-tests; new dev dependency, the Architect installs it; mutex/registry/test-name isolation per worker). v3-00 gave only -7 % wall time and removed no test (no proven-redundant test found).
 - I27 2026-12-06 user "approved": install pytest-xdist 3.8.0 (done) + install the v3-01 build for the user's feel check (done 14:22).
+- I28 2026-12-06 user on the installed v3-01 build (screenshot): light-theme toggle knob still white (CTk knob is larger than the track; v3-01's rule missed knob vs card — Architect item gap); mouse-wheel scroll OK; fast scrollbar drag duplicates elements; Dark<->Light not instant; opening from tray FIXED (no white flash). "approved" → v3-03-window-polish (tier 2, risk: high) after v3-02.
+- USER PAUSE 2026-12-06: "pause after v3-02" → HANDOFF step: after v3-02 is accepted (records written), STOP. Release condition: the user's explicit "continue". v3-03 waits (item committed, not started).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -106,7 +108,8 @@
 | v3.0 | item | v3-00-test-hygiene | v2.1.CP | | durations, fold duplicates (parametrize), remove only with mutation proof, keep REG tests, machine-independent timing budgets (level 1 ms, mic Refresh 100 ms, Tk 100/200 ms), then the Architect removes the release.yml `--deselect`. Tier 1 (Opus gates, I19). |
 | v3.1 | item | v3-01-window-responsiveness | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
 | v3.2 | item | v3-02-parallel-tests | v3.1 | | pytest-xdist (user I26): new dev dependency installed by the Architect; per-worker isolation of mutex/quit-event/registry test names and tmp dirs; measure before/after. Tier 1. |
-| v3.CP | checkpoint | | v3.2 | | USER: the window feels responsive; release only on the user's "release". |
+| v3.3 | item | v3-03-window-polish | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
+| v3.CP | checkpoint | | v3.3 | | USER: the window feels responsive; release only on the user's "release". |
 
 ## Backlog
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
@@ -116,10 +119,12 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (2026-12-06, after release v2.1.0):
-1. DONE planning (I22). Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
-2. v3.0 approved (I22): DONE v3-00 (accepted; timing budgets machine-independent, release.yml --deselect removed). v3-01 ESCALATED 2026-12-06 05:34Z (3 audit REJECTs, converging: rounds fixed minimised-restore, vacuous titlebar test, leaked dispatcher; last = the CTk header flag skips the constructor withdraw → opaque on-screen map during _build). Record branch escalated/v3-01-window-responsiveness; cause: builder defect chain, not an Architect item error. Re-run v3-01-window-responsiveness-r ACCEPTED 06:23Z (first audit round; Architect mutation check both directions, no leak). Open speed NOT improved (~0.46 s paint of ~790 Tk windows; flash gone) → v3.CP question to the user: keep, or a follow-up (lighter Recent rows ~-85 ms, or keep-mapped park 7 ms but stays in Alt+Tab). Next: v3-02-parallel-tests (I26).
-3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
+HANDOFF (2026-12-06 15:50):
+0. USER PAUSE ("pause after v3-02"): do NOT start any item until the user says "continue". Check this first in a new session.
+1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
+   Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). ASK THE USER: drop v3-02 (keep pytest-xdist installed, unused) and instead re-scope to "speed up the slowest ~10 tests" — or re-run v3-02 with a smaller measure plan.
+2. v3-03-window-polish (user I28 approved): item committed, not started; runs after the user's "continue" and the v3-02 decision.
+3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -146,3 +151,4 @@ HANDOFF (2026-12-06, after release v2.1.0):
 - 2026-12-06 · v2-07-audible-sound · 287 pass + 2 slow skipped (277 s) · ~29 min wall · gates Opus G1 $0.50 + G2 $0.47 · first-pass accept.
 - 2026-12-06 · v3-00-test-hygiene · 287 pass + 2 slow skipped · suite median 223.6 → 208.0 s (-7 %; 182 s at the tests step) · ~2 h 36 min wall · gates Opus G1 $0.67 + G2 $0.56 · first-pass accept · no test removed (no proven-redundant test; a 10→3 stress cut failed its mutation proof), 8 fixtures folded, budgets → ratios/barriers.
 - 2026-12-06 · v3-01-window-responsiveness(-r) · 305 pass + 2 slow skipped (197 s) · ~3 h 08 min wall (escalated after 3 REJECT rounds ~2 h 19 min + re-run ~48 min) · gates Opus G1 $0.78 (orig) + re-run G1 $0.49 + G2 $0.50 · scroll 20→48 px/notch, theme titlebar 561→187 ms + no listener restart, switch contrast ≥3:1, open flash removed (paint time unchanged).
+- 2026-12-06 · v3-02-parallel-tests · ESCALATED (investigator timeout 3x1750 s, no result) · ~1 h 27 min lost · no gates run · Architect item error (measure plan too large for the role limit).

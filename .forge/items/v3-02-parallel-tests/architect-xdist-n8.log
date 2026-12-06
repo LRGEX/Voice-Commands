@@ -1,0 +1,76 @@
+bringing up nodes...
+bringing up nodes...
+
+........................................................s............... [ 23%]
+........................................................................ [ 46%]
+.....................................s.................................. [ 70%]
+....................................................................F... [ 93%]
+...................                                                      [100%]
+================================== FAILURES ===================================
+________ test_the_exit_request_ends_every_thread_and_destroys_the_root ________
+[gw0] win32 -- Python 3.12.10 C:\Program Files\Python312\python.exe
+
+controller = <controller.AppController object at 0x000001818EA7C8F0>
+windows = <function windows_on.<locals>.build at 0x000001818FC8BF60>
+
+    def test_the_exit_request_ends_every_thread_and_destroys_the_root(controller, windows):
+        """Exit: on_exit runs on the main thread, all threads are gone within 3 s.
+    
+        Kept wall-clock budget: this is a real join of the listener and the
+        dispatcher, so there is no event barrier to hold. Measured 1.507 s idle and
+        0.562 s under 31 CPU hogs (cores-1); the worst is ~2x under the bound.
+        """
+        ended = []
+        # Its OWN root: this test exercises the production close()/destroy path.
+        window = windows(controller, own_root=True,
+                         on_exit=lambda: (ended.append("exit"),
+                                          controller.exit(),
+                                          window.close()))
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.listening)
+        window.drain()
+    
+        started = time.perf_counter()
+        window.request("exit")
+        window.drain()
+        elapsed = time.perf_counter() - started
+    
+        print(f"\nexit request: {elapsed:.3f} s")
+        assert ended == ["exit"]
+>       assert elapsed < 3.0, f"exit took {elapsed:.2f}s"
+E       AssertionError: exit took 3.20s
+E       assert 3.2036630000002333 < 3.0
+
+tests\test_window.py:534: AssertionError
+---------------------------- Captured stdout call -----------------------------
+
+exit request: 3.204 s
+============================== warnings summary ===============================
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+..\..\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14
+  C:\Users\n1a1b1\AppData\Roaming\Python\Python312\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============================= slowest 8 durations =============================
+56.41s call     tests/test_commands_editor.py::test_ten_fast_saves_never_leave_two_listeners
+28.51s call     tests/test_window_responsiveness.py::test_V3_01_CONSTRUCT_REG_root_is_withdrawn_before_iconbitmap
+22.56s call     tests/test_window_responsiveness.py::test_every_tab_wheel_step_is_os_like
+20.73s call     tests/test_commands_editor.py::test_a_save_whose_stop_is_refused_reports_it_and_starts_nothing
+15.57s call     tests/test_commands_editor.py::test_add_a_second_command_through_the_form_EDITOR_REG
+15.39s call     tests/test_ui_shell.py::test_the_theme_is_dark_by_default_and_light_is_applied_and_saved
+14.96s call     tests/test_commands_cards.py::test_the_slider_and_stepper_hold_the_designs_bounds
+14.89s call     tests/test_window_responsiveness.py::test_a_small_wheel_delta_is_not_dropped
+=========================== short test summary info ===========================
+FAILED tests/test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root
+1 failed, 304 passed, 2 skipped, 9 warnings in 175.86s (0:02:55)
