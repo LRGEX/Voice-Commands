@@ -148,11 +148,16 @@ def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path
     # ON: the middle bar is CUT OUT of the square, the body is the state colour.
     assert listening.getpixel(unit_point(64, 60, 60))[3] == 0
     assert_body(listening.getpixel(unit_point(64, 16, 60)), MARK_ON)
-    # paused: the V leaves the centre solid; the dot (60, 88) is cut out.
+    # paused: the V leaves the centre solid; the dot (60, 88) is cut out and
+    # BOTH arms (46, 59) / (74, 59) are transparent cut-outs too.
     assert_body(paused.getpixel(unit_point(64, 60, 60)), MARK_OFF)
+    for x in (46, 74):
+        assert paused.getpixel(unit_point(64, x, 59))[3] < 8, x
     assert paused.getpixel(unit_point(64, 60, 88))[3] == 0
     # error keeps the app's red meaning, as a V
     assert_body(error.getpixel(unit_point(64, 60, 60)), MARK_ERROR)
+    for x in (46, 74):
+        assert error.getpixel(unit_point(64, x, 59))[3] < 8, x
     assert error.getpixel(unit_point(64, 60, 88))[3] == 0
 
     # The .ico is the ON mark at every ICO_SIZES size.
@@ -172,6 +177,9 @@ def test_the_mark_reads_the_same_at_24_and_256_px():
         assert_body(on.getpixel(unit_point(size, 16, 60)), MARK_ON)
         assert off.getpixel((0, 0))[3] == 0
         assert_body(off.getpixel(unit_point(size, 16, 60)), MARK_OFF)
+        # both V arms are cut out, not only the dot: a dot-only OFF mark fails.
+        for x in (46, 74):
+            assert off.getpixel(unit_point(size, x, 59))[3] < 8, (size, x)
         if size == 256:
             # 24 px is narrower than the dot; 256 keeps the exact cut-out.
             assert off.getpixel(unit_point(size, 60, 88))[3] == 0
@@ -339,6 +347,18 @@ def test_V3_05_BOUNCE_REG_the_bounce_loop_alternates_the_bars(animating):
     loop = window._loop_images()
     assert window._anim_frames is loop
     assert len(loop) == window_module.ANIM_LOOP_FRAMES
+    # The design's phases (m1 +0.45 s, m2 +0.15 s, m3 -0.15 s) at 20 fps.
+    assert window_module.BAR_OFFSETS == (9, 3, -3)
+    # The halo is drawn: in the first quarter it paints OUTSIDE the body (the
+    # same frame without a halo has no pixel there). Scan the margin above it.
+    halo_frame = loop[window_module.ANIM_LOOP_FRAMES // 4]._light_image
+    side_px = halo_frame.width
+    mark_px = window_module.MARK_SIZE * side_px / window_module.ORB_SIZE
+    body_top = side_px / 2 - 0.45 * mark_px
+    ring = [halo_frame.getpixel((x, y))[3]
+            for y in range(max(0, int(body_top) - 6), max(1, int(body_top)))
+            for x in range(side_px)]
+    assert max(ring) > 20, (side_px, body_top, max(ring))
 
     # Read every frame of ONE full cycle as the tick actually shows it.
     shown = []

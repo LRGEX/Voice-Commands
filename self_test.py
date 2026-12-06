@@ -117,7 +117,7 @@ def _check_tray():
     from controller import STATE_LISTENING
     from tray import COLOURS, ICON_SIZE, icon_image
 
-    image = icon_image(COLOURS[STATE_LISTENING])
+    image = icon_image(COLOURS[STATE_LISTENING], on=True)
     if image.size != (ICON_SIZE, ICON_SIZE):
         raise RuntimeError(f"icon image is {image.size}, expected {ICON_SIZE}x{ICON_SIZE}")
     return f"pystray {ICON_SIZE}x{ICON_SIZE} icon image"

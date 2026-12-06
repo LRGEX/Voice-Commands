@@ -458,6 +458,8 @@ def test_the_logo_draws_the_mark_e_and_the_ico_holds_six_sizes(tmp_path):
     body = off.getpixel((32, 32))                             # the V: body
     assert body[:3] == (138, 144, 153) and body[3] >= 245
     assert off.getpixel((32, 47))[3] == 0                     # the dot: cut out
+    for x in (25, 39):                                        # BOTH V arms
+        assert off.getpixel((x, 31))[3] < 8, x
 
     # A tuple colour works too (the tray passes RGBA tuples).
     on = icons.mark(256, (61, 220, 132, 255), on=True)
