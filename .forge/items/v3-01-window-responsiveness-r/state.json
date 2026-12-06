@@ -1,0 +1,144 @@
+{
+  "state": "accepted",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T05:35:34.899Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T05:35:34.900Z",
+      "from": "queued",
+      "to": "queued",
+      "why": "pre-fix base 9f4fc2a9 (escalated/v3-01-window-responsiveness)"
+    },
+    {
+      "ts": "2026-12-06T05:35:34.904Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T05:35:34.966Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 0d4945ef8a97067ffa12d1efb1c2fa5e7a9a9fe0"
+    },
+    {
+      "ts": "2026-12-06T05:35:34.972Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T05:35:35.015Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline b400057e11a4e7171de0b121060ce429cfd69c1a9bd6cda5f8cf3dab4335e185"
+    },
+    {
+      "ts": "2026-12-06T05:40:54.326Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-06T05:41:32.952Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC (folds: ledger I24 light-theme switch contrast, I25 slow theme switch) user 2026-12-06 I17 (\"the new UI is perfect, although its responsiveness is somewhat lacking\") + I22 (\"v3.0 for now\") + the user's report: \"switching is kinda fine, clicking is fine, scrolling is slow, opening window from tray has visual white glitches and slow kinda\". The design (design/ui-v2.html, I13) stays as it is: same look, same layout."
+    },
+    {
+      "ts": "2026-12-06T05:41:32.953Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-06T05:41:32.982Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 0d4945ef8a97067ffa12d1efb1c2fa5e7a9a9fe0"
+    },
+    {
+      "ts": "2026-12-06T05:41:33.010Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T05:41:33.011Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline b400057e11a4e7171de0b121060ce429cfd69c1a9bd6cda5f8cf3dab4335e185"
+    },
+    {
+      "ts": "2026-12-06T05:56:37.643Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 0d4945ef8a97067ffa12d1efb1c2fa5e7a9a9fe0..a22738caa71eeba5b2976538e5e697d5656f3df7 (fail-before ok (base 9f4fc2a9 = PRE-FIX))"
+    },
+    {
+      "ts": "2026-12-06T05:56:37.799Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor a22738caa71eeba5b2976538e5e697d5656f3df7"
+    },
+    {
+      "ts": "2026-12-06T05:56:37.805Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T05:56:37.807Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline b400057e11a4e7171de0b121060ce429cfd69c1a9bd6cda5f8cf3dab4335e185"
+    },
+    {
+      "ts": "2026-12-06T06:04:32.609Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor a22738caa71eeba5b2976538e5e697d5656f3df7"
+    },
+    {
+      "ts": "2026-12-06T06:04:32.615Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T06:04:32.616Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline b400057e11a4e7171de0b121060ce429cfd69c1a9bd6cda5f8cf3dab4335e185"
+    },
+    {
+      "ts": "2026-12-06T06:22:52.421Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (07, 1 command)"
+    },
+    {
+      "ts": "2026-12-06T06:22:52.422Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-06T06:23:17.369Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 08]"
+    }
+  ],
+  "preFixSha": "9f4fc2a9f6fd6dd4ce5965a4efb3711207c15351"
+}

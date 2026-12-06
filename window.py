@@ -87,10 +87,12 @@ The v2 shell (v2-01), MEASURED in the same CustomTkinter 6.0.0:
     by ITS job id, never by "after info is empty".
 """
 
+import ctypes
 import gc
 import math
 import os
 import queue
+import sys
 import threading
 import time
 import tkinter
@@ -106,6 +108,13 @@ import version
 import widgets
 from controller import STATE_ERROR, STATE_LISTENING, STATE_PAUSED
 from listener import input_device_names, resolve_model_path, unknown_words
+
+# v3-01: CTk's appearance switch withdraws and re-deiconifies the ROOT
+# (ctk_tk.py:276-331). The flag is a CLASS attribute read by that method, so it
+# is set before the first CTk root exists: app.py imports this module before
+# StatusWindow creates the root. The titlebar is then coloured by
+# _set_titlebar_colour() below, with CTk's own DwmSetWindowAttribute call.
+ctk.CTk._deactivate_windows_window_header_manipulation = True
 
 TITLE = "Voice Commands"
 GEOMETRY = "480x660"       # the v2 window (design/ui-v2.html .window)
@@ -328,6 +337,7 @@ class StatusWindow:
         self._running = False
         self._closed = False
         self._dirty = True
+        self._draining = False
         self._exit_requested = False
         # The v2 shell (v2-01): the visible tab, the appearance and the breathe.
         self.current_tab = ACTIVITY_TAB
@@ -365,6 +375,25 @@ class StatusWindow:
         ctk.set_appearance_mode(self.current_theme)
         # The design's --win is the CTk root's fg_color (ui-v2.html:12).
         self.root = ctk.CTk(fg_color=ui_theme.WIN) if root is None else root
+        # v3-01 audit finding 1: the class flag below also skips CTk's ONLY
+        # constructor withdraw (ctk_tk.py:276-290), so a fresh root is `normal`
+        # and alpha 1.0. `iconbitmap` is the FIRST call that maps it (measured:
+        # winfo_ismapped 0 -> 1, state stays "normal"), and _build()'s
+        # update_idletasks would then paint an opaque window on screen. Hide it
+        # here, at once, on BOTH paths (created and passed-in), before title /
+        # geometry / iconbitmap / _build.
+        self.root.withdraw()
+        # Pin the flag on the class of the ROOT actually built, not only on
+        # `ctk.CTk`: a test harness (or any wrapper) may replace that name with
+        # a factory function, and the flag is read on every appearance switch
+        # (ctk_tk.py:276). In the app the module-level line above already covers
+        # the pre-root window; this keeps the switch withdraw-free anyway.
+        type(self.root)._deactivate_windows_window_header_manipulation = True
+        # The flag also silences CTk's own titlebar call on a live OS dark/light
+        # change in "system" mode (the tracker calls the root's
+        # _set_appearance_mode, ctk_tk.py:333-337). Keep that call path, routed
+        # to our withdraw-free DWM write.
+        self.root._windows_set_titlebar_color = self._set_titlebar_colour
         self.root.title(TITLE)
         self.root.geometry(GEOMETRY)
         self.root.minsize(*MIN_SIZE)
@@ -374,6 +403,7 @@ class StatusWindow:
             self.root.iconbitmap(icons.window_icon_path())
         except tkinter.TclError:
             pass                        # an icon is cosmetic, never fatal
+        self._set_titlebar_colour(self.current_theme)
         self._build()
         self.root.withdraw()
         controller.subscribe(self.on_state_changed)
@@ -418,47 +448,77 @@ class StatusWindow:
     def drain(self):
         """Read the queue and repaint what changed; the ONLY place Tk is written."""
         self._assert_main_thread()
-        work = False
-        while True:
-            try:
-                kind = self.requests.get_nowait()
-            except queue.Empty:
-                break
-            work = True
-            if isinstance(kind, tuple):
-                # APPLY_THREAD's result, or any other worker's tuple payload.
-                if kind[0] == REQUEST_APPLIED:
-                    self._finish_apply(kind[1], kind[2])
-                elif kind[0] == REQUEST_DEVICES:
-                    self._finish_refresh(kind[1], kind[2])
-            elif kind == REQUEST_OPEN:
-                self.show()
-            elif kind == REQUEST_EXIT:
-                self._exit_requested = True
-        if work or self._dirty:
-            self._dirty = False
-            self._render()
-        if self._visible and self.current_tab == ACTIVITY_TAB:
-            # The meter and the age hint change WITHOUT an event (a level arrives
-            # up to 10 times a second), so they are polled here -- and only while
-            # the Activity tab is really on screen. Both are plain attribute
-            # reads plus a cached configure, never a whole repaint.
-            self._render_level()
-            self._render_age()
-        elif self._visible and self.current_tab == SETTINGS_TAB:
-            # The Settings tab's copy of the meter, polled on its OWN cache key
-            # and only while THAT tab is on screen (0 polls while hidden).
-            self._render_settings_level()
-        if self._exit_requested:
-            self._shutdown()
-        elif self._running:
-            self.root.after(self.drain_ms, self.drain)
+        if self._draining:
+            # show() calls root.update() from inside drain: an event pass must
+            # never start a second 100 ms chain (one re-arm per drain).
+            return
+        self._draining = True
+        try:
+            work = False
+            while True:
+                try:
+                    kind = self.requests.get_nowait()
+                except queue.Empty:
+                    break
+                work = True
+                if isinstance(kind, tuple):
+                    # APPLY_THREAD's result, or any other worker's tuple payload.
+                    if kind[0] == REQUEST_APPLIED:
+                        self._finish_apply(kind[1], kind[2])
+                    elif kind[0] == REQUEST_DEVICES:
+                        self._finish_refresh(kind[1], kind[2])
+                elif kind == REQUEST_OPEN:
+                    self.show()
+                elif kind == REQUEST_EXIT:
+                    self._exit_requested = True
+            if work or self._dirty:
+                self._dirty = False
+                self._render()
+            if self._visible and self.current_tab == ACTIVITY_TAB:
+                # The meter and the age hint change WITHOUT an event (a level arrives
+                # up to 10 times a second), so they are polled here -- and only while
+                # the Activity tab is really on screen. Both are plain attribute
+                # reads plus a cached configure, never a whole repaint.
+                self._render_level()
+                self._render_age()
+            elif self._visible and self.current_tab == SETTINGS_TAB:
+                # The Settings tab's copy of the meter, polled on its OWN cache key
+                # and only while THAT tab is on screen (0 polls while hidden).
+                self._render_settings_level()
+            if self._exit_requested:
+                self._shutdown()
+            elif self._running:
+                self.root.after(self.drain_ms, self.drain)
+        finally:
+            self._draining = False
 
     def show(self):
-        """The tray's "Open window" (on the main thread)."""
+        """The tray's "Open window" (on the main thread).
+
+        A withdrawn (or minimised) root is mapped FULLY TRANSPARENT, painted
+        (root.update(), the same prelude CTk runs at ctk_tk.py:96), and only
+        then made opaque, so an unpainted flash is impossible. A window that is
+        already visible is only lifted (no blink); `lift()` does NOT restore a
+        minimised window (measured: state stays "iconic"), which is why
+        "iconic" takes the deiconify branch too. Tk's `wm attributes -alpha` is
+        the per-toplevel opacity attribute (tkinter source `wm_attributes`,
+        C:\\Program Files\\Python312\\Lib\\tkinter\\__init__.py:2033-2054; Tk 8.6
+        `wm` manual, "-alpha").
+        """
         self._assert_main_thread()
-        self.root.deiconify()
-        self.root.lift()
+        if self.root.wm_state() in ("withdrawn", "iconic"):
+            try:
+                self.root.attributes("-alpha", 0.0)
+                self.root.deiconify()
+                self.root.lift()
+                self.root.update()
+            finally:
+                # A raise anywhere in the map/paint pass must never leave the
+                # window mapped and transparent: a later show() takes the
+                # visible branch and would leave it invisible until restart.
+                self.root.attributes("-alpha", 1.0)
+        else:
+            self.root.lift()
         self._visible = True
         self._sync_breathe()
 
@@ -549,12 +609,13 @@ class StatusWindow:
                                             font=ui_theme.font(ui_theme.FONT_SUB),
                                             text_color=ui_theme.MUTED)
         self.header_subtitle.grid(row=1, column=1, sticky="w")
-        # The design's .switch: 44 x 24, surface-3 rail when off, accent when on.
+        # The design's .switch: 44 x 24, the switch tracks when off/on (v3-01:
+        # readable in both themes), white knob.
         self.listening_switch = ctk.CTkSwitch(header, text="",
                                               width=44, switch_width=44,
                                               switch_height=24, corner_radius=12,
-                                              fg_color=ui_theme.SURFACE_3,
-                                              progress_color=ui_theme.ACCENT,
+                                              fg_color=ui_theme.SWITCH_OFF,
+                                              progress_color=ui_theme.SWITCH_ON,
                                               button_color="#ffffff",
                                               button_hover_color="#ffffff",
                                               command=self._on_switch)
@@ -608,7 +669,7 @@ class StatusWindow:
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(0, weight=1)
         # The design's .body scrolls: twenty Recent rows can outgrow the window.
-        scroller = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroller = widgets.ScrollFrame(tab, fg_color="transparent")
         scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         scroller.grid_columnconfigure(0, weight=1)
 
@@ -739,7 +800,7 @@ class StatusWindow:
         self._assert_main_thread()
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(0, weight=1)
-        scroller = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroller = widgets.ScrollFrame(tab, fg_color="transparent")
         scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         scroller.grid_columnconfigure(0, weight=1)
 
@@ -823,7 +884,7 @@ class StatusWindow:
         self._assert_main_thread()
         tab.grid_columnconfigure(0, weight=1)
         tab.grid_rowconfigure(0, weight=1)
-        scroller = ctk.CTkScrollableFrame(tab, fg_color="transparent")
+        scroller = widgets.ScrollFrame(tab, fg_color="transparent")
         scroller.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         scroller.grid_columnconfigure(0, weight=1)
 
@@ -876,7 +937,7 @@ class StatusWindow:
         self.autostart_switch = ctk.CTkSwitch(
             autostart_row, text="", width=44, switch_width=44,
             switch_height=24, corner_radius=12,
-            fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
+            fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
             button_color="#ffffff", button_hover_color="#ffffff",
             command=self._on_autostart_switch)
         self.autostart_switch.grid(row=0, column=1, rowspan=2, sticky="e",
@@ -895,7 +956,7 @@ class StatusWindow:
         self.sound_switch = ctk.CTkSwitch(
             sound_row, text="", width=44, switch_width=44,
             switch_height=24, corner_radius=12,
-            fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
+            fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
             button_color="#ffffff", button_hover_color="#ffffff",
             command=self._on_sound_switch)
         self.sound_switch.grid(row=0, column=1, rowspan=2, sticky="e",
@@ -2865,9 +2926,38 @@ class StatusWindow:
         self._assert_main_thread()
         self.current_theme = theme
         ctk.set_appearance_mode(theme)
+        self._set_titlebar_colour(theme)
         if self.theme_selector is not None:
             self.theme_selector.set(THEME_LABELS.get(
                 theme, THEME_LABELS[settings.DEFAULT_THEME]))
+
+    def _set_titlebar_colour(self, theme):
+        """Colour the DWM titlebar without CTk's withdraw + deiconify.
+
+        The same call as customtkinter/windows/ctk_tk.py:300-320: attribute 20
+        (DWMWA_USE_IMMERSIVE_DARK_MODE), 19 before Win10 20H1; the class flag
+        set at import stops CTk's own withdraw (investigator: 561 -> 187 ms;
+        this PC, off-screen alpha-0 root: 321 -> 207 ms). It is also the root's
+        `_windows_set_titlebar_color`, which CTk calls with "Dark"/"Light" on a
+        live OS change in "system" mode, hence the case-insensitive read.
+        https://learn.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
+        """
+        self._assert_main_thread()
+        if not sys.platform.startswith("win"):
+            return
+        try:
+            mode = str(theme).lower()
+            if mode not in ("dark", "light"):
+                mode = str(ctk.get_appearance_mode()).lower()
+            value = ctypes.c_int(1 if mode == "dark" else 0)
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            for attribute in (20, 19):
+                if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                        ctypes.c_void_p(hwnd), ctypes.c_uint(attribute),
+                        ctypes.byref(value), ctypes.sizeof(value)) == 0:
+                    break
+        except Exception:                  # noqa: BLE001 - a titlebar is cosmetic
+            pass
 
     def _on_close(self):
         self.hide()

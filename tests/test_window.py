@@ -480,16 +480,30 @@ def test_the_close_button_hides_the_window_and_keeps_listening(controller, windo
     window = windows(controller)
     assert controller.start_listener() is True
     assert app_helpers.wait_until(lambda: controller.listening)
-    window.show()
-    assert window.root.wm_state() != "withdrawn"
+    # v3-01 mapping rule: mapped off every monitor and fully transparent. The
+    # shared session root is restored afterwards, so later tests can still top
+    # it (it was left at alpha 0 / +32000+32000 before).
+    saved_geometry = window.root.wm_geometry()
+    try:
+        window.root.geometry("480x660+32000+32000")
+        window.root.attributes("-alpha", 0.0)
+        window.show()
+        assert window.root.wm_state() != "withdrawn"
+        assert window.root.winfo_x() >= window.root.winfo_screenwidth()
 
-    close_command = window.root.protocol("WM_DELETE_WINDOW")
-    assert close_command
-    window.root.tk.call(close_command)        # the window manager's close button
+        close_command = window.root.protocol("WM_DELETE_WINDOW")
+        assert close_command
+        window.root.tk.call(close_command)    # the window manager's close button
 
-    assert window.root.wm_state() == "withdrawn"
-    assert controller.listening is True
-    assert app_helpers.listener_threads() != [] or controller.listening
+        assert window.root.wm_state() == "withdrawn"
+        assert controller.listening is True
+        assert app_helpers.listener_threads() != [] or controller.listening
+    finally:
+        # Finding 2/4: RAW pixels back (CTk.geometry() re-scales) and end the
+        # mapped root withdrawn at alpha 0, as the v3-01 mapping rule requires.
+        window.root.wm_geometry(saved_geometry)
+        window.root.attributes("-alpha", 0.0)
+        window.root.withdraw()
     controller.exit()
 
 
