@@ -14,6 +14,8 @@ become `F1`-`F12`; anything else is shown as written.
 import sys
 
 import customtkinter as ctk
+from customtkinter.windows.widgets.core_rendering import CTkCanvas, DrawEngine
+from customtkinter.windows.widgets.scaling.scaling_tracker import ScalingTracker
 
 import ui_theme
 
@@ -25,6 +27,7 @@ KBD_HEIGHT = 22          # design: .kbd height: 22px
 KBD_RADIUS = 5           # design: .kbd border-radius: 5px
 CHIP_HEIGHT = 20         # design: .chip 2px 8px padding at font-size 11
 CHIP_RADIUS = 10
+CHIP_FONT_SIZE = 11
 
 
 def pretty_key(key):
@@ -165,6 +168,89 @@ def chip(parent, text, token):
                         font=ui_theme.font(11, "bold"))
 
 
+class Chip:
+    """A Recent row's `.chip` on ONE Tk canvas (v3-03).
+
+    A `CTkLabel` costs 5 Tk windows and 5 appearance observers; this costs ONE
+    window and none, because plain Tk widgets get no AppearanceModeTracker
+    callback (customtkinter/windows/widgets/appearance_mode/
+    appearance_mode_base_class.py:25-27) and the window recolours it itself.
+    The rounded rect is CTk's own anti-aliased painter, never a smoothed
+    polygon (`DrawEngine.draw_rounded_rect_with_border`, draw_engine.py:97-131
+    -> `__draw_rounded_rect_with_border_font_shapes` :187).
+
+    The geometry is CTkLabel's: `_draw()` scales the width, height and the
+    corner radius (`_apply_widget_scaling`, scaling_base_class.py:65) and
+    `_create_grid` pads the text by `min(corner_radius, height / 2)` (:169).
+    `ScalingTracker.get_widget_scaling` is the same factor CTk applies
+    (scaling_tracker.py:20-23); the font is `CTkFont.create_scaled_tuple`
+    (ctk_font.py:60-62), so text and chip match a CTkLabel pixel for pixel.
+    """
+
+    def __init__(self, parent):
+        self.canvas = CTkCanvas(parent, highlightthickness=0, borderwidth=0)
+        self._engine = DrawEngine(self.canvas)
+        self._font = ui_theme.font(CHIP_FONT_SIZE, "bold")
+        self._text = ""
+        self._token = "ok"
+        self._surface = "#ffffff"
+
+    def configure(self, text=None, token=None, surface=None):
+        """Set any of text / outcome token / card colour and redraw."""
+        if text is not None:
+            self._text = str(text)
+        if token is not None:
+            self._token = token
+        if surface is not None:
+            self._surface = surface
+        self._draw()
+
+    def recolour(self, token, surface):
+        """An appearance change only: same text and geometry, new fills.
+
+        `_draw` measures the text and repaints the rounded rect, which an
+        appearance flip never changes; this is the cheap path so 20 rows cost
+        a handful of itemconfigs, not 20 shape redraws.
+        """
+        self._token = token
+        self._surface = surface
+        index = 0 if ctk.get_appearance_mode() == "Light" else 1
+        fill = ui_theme.CHIP_BG[token][index]
+        self.canvas.configure(bg=surface)
+        self.canvas.itemconfig("inner_parts", fill=fill, outline=fill)
+        self.canvas.itemconfig("chip_text",
+                               fill=ui_theme.TOKENS[token][index])
+
+    def _draw(self):
+        scale = ScalingTracker.get_widget_scaling(self.canvas)
+        font = self._font.create_scaled_tuple(scale)
+        text_width = int(self.canvas.tk.call("font", "measure", font,
+                                             self._text))
+        pad = int(min(CHIP_RADIUS, CHIP_HEIGHT / 2) * scale)
+        width = text_width + 2 * pad
+        height = int(CHIP_HEIGHT * scale)
+        self.canvas.configure(width=width, height=height, bg=self._surface)
+        # CTkLabel._draw() also scales `_current_width`, which for an auto-width
+        # label is already the scaled text width: its rect ends 2 px before the
+        # canvas (measured on this PC: 116 of the 118 px canvas). Draw the same
+        # width so the corner caps look identical at any scaling.
+        self._engine.draw_rounded_rect_with_border(
+            int(int(width / scale) * scale), height,
+            int(CHIP_RADIUS * scale), 0)
+        fill = ui_theme.CHIP_BG[self._token][
+            0 if ctk.get_appearance_mode() == "Light" else 1]
+        self.canvas.itemconfig("inner_parts", fill=fill, outline=fill)
+        colour = ui_theme.TOKENS[self._token][
+            0 if ctk.get_appearance_mode() == "Light" else 1]
+        if not self.canvas.find_withtag("chip_text"):
+            self.canvas.create_text(0, 0, text=self._text, anchor="center",
+                                    font=font, tags=("chip_text",))
+        self.canvas.itemconfig("chip_text", text=self._text, font=font,
+                               fill=colour)
+        self.canvas.coords("chip_text", width / 2, height / 2)
+        self.canvas.tag_raise("chip_text")
+
+
 # A Windows wheel notch reports delta 120; CustomTkinter's own handler turns it
 # into `-int(delta / 6)` = 20 px because it pins `yscrollincrement=1`
 # (customtkinter/windows/widgets/ctk_scrollable_frame.py:256-278). Windows moves
@@ -178,9 +264,23 @@ class ScrollFrame(ctk.CTkScrollableFrame):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # v3-03: CTkScrollableFrame hands the scrollbar the BOUND canvas.yview
+        # (ctk_scrollable_frame.py:60-62) and CTkScrollbar issues one `moveto`
+        # per motion event (ctk_scrollbar.py:260-262). A Tk canvas moves its
+        # drawn content at once but its embedded window items only on the next
+        # idle pass, so a fast drag paints the rows at their OLD offsets
+        # (measured: 482 px of lag, exactly the scroll distance). Flush the
+        # window items inside every scroll command. Measured drag frame
+        # 12.8 -> 5.4 ms; the positions are unchanged.
+        self._scrollbar.configure(command=self._scroll_command)
         # A high-resolution wheel/touchpad reports deltas below 120; CTk's own
         # `int(delta / 6)` throws those away entirely.
         self._wheel_remainder = 0
+
+    def _scroll_command(self, *args):
+        """Move the canvas, then settle its window items in the SAME pass."""
+        self._parent_canvas.yview(*args)
+        self._parent_canvas.update_idletasks()
 
     def _mouse_wheel_all(self, event):
         if not sys.platform.startswith("win"):
@@ -201,5 +301,6 @@ class ScrollFrame(ctk.CTkScrollableFrame):
         if self._shift_pressed:
             if canvas.xview() != (0.0, 1.0):
                 canvas.xview("scroll", step, "units")
+                canvas.update_idletasks()
         elif canvas.yview() != (0.0, 1.0):
-            canvas.yview("scroll", step, "units")
+            self._scroll_command("scroll", step, "units")
