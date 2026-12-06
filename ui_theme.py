@@ -62,9 +62,6 @@ MARK_OFF = "#8a9099"
 MARK_ERROR = "#ef5d5d"
 
 # color-mix(state 16%, transparent) over win, per appearance mode.
-ORB_OK = ("#d7f0e5", "#1a332b")
-ORB_WARN = ("#f5ecdb", "#383021")
-ORB_BAD = ("#f5dee0", "#382226")
 
 # The Activity tab's banner and chip tints (v2-02). A `color-mix()` cannot be
 # handed to one CustomTkinter colour, so each is precomputed with the browser's

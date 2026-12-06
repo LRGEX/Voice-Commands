@@ -436,7 +436,7 @@ class StatusWindow:
         self._dirty = True
         self._draining = False
         self._exit_requested = False
-        # The v2 shell (v2-01): the visible tab, the appearance and the breathe.
+        # The v2 shell (v2-01): the visible tab and the appearance.
         self.current_tab = ACTIVITY_TAB
         # The saved theme arrives WITH the settings the controller loads (the
         # window must never resolve the real %APPDATA% path itself); until then
@@ -680,7 +680,7 @@ class StatusWindow:
 
     # ---- the widgets -------------------------------------------------------
     def _build(self):
-        """The v2 frame: header, segmented tabs, body with three panels, footer."""
+        """The v2 frame: header, segmented tabs and the body with three panels."""
         self._assert_main_thread()
         self.root.grid_columnconfigure(0, weight=1)
         self.root.grid_rowconfigure(2, weight=1)      # the body grows
@@ -2649,8 +2649,18 @@ class StatusWindow:
         self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
 
     def _start_reverse_morph(self):
-        """Pause: morph the bars back to the V, then show the still V."""
+        """Pause: morph the bars back to the V, then show the still V.
+
+        Cancel the pending forward job FIRST: overwriting `_anim_job` would
+        leave that chain armed, so a later hide() would keep a timer.
+        """
         self._assert_main_thread()
+        job, self._anim_job = self._anim_job, None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:           # noqa: BLE001 - the job already ran
+                pass
         self._anim_frames = self._unmorph_images()
         self._anim_mode = "reverse"
         self._anim_index = 0

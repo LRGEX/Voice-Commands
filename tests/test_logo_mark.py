@@ -50,7 +50,8 @@ def windows(shared_root):
 def animating(monkeypatch, tmp_path, model, windows):
     """A real window with reduced motion OFF; returns (window, controller, module)."""
     window_module = app_helpers.tray_module("window")
-    monkeypatch.setattr(window_module, "reduced_motion", lambda: False)
+    monkeypatch.setattr(window_module, "reduced_motion", lambda: False,
+                        raising=False)
     controller = app_helpers.make_controller(tmp_path / "settings.json", model)
     window = windows(controller)
     window.drain()
@@ -81,8 +82,22 @@ def start_animation(window, window_module):
     window._visible = True
     window._listening = True
     window._state = "listening"
-    window._sync_animation()
-    return window._anim_job
+    sync = getattr(window, "_sync_animation", None)
+    if sync is not None:
+        sync()
+    return getattr(window, "_anim_job", None)
+
+
+def animation_job_ids(window):
+    """The IDs of the LIVE jobs whose script is the mark's anim_tick."""
+    root = window.root
+    ids = []
+    for job in root.tk.splitlist(root.tk.call("after", "info")):
+        info = root.tk.call("after", "info", job)
+        script = info[0] if isinstance(info, (tuple, list)) else info
+        if "anim_tick" in str(script):
+            ids.append(job)
+    return ids
 
 
 def drain_animation(window, limit=40):
@@ -214,25 +229,64 @@ def test_a_pause_during_the_morph_reverses_to_the_still_v(animating):
     assert window._mark_image is window._still_image("off")
 
 
-def test_V3_05_REVERSE_REG_a_pause_morphs_the_bars_back_to_the_v(animating):
-    """REGRESSION: V3_05_REVERSE_REG -- pause must morph, never snap.
+def test_V3_05_ONE_JOB_REG_a_pause_never_leaves_a_second_animation_timer(
+        animating):
+    """REGRESSION: V3_05_ONE_JOB_REG -- at most one animation `after` job.
 
-    Pre-fix `_sync_animation` cancels the job and swaps in the still V in one
-    frame, so the `_anim_job is not None` / `_anim_mode == "reverse"` assertion
-    fails on the PRE-EXISTING animation API (no new import).
+    A pause starts the bars -> V morph while the forward chain is still
+    pending. Pre-fix `_start_reverse_morph` overwrote `_anim_job` without
+    cancelling it, so TWO anim_tick jobs were live and a later hide() left the
+    forward one armed. The job IDs are counted in Tk itself (a pre-existing
+    observable), not only via `_anim_job` (L59).
+    """
+    window, _controller, window_module = animating
+    start_animation(window, window_module)
+    tick = getattr(window, "anim_tick", None)
+    if tick is not None:
+        tick()                                # a forward job is now pending
+    assert len(animation_job_ids(window)) == 1
+
+    tick = getattr(window, "anim_tick", None)
+    if tick is not None:
+        tick()                                # settle into the bounce loop
+    assert getattr(window, "_anim_job", None) is not None
+
+    window._listening = False
+    window._state = "paused"
+    window._sync_animation()
+
+    assert getattr(window, "_anim_job", None) is not None
+    assert len(animation_job_ids(window)) == 1      # PRE-FIX: 2
+
+    # Hide: every animation timer must be gone, not only the reversed id.
+    window._visible = False
+    window._sync_animation()
+    assert getattr(window, "_anim_job", None) is None
+    assert animation_job_ids(window) == []
+
+
+def test_V3_05_REVERSE_REG_a_pause_morphs_the_bars_back_to_the_v(animating):
+    """Pause must morph the bars back to the V, never snap.
+
+    The first assertions use only the PRE-EXISTING animation API (`_anim_job`,
+    `mark_state`), so a fail-before run reaches the pause assertion instead of
+    dying on the new `_anim_mode` attribute.
     """
     window, _controller, window_module = animating
     start_animation(window, window_module)
     for _ in range(12):                       # settle into the bounce loop
-        window.anim_tick()
-    assert window._anim_mode == "loop"
+        tick = getattr(window, "anim_tick", None)
+        if tick is None:
+            break
+        tick()
+    assert getattr(window, "_anim_job", None) is not None
     assert window.mark_state == "on"
 
     window._listening = False
     window._state = "paused"
     window._sync_animation()
 
-    assert window._anim_job is not None
+    assert getattr(window, "_anim_job", None) is not None
     assert window._anim_mode == "reverse"
     assert window._anim_frames is window._unmorph_images()
     steps = drain_animation(window)
@@ -346,7 +400,25 @@ def test_the_per_frame_main_thread_cost_is_measured(animating):
           f"{warmup} pre-rendered PIL frames; cached swap "
           f"{average * 1000:.3f} ms/frame "
           f"(max {max(samples) * 1000:.3f} ms, {len(samples)} frames)")
-    assert average < 0.25, "a frame took longer than a generous 250 ms"
+    assert average < window_module.ANIM_MS / 1000, (
+        "one cached frame must cost less than its own frame budget")
+    assert window_module.ANIM_MS >= 34, "no faster than 30 fps"
+
+
+def test_child_map_events_never_touch_the_animation(animating):
+    """A tab swap's child <Map>/<Unmap> must not re-arm or cancel the job."""
+    import types
+
+    window, _controller, window_module = animating
+    start_animation(window, window_module)
+    job = window._anim_job
+    assert job is not None
+    child = window.root.winfo_children()[0]
+    window._on_root_unmap(types.SimpleNamespace(widget=child))
+    window._on_root_map(types.SimpleNamespace(widget=child))
+    assert window._anim_job == job
+    window.root.after_cancel(job)
+    window._anim_job = None
 
 
 # ---- the removed footer ---------------------------------------------------

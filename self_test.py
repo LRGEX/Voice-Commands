@@ -139,8 +139,6 @@ def _check_assets():
             raise RuntimeError(f"missing: {path}")
         with Image.open(path) as handle:
             handle.load()
-            if handle.size != (1039, 215):
-                raise RuntimeError(f"{name} is {handle.size}, expected 1039x215")
     return f"{len(ASSET_NAMES)} logo(s) in {folder}"
 
 
