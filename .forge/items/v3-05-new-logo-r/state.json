@@ -1,0 +1,162 @@
+{
+  "state": "escalated",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 1
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T21:43:24.545Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T21:43:24.546Z",
+      "from": "queued",
+      "to": "queued",
+      "why": "pre-fix base 252c5ba4 (escalated/v3-05-new-logo)"
+    },
+    {
+      "ts": "2026-12-06T21:43:24.550Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T21:43:24.638Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator f91ea3b2ae62843f802f669bd860122af3a77360"
+    },
+    {
+      "ts": "2026-12-06T21:43:24.646Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:43:24.649Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline c0e2f8165cf87029aad69746b2b01fafa1ef7ecf3fd41f802b93ea9ee7196c47"
+    },
+    {
+      "ts": "2026-12-06T21:47:57.254Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-06T21:48:22.461Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user 2026-12-06 I35: design/Listening mode animation-html.zip (`Listening.dc.html`, mark \"E · Solid key\") — \"ok E and the animation in the window mode only\". The tray icon stays STILL (grey paused / green listening); the animation runs only in the window, only while it is visible. FOLD (user I36, screenshot): remove the window footer (\"Offline · nothing leaves this PC\" / \"Close hides to tray\") — \"not needed\"."
+    },
+    {
+      "ts": "2026-12-06T21:48:22.463Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-06T21:48:22.497Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder f91ea3b2ae62843f802f669bd860122af3a77360"
+    },
+    {
+      "ts": "2026-12-06T21:48:22.535Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:48:22.538Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline c0e2f8165cf87029aad69746b2b01fafa1ef7ecf3fd41f802b93ea9ee7196c47"
+    },
+    {
+      "ts": "2026-12-06T21:59:17.065Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built f91ea3b2ae62843f802f669bd860122af3a77360..6b019278305d7c7906e12e82c4070b6aad721382 (fail-before ok (base 252c5ba4 = PRE-FIX))"
+    },
+    {
+      "ts": "2026-12-06T21:59:17.271Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 6b019278305d7c7906e12e82c4070b6aad721382"
+    },
+    {
+      "ts": "2026-12-06T21:59:17.279Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:59:17.282Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline c0e2f8165cf87029aad69746b2b01fafa1ef7ecf3fd41f802b93ea9ee7196c47"
+    },
+    {
+      "ts": "2026-12-06T22:02:57.632Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 6b019278305d7c7906e12e82c4070b6aad721382"
+    },
+    {
+      "ts": "2026-12-06T22:02:57.641Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T22:02:57.644Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline c0e2f8165cf87029aad69746b2b01fafa1ef7ecf3fd41f802b93ea9ee7196c47"
+    },
+    {
+      "ts": "2026-12-06T22:07:44.957Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: major — the OFF mark's two V arms have no pixel probe; a dot-only `OFF_STROKES` mutation passes every mark/tray/UI test, though the item requires inside-the-V cut-out probes."
+    },
+    {
+      "ts": "2026-12-06T22:07:44.958Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-06T22:07:44.991Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 6b019278305d7c7906e12e82c4070b6aad721382"
+    },
+    {
+      "ts": "2026-12-06T22:07:45.025Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 07-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T22:07:45.027Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline c0e2f8165cf87029aad69746b2b01fafa1ef7ecf3fd41f802b93ea9ee7196c47"
+    },
+    {
+      "ts": "2026-12-06T22:17:57.354Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "test cannot fail (REGRESSION-CMD passed at the pre-fix commit 252c5ba4)"
+    }
+  ],
+  "preFixSha": "252c5ba49d40a214754e35cb58248bdadbcda078"
+}
