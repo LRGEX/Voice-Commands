@@ -11,6 +11,8 @@ Space/Enter/Tab/Esc get their names, a single letter is uppercased and `f1`-`f12
 become `F1`-`F12`; anything else is shown as written.
 """
 
+import sys
+
 import customtkinter as ctk
 
 import ui_theme
@@ -161,3 +163,31 @@ def chip(parent, text, token):
                         fg_color=ui_theme.CHIP_BG[token],
                         text_color=ui_theme.TOKENS[token],
                         font=ui_theme.font(11, "bold"))
+
+
+# A Windows wheel notch reports delta 120; CustomTkinter's own handler turns it
+# into `-int(delta / 6)` = 20 px because it pins `yscrollincrement=1`
+# (customtkinter/windows/widgets/ctk_scrollable_frame.py:256-278). Windows moves
+# three lines per notch; 48 px keeps CTk's canvas and only widens that step.
+# Measured on the 1606 px Recent list: 20 px/notch = 50 notches, 48 px = 21.
+SCROLL_STEP_PX = 48
+
+
+class ScrollFrame(ctk.CTkScrollableFrame):
+    """A CTkScrollableFrame whose Windows wheel step is an OS-like 3 lines."""
+
+    def _mouse_wheel_all(self, event):
+        if not sys.platform.startswith("win"):
+            super()._mouse_wheel_all(event)
+            return
+        if not self._check_if_valid_scroll(event.widget):
+            return
+        step = -int(event.delta / 120 * SCROLL_STEP_PX)
+        if not step:
+            return
+        canvas = self._parent_canvas
+        if self._shift_pressed:
+            if canvas.xview() != (0.0, 1.0):
+                canvas.xview("scroll", step, "units")
+        elif canvas.yview() != (0.0, 1.0):
+            canvas.yview("scroll", step, "units")

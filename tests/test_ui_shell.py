@@ -320,7 +320,10 @@ def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
         assert window.header_title.cget("text_color") == tokens.TEXT
         assert window.header_subtitle.cget("text_color") == tokens.MUTED
         assert window.header_subtitle.cget("font").cget("size") == tokens.FONT_SUB
-        assert window.listening_switch.cget("progress_color") == tokens.ACCENT
+        # v3-01 fold I24: the switch's ON track uses the readable SWITCH_ON
+        # token; ACCENT itself (buttons/text) is unchanged.
+        assert window.listening_switch.cget("progress_color") == tokens.SWITCH_ON
+        assert tokens.ACCENT == ("#4c9eff", "#4c9eff")
         assert window.theme_selector.cget("fg_color") == tokens.SURFACE_2
         assert window.theme_selector.cget("selected_color") == tokens.SURFACE_3
         assert window.theme_selector.cget("corner_radius") == tokens.RADIUS_S
