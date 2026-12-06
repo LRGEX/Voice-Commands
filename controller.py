@@ -111,6 +111,11 @@ class AppController:
         self.commands = ()
         self.settings = None         # the commands editor's base, loaded lazily
         self.settings_errors = []
+        # v3-01: the config the RUNNING run started with (never `self.settings`,
+        # which an apply overwrites even when its restart failed), and whether a
+        # failed restart is still waiting for a run to become free.
+        self._started_settings = None
+        self._restart_pending = False
         self.history = collections.deque(maxlen=HISTORY_SIZE)
         # "Start with Windows" (v1-03). Nothing is read here: refresh_autostart()
         # reads the Run key once the app starts, so building a controller never
@@ -313,6 +318,8 @@ class AppController:
             self.settings = config
             self.settings_errors = list(errors)
             self.sound_on_trigger = bool(config.sound_on_trigger)
+            self._started_settings = config
+            self._restart_pending = False
         thread.start()
         return True
 
@@ -331,7 +338,9 @@ class AppController:
         most one listener thread exists at any time.
         """
         with self._toggle_lock:
-            return self._stop_locked()
+            stopped = self._stop_locked()
+            self._restart_pending = False    # the user asked for paused
+        return stopped
 
     def _stop_locked(self):
         """stop_listener's body: the caller holds _toggle_lock."""
@@ -541,14 +550,28 @@ class AppController:
                 return self._model
             raise RuntimeError(f"{model_path}: {self._model_error}")
 
+    @staticmethod
+    def _restart_fields(config):
+        """What build_listener hands the run: commands, mic_device, model_path.
+
+        build_listener (controller.py:55-60) passes exactly those three to
+        Listener.__init__ (listener.py:248-258). A change to anything else
+        (theme, sound_on_trigger) is UI-only and must not stop/start the run.
+        """
+        if config is None:
+            return None
+        return (tuple(config.commands), config.mic_device, config.model_path)
+
     def apply_settings(self, new_settings):
         """Save the editor's settings and restart the listener with them.
 
-        (ok, message). One _toggle_lock section: save, then _stop_locked, then
-        _start_locked, so no other start/stop can interleave. A refused stop
-        keeps the old run registered and reports RESTART_MESSAGE: a second
-        listener would press the same hotkey twice. While paused the file is
-        saved and the next start uses it. _notify() runs after the lock (L19).
+        (ok, message). One _toggle_lock section: save, then (only when a field
+        the listener reads changed) _stop_locked + _start_locked, so no other
+        start/stop can interleave. A refused stop keeps the old run registered
+        and reports RESTART_MESSAGE: a second listener would press the same
+        hotkey twice. While paused the file is saved and the next start uses it;
+        a retry after a failed restart still starts once the old run is gone.
+        _notify() runs after the lock (L19).
         """
         with self._toggle_lock:
             if self._closed:
@@ -564,6 +587,10 @@ class AppController:
                 # keeps pressing the OLD hotkeys while the apply says success.
                 stale = (not listening and self._listener_thread is not None
                          and self._listener_thread.is_alive())
+                # Compare against what the RUNNING run started with: `settings`
+                # is overwritten below even when the restart then fails.
+                restart = (self._restart_fields(new_settings)
+                           != self._restart_fields(self._started_settings))
                 self.settings = new_settings
                 self.settings_errors = []
                 self.sound_on_trigger = bool(new_settings.sound_on_trigger)
@@ -571,10 +598,24 @@ class AppController:
                 # (gate: the Status tab agrees with the file after every apply).
                 self.commands = _command_rows(new_settings.commands)
             failed = False
-            if listening or stale:
+            if listening and restart:
+                if not self._stop_locked():
+                    self._restart_pending = True
+                    failed = True
+                elif not self._start_locked(new_settings):
+                    self._restart_pending = True
+                    failed = True
+            elif stale:
+                # Always stop a stale run, whatever the diff (gate 1 note 1).
                 if not self._stop_locked():
                     failed = True
-                elif listening and not self._start_locked(new_settings):
+                elif restart and self._restart_pending:
+                    if not self._start_locked(new_settings):
+                        failed = True
+            elif restart and self._restart_pending:
+                # The failed restart's run ended on its own: retrying the same
+                # settings must start a run, not claim what does not listen.
+                if not self._start_locked(new_settings):
                     failed = True
         self._notify()
         return (False, RESTART_MESSAGE) if failed else (True, None)

@@ -38,6 +38,13 @@ MUTED = ("#5d6573", "#9ba2ae")
 FAINT = ("#8a919c", "#6b7280")
 ACCENT = ("#4c9eff", "#4c9eff")
 ACCENT_2 = ("#3a86e8", "#3a86e8")
+# Switch tracks (v3-01, user I24): the design's white knob on surface-3 is only
+# 1.22:1 against a light card. These tracks keep the white knob and the accent
+# on-state and reach WCAG's 3:1 non-text minimum in BOTH modes (measured from
+# the real widgets: light knob/off 3.76, off/card 3.76, off/win 3.51, knob/on
+# 3.65; dark knob/off 4.83, off/card 3.41, off/win 3.71, knob/on 3.65).
+SWITCH_OFF = ("#7c8494", "#6b7280")
+SWITCH_ON = ACCENT_2
 OK = ("#35c97a", "#35c97a")
 WARN = ("#f2b13e", "#f2b13e")
 BAD = ("#ef5d5d", "#ef5d5d")
