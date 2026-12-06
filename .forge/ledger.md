@@ -124,7 +124,7 @@
 
 ## Next action
 HANDOFF (2026-12-06 15:50):
-0. USER PAUSE ("pause after v3-02"): do NOT start any item until the user says "continue". Check this first in a new session.
+0. USER PAUSE released 2026-12-06 (user: "Continue").
 1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
    Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
 2. On "continue": run v3-02b-slow-tests, then v3-03-window-polish (both = items 1-2 of the DeepSeek cost experiment, I29).
