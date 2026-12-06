@@ -33,6 +33,16 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - Timing checks: same-run ratios or Event barriers, never fixed ms. Time tests serially; xdist is not used (~11 %, v3-02).
 - Most suite time is real model loads and windows; v3-00 / v3-02b found little else.
 
+## Web research (Architect session; user 2026-10-26)
+- Purpose: save usage. Do not search the web yourself; delegate to a `pi` one-shot in the background, cwd = the session scratchpad:
+  `timeout 900 pi -p --no-session --no-context-files --tools web_search,web_fetch -- "<task>" > report.md 2> stderr.log`.
+- The prompt demands markdown, max N lines, short sentences, a source URL per claim, primary sources first, 2+ sources for key
+  claims, uncertain claims marked, and a "Gaps: not found" section. Cap it at ~12 searches/fetches: a broad run once hung 2+ h with
+  no output (text mode prints only at the end). Split a broad topic into narrow parallel runs; no result after the timeout -> rerun narrower.
+- After the run: read the report, spot-check the claims a decision rests on, and save the report into the project when it matters there.
+- Machine requirement: `pi` with the pi-tools extension (`web_search`, `web_fetch`); a `builtin:mcp` warning on stderr is harmless.
+- Exception: this project's forge-runner roles do their own work; this rule is for the Architect session itself.
+
 ## How the user wants you to work
 - Do the work yourself; don't hand him steps.
 - Before each action, say very briefly what you're about to do and ask permission.
