@@ -45,6 +45,11 @@ ACCENT_2 = ("#3a86e8", "#3a86e8")
 # 3.65; dark knob/off 4.83, off/card 3.41, off/win 3.71, knob/on 3.65).
 SWITCH_OFF = ("#7c8494", "#6b7280")
 SWITCH_ON = ACCENT_2
+# The inset knob (v3-04): white in both themes, as measured against the ring it
+# now sits on -- knob/track 3.76 light-off, 4.83 dark-off, 3.65 on; ring/card
+# 3.76, 3.41, 3.65 (dark-on 4.52). The design's #c9ced8 off knob is only 2.38:1
+# against SWITCH_OFF, so white stays in both states.
+SWITCH_KNOB = ("#ffffff", "#ffffff")
 OK = ("#35c97a", "#35c97a")
 WARN = ("#f2b13e", "#f2b13e")
 BAD = ("#ef5d5d", "#ef5d5d")

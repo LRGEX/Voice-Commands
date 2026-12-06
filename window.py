@@ -621,16 +621,16 @@ class StatusWindow:
                                             text_color=ui_theme.MUTED)
         self.header_subtitle.grid(row=1, column=1, sticky="w")
         # The design's .switch: 44 x 24, the switch tracks when off/on (v3-01:
-        # readable in both themes), white knob.
-        self.listening_switch = ctk.CTkSwitch(header, text="",
-                                              width=44, switch_width=44,
-                                              switch_height=24, corner_radius=12,
-                                              border_width=0,
-                                              fg_color=ui_theme.SWITCH_OFF,
-                                              progress_color=ui_theme.SWITCH_ON,
-                                              button_color="#ffffff",
-                                              button_hover_color="#ffffff",
-                                              command=self._on_switch)
+        # readable in both themes), white knob. v3-04: widgets.Switch insets the
+        # knob by 3 px and keeps a ring of TRACK colour around it in every state.
+        self.listening_switch = widgets.Switch(
+            header, text="", width=44, switch_width=44,
+            switch_height=24, corner_radius=12, border_width=0,
+            fg_color=ui_theme.SWITCH_OFF,
+            progress_color=ui_theme.SWITCH_ON,
+            button_color=ui_theme.SWITCH_KNOB,
+            button_hover_color=ui_theme.SWITCH_KNOB,
+            command=self._on_switch)
         self.listening_switch.grid(row=0, column=2, rowspan=2, sticky="e")
 
     def _build_tabs(self, parent):
@@ -954,11 +954,12 @@ class StatusWindow:
         # at python.exe + app.py); the reason label says why.
         autostart_row = self._setting_row(general, 1, AUTOSTART_TITLE,
                                           AUTOSTART_SUBTITLE, key="autostart")
-        self.autostart_switch = ctk.CTkSwitch(
+        self.autostart_switch = widgets.Switch(
             autostart_row, text="", width=44, switch_width=44,
             switch_height=24, corner_radius=12, border_width=0,
             fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
-            button_color="#ffffff", button_hover_color="#ffffff",
+            button_color=ui_theme.SWITCH_KNOB,
+            button_hover_color=ui_theme.SWITCH_KNOB,
             command=self._on_autostart_switch)
         self.autostart_switch.grid(row=0, column=1, rowspan=2, sticky="e",
                                    padx=(12, 0))
@@ -973,11 +974,12 @@ class StatusWindow:
         # by the controller on `vcv-sound`, never by the window.
         sound_row = self._setting_row(general, 4, SOUND_TITLE, SOUND_SUBTITLE,
                                       key="sound")
-        self.sound_switch = ctk.CTkSwitch(
+        self.sound_switch = widgets.Switch(
             sound_row, text="", width=44, switch_width=44,
             switch_height=24, corner_radius=12, border_width=0,
             fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
-            button_color="#ffffff", button_hover_color="#ffffff",
+            button_color=ui_theme.SWITCH_KNOB,
+            button_hover_color=ui_theme.SWITCH_KNOB,
             command=self._on_sound_switch)
         self.sound_switch.grid(row=0, column=1, rowspan=2, sticky="e",
                                padx=(12, 0))

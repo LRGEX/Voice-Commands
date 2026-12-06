@@ -29,6 +29,57 @@ CHIP_HEIGHT = 20         # design: .chip 2px 8px padding at font-size 11
 CHIP_RADIUS = 10
 CHIP_FONT_SIZE = 11
 
+# The design's .switch (design/ui-v2.html:66-70): a 3 px track-coloured gap
+# between the knob and the track's edge. The knob is drawn by CTkSwitch as two
+# anti-aliased font circles (`slider_oval_1_a`/`_b`, draw_engine.py:942-947);
+# its radius must be reduced after every draw to make that gap.
+SWITCH_KNOB_GAP = 3
+
+
+class Switch(ctk.CTkSwitch):
+    """A CTkSwitch whose knob is the design's inset knob (v3-04).
+
+    MEASURED on customtkinter 6.0.0: `CTkSwitch._draw` passes
+    `_corner_radius` as the knob's `button_corner_radius` (ctk_switch.py:209,
+    :217), and `draw_engine.py:996-997` centres the two circle halves at
+    y=`button_corner_radius`, so the knob is ALWAYS `switch_height` tall and
+    `border_width` only shrinks `inner_parts` (the track), never the knob
+    (ctk_switch.py:224-231). The knob is therefore shrunk here, after the
+    base's draw, by setting the aa-circle radius through `CTkCanvas.coords`
+    (ctk_canvas.py:82-95: the radius is the item's font size / 2).
+
+    `_apply_widget_scaling` (scaling_base_class.py:65-72) keeps the radius an
+    int, as CTkCanvas's radius->glyph table requires (ctk_canvas.py:65-72).
+    Every path that changes the state or the appearance goes through `_draw`
+    (ctk_switch.py:406-408 `set`, :419-422 `select`/`deselect`; theme and
+    scaling: ctk_base_class.py:220-222), so the ring follows clicks,
+    programmatic selects, reverts and a theme switch.
+
+    The geometry assumes the design's track: `switch_height == 2 *
+    corner_radius` (44 x 24, r12 here). With `border_width=0` the canvas IS
+    the track's outer outline.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        assert self._switch_height == 2 * self._corner_radius, (
+            "the inset knob assumes switch_height == 2 * corner_radius")
+
+    def _draw(self, no_color_updates=False):
+        super()._draw(no_color_updates)
+        radius = self._apply_widget_scaling(
+            self._corner_radius - SWITCH_KNOB_GAP)
+        for tag in ("slider_oval_1_a", "slider_oval_1_b"):
+            coords = self._canvas.coords(tag)
+            self._canvas.coords(tag, coords[0], coords[1], radius)
+        # In the OFF state CTk still paints the full accent circle under the
+        # knob (`progress_parts`); the full-height knob used to hide it. With
+        # the smaller knob it would show as a blue halo, so it follows the
+        # checked state. Only the item's `state` changes, never its fill, so
+        # CTk's colour invariant (ctk_switch.py:222) still holds.
+        self._canvas.itemconfig(
+            "progress_parts", state="normal" if self._check_state else "hidden")
+
 
 def pretty_key(key):
     """The keycap label for one part of a hotkey ("c" -> "C", "f1" -> "F1")."""
