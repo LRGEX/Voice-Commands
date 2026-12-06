@@ -57,6 +57,8 @@
 - I29 2026-12-06 user: DeepSeek cost "accumulated to a lot"; "approving is what matters" (judge by approvals). Architect measured (pi session logs, provider-reported cost): $5.14 total for 145 role runs / 5,050 calls — auditor 44 %, builder 40 %, investigator 17 %; reasoning = 72 % of output tokens but ~36 % of cost; input+cache 49 %. Correction rounds double an item's cost (first-pass $0.04-0.30, 1-2 rounds $0.30-0.45, v3-01 escalation $0.79). The earlier "80 %" was the TIME share of one 2026-12-04 test call (56/65 s), not cost. "Approved": thinking investigator high / builder medium / auditor medium + a 3-item measurement (see Standing rules "DeepSeek cost experiment").
 - I30 2026-12-06 user "A approved": v3-02 (pytest-xdist) DROPPED (xdist ~11 %, adds load flakes; pytest-xdist stays installed, unused); instead v3-02b-slow-tests (test hygiene, TEST-ONLY, tier 1, small measure budget). Pause still holds until "continue".
 - I31 2026-12-06 user "ok accepted and we should set the max": v3-02b accepted as is (small gain); `testHygiene.maxSuiteSec` 240 → 320 (measured 264 s + 20 %; this PC measured the same suite at 197 s on 2026-12-06 morning and 274 s in the afternoon — load varies).
+- I32 2026-12-06 user "approved": a short "## Test hygiene" section in CLAUDE.md (4 lines, "without bloating it") — added.
+- I33 2026-12-06 user "A approved": v3-03 escalated (fail-before after-run failed at the builder commit e567dfe with old-code behaviour; the same command passes there in a fresh worktree and in the main checkout — cause unproven, HYPOTHESIS stale __pycache__; runner inbox note) → `forge rerun` → v3-03-window-polish-r (reuse e567dfe; no PRE-FIX: the record code is not the pre-fix).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -128,7 +130,7 @@ HANDOFF (2026-12-06 15:50):
 0. USER PAUSE released 2026-12-06 (user: "Continue").
 1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
    Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
-2. DONE v3-02b (accepted first pass). Next: v3-03-window-polish (cost experiment item 2 of 3).
+2. DONE v3-02b (accepted first pass). v3-03 ESCALATED (runner check anomaly, I33) → run v3-03-window-polish-r (cost experiment item 2 of 3; count v3-03 + -r together).
 3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
 
 ## Metrics
@@ -158,3 +160,4 @@ HANDOFF (2026-12-06 15:50):
 - 2026-12-06 · v3-01-window-responsiveness(-r) · 305 pass + 2 slow skipped (197 s) · ~3 h 08 min wall (escalated after 3 REJECT rounds ~2 h 19 min + re-run ~48 min) · gates Opus G1 $0.78 (orig) + re-run G1 $0.49 + G2 $0.50 · scroll 20→48 px/notch, theme titlebar 561→187 ms + no listener restart, switch contrast ≥3:1, open flash removed (paint time unchanged).
 - 2026-12-06 · v3-02-parallel-tests · ESCALATED (investigator timeout 3x1750 s, no result) · ~1 h 27 min lost · no gates run · Architect item error (measure plan too large for the role limit).
 - 2026-12-06 · v3-02b-slow-tests · 305 pass + 2 slow skipped · suite 274 → 261 s (runner total 264 s) · ~28 min wall · gates Opus G1 $0.50 + G2 $0.48 · first-pass accept · DeepSeek $0.056 (3 runs, 76 calls) — COST EXPERIMENT item 1/3 (auditor medium): first pass, 0 rounds; similar past item v3-00 (test hygiene, auditor high) $0.181.
+- 2026-12-06 · v3-03-window-polish · ESCALATED at fail-before (runner after-run anomaly, code OK on re-check) · ~27 min wall · gate G1 only · re-run v3-03-window-polish-r.

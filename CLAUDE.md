@@ -27,6 +27,12 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - INSTALLED APP: 2.1.0 setup built from dev (2026-12-06, by the Architect, silent per-user; released 2.1.0 = GitHub Release v2.1.0, see BUILD.md "Release"): `%LOCALAPPDATA%\Programs\VoiceCommands\VoiceCommands.exe`, Start-menu "Voice Commands", Apps & features entry (unins000.exe), Run value on. UPDATE = `py -3 build_installer.py`, then run the new setup (it quits the app with `--quit` first). UNINSTALL = Apps & features.
 - Never run two listeners at once. The single-instance mutex blocks a second app instance.
 
+## Test hygiene
+- Measure suite TIME, not test count. `forge status` says `test hygiene due` above `testHygiene.maxSuiteSec` (320 s): write a hygiene item or raise the limit.
+- Hygiene item: `SYMPTOM: test hygiene …`, `TEST-ONLY: true`, tier 1-2 (Opus gates). Remove a test only with a mutation proof; never a REGRESSION test without one.
+- Timing checks: same-run ratios or Event barriers, never fixed ms. Time tests serially; xdist is not used (~11 %, v3-02).
+- Most suite time is real model loads and windows; v3-00 / v3-02b found little else.
+
 ## How the user wants you to work
 - Do the work yourself; don't hand him steps.
 - Before each action, say very briefly what you're about to do and ask permission.
