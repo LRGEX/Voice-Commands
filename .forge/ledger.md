@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v3.0 items done (v3-00, v3-01-r, v3-02b, v3-03-r accepted; v3-02 dropped). Next: v3.CP (install with user OK, user check). Released: 2.1.0; installed: v3-01 build. Suite 310 pass + 2 slow skipped (runner 261 s).
+- 2026-12-06: v3.0 items done (v3-00, v3-01-r, v3-02b, v3-03-r accepted; v3-02 dropped). Next: v3.CP (install with user OK, user check). Released: 2.1.0; INSTALLED: v3-03-r build (dev d190353, version 2.1.0) 2026-12-06 22:45 local, user "approve"; self-test ok. Suite 310 pass + 2 slow skipped (runner 261 s).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -130,7 +130,7 @@ HANDOFF (2026-12-06 15:50):
 0. USER PAUSE released 2026-12-06 (user: "Continue").
 1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
    Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
-2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). Next: v3.CP — user OK to install the build; user judges the window. Cost experiment: 1 more item.
+2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). Next: v3.CP — build installed; the user judges the window (knob in light mode, fast scrollbar drag, theme switch). Cost experiment: 1 more item.
 3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
 
 ## Metrics
