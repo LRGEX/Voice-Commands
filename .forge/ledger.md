@@ -117,7 +117,7 @@
 ## Next action
 HANDOFF (2026-12-06, after release v2.1.0):
 1. DONE planning (I22). Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
-2. v3.0 approved (I22): DONE v3-00 (accepted; timing budgets machine-independent, release.yml --deselect removed). Next: v3-01 (+ folds I24, I25), then v3-02-parallel-tests (I26).
+2. v3.0 approved (I22): DONE v3-00 (accepted; timing budgets machine-independent, release.yml --deselect removed). v3-01 ESCALATED 2026-12-06 05:34Z (3 audit REJECTs, converging: rounds fixed minimised-restore, vacuous titlebar test, leaked dispatcher; last = the CTk header flag skips the constructor withdraw → opaque on-screen map during _build). Record branch escalated/v3-01-window-responsiveness; cause: builder defect chain, not an Architect item error. Re-run v3-01-window-responsiveness-r (PRE-FIX record branch, open findings listed). Then v3-02-parallel-tests (I26).
 3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
 
 ## Metrics
