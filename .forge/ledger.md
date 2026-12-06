@@ -45,6 +45,7 @@
 - I19 2026-12-06 user: "an ever growing set of tests is not the way to go" + "prune run should be a full run with gates … so it gets opus judgment" + likes a toggle setting. Verdict: accept. Project item v2-09-test-hygiene (renamed v3-00-test-hygiene, I22) = TIER 1 (Opus gates), after the release (first item of the next plan): measure durations, fold duplicates (parametrize), remove only with mutation proof, keep every REG test; metric = suite wall time + test lines. Forge inbox: 2 bullets (test-growth + amendment: `testHygiene.every` toggle, never tier 0).
 - I21 2026-12-06 user, checkpoint v2.1.CP: "all works and realease" — in-game test passed (clips, cue, meter, Test button); release approved: main created from dev, tag v2.1.0 → release.yml.
 - I22 2026-12-06 user, after the Architect's feature list (v3.0 quality · v3.1 app filter + pause hotkey · v3.2 more actions · v3.3 per-command switch + import/export): "v3.0 for now" — v3.0 = test hygiene + window responsiveness. v3.1-v3.3 are proposals only (not approved).
+- I23 2026-12-06 user on responsiveness: "switching is kinda fine, clicking is fine, scrolling is slow, opening window from tray has visual white glitches and slow kinda" → v3-01 scope = scroll + open from tray.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -114,7 +115,7 @@
 ## Next action
 HANDOFF (2026-12-06, after release v2.1.0):
 1. DONE planning (I22). Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
-2. v3.0 approved (I22): run v3-00-test-hygiene, then v3-01-window-responsiveness. Ask the user what feels slow before v3-01.
+2. v3.0 approved (I22): run v3-00-test-hygiene, then v3-01-window-responsiveness. User answered (I23); v3-01 item written.
 3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
 
 ## Metrics
