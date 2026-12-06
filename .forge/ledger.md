@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v2.1 in progress (v2-05, v2-06, v2-07 accepted; user heard the new cue). INSTALLED: 2.1.0 (2026-12-06 02:52, silent setup, user OK "do it while i am playing"; one process, Apps & features 2.1.0, Run value on, installed self-test ok). Next: user in-game test, then release. Suite 287 pass + 2 slow skipped (277 s). `main` empty.
+- 2026-12-06: v2.1 DONE and RELEASED. GitHub Release v2.1.0 (https://github.com/LRGEX/Voice-Commands/releases/tag/v2.1.0, VoiceCommandsSetup-2.1.0.exe, run 47585334537: 271 pass, 17 skip, 1 deselected, exe self-test ok). `main` = release commit 742c8b4. Installed: 2.1.0. Suite 287 pass + 2 slow skipped locally. No item in flight. Release procedure: BUILD.md "Release".
 
 ## Standing rules
 - Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
@@ -93,7 +93,7 @@
 | v2.7 | item | v2-07-audible-sound | v2.6 | | ~150 ms audible cue + Test button. Tier 1. |
 | v2.8 | release | (Architect) | v2.7 | | version 2.1.0, release.yml, install here (user OK, not while gaming), user in-game test, merge dev → main, tag v2.1.0 → GitHub Release. |
 | v2.9 | item | v2-09-test-hygiene | v2.1.CP | | first item of the next plan: durations, fold duplicates, remove only with mutation proof, keep REG tests, fix the load-dependent mic-picker Refresh budget. Tier 1 (Opus gates, user I19). |
-| v2.1.CP | checkpoint | | v2.8 | | USER: hear the new cue, see the smooth meter, clips still trigger in game. |
+| v2.1.CP | checkpoint | | v2.8 | done | USER: hear the new cue, see the smooth meter, clips still trigger in game. |
 
 ## Backlog
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
@@ -106,11 +106,10 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (user 2026-12-05 I17/I18: "approved as a new item and run fully"; user is gaming — no install meanwhile):
-1. DONE v2-06-smooth-meter (accepted; Architect mutation check, no leak).
-2. DONE v2-07-audible-sound (accepted, first pass).
-3. DONE (a) ear check ("i heard it"), (b)+(c) version 2.1.0, release.yml added, setup built (62 MB), exe self-test ok, installed + verified. REMAINING: (a) Architect plays the new cue once, user confirms by ear; (b) user OK to install (the setup quits the running app — never while the user plays); (c) set version.py 2.1.0, add .github/workflows/release.yml (draft: .forge/drafts/release.yml), build + install + verify, user in-game test; (d) merge dev → main (no force), push tag v2.1.0 → GitHub builds and publishes the release.
-4. After that: a planning session for the app's future features (user).
+HANDOFF (2026-12-06, after release v2.1.0):
+1. Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
+2. v2-09-test-hygiene (tier 1, Opus gates; roadmap v2.9): first item of the next plan; it also removes the release.yml `--deselect` once timing budgets are machine-independent.
+3. Optional: make `main` the GitHub default branch (today `dev`) — needs the user's OK.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).

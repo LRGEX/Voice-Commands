@@ -134,6 +134,29 @@ dist\VoiceCommandsSetup-2.0.0.exe         the installer (~62 MB, ~45 s to compil
   user's real Run values, Apps & features entries, Start-menu folder and settings
   folder are unchanged.
 
+## Release (GitHub Releases)
+
+A release is made ONLY when the user says "release" after an in-game test. There is no
+CI on normal pushes: tests run locally in every forge item.
+
+1. Set the new number in `version.py` (MAJOR.MINOR.PATCH: fix = 2.1.1, features = 2.2.0,
+   big change = 3.0.0).
+2. Local check: `py -3 build_installer.py`, run the exe `--self-test`, install the setup,
+   the user tests in game.
+3. Bring `main` up to `dev` (`git merge --ff-only dev`; never force).
+4. Tag `main`: `git tag -a v<version> -m "Voice Commands <version>"` and push the tag.
+5. GitHub runs `.github/workflows/release.yml` (tag pushes only): tag == `version.py`, full
+   tests, build exe + setup, exe self-test, then a GitHub Release with
+   `VoiceCommandsSetup-<version>.exe` attached and generated notes. Any failure publishes
+   nothing.
+6. Watch it: `gh run watch <id> --exit-status`; check `gh release view v<version>`.
+7. A failed run with no release: fix, then move the unused tag to the fixed `main` commit
+   (delete the tag locally and on origin, tag again, push).
+
+Known CI differences: the CI machine has no audio devices (mic tests skip there) and no git
+identity (the workflow sets one). The 1 ms level-work timing test is deselected in the
+release run until v2-09 makes the timing budgets machine-independent.
+
 ## Why the model is copied, not bundled
 
 PyInstaller's `--add-data` puts files under `_internal\` in a one-folder build,
