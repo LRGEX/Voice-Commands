@@ -32,6 +32,6 @@
     "auditor": "medium"
   },
   "testHygiene": {
-    "maxSuiteSec": 240
+    "maxSuiteSec": 320
   }
 }

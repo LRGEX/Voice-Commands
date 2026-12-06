@@ -137,3 +137,7 @@
 - L52 A rule that applies to a STORED value needs its own up-front error (touched-only messages hide it). Measure a
   char-count ellipsis against real pixel width (CTk scaling 1.25); never derive a test's expected text from the
   constant under test. (v2-03 auditors)
+- L51 Tk keys on Windows: `event_generate` KeyPress reaches only the FOCUS window (tests use a 1x1 off-screen focusable
+  toplevel); state bits Ctrl 0x4, Shift 0x1, Alt 0x20000; Space has `char == " "` — map named keys BEFORE printable
+  chars. CTk widgets own an internal canvas `winfo_children()` does not list; a test helper that discards a window
+  also drops its toplevel bindings. (v2-03)

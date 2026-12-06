@@ -16,10 +16,6 @@
 - L49 numpy is EXCLUDED from the frozen build: listener DSP is stdlib (`array('h')` + `math`, 0.54 ms/chunk). WAV
   fixtures decode ~46x faster than real time: rate caps count audio FRAMES, not wall clock. Since v2-06 the mic
   block is 1600 frames (`MIC_BLOCK_FRAMES`, the level unit, 10/s); 5 are rejoined into the recognizer's 8000-frame chunk. Tk font sizes are integers. (v2-02)
-- L51 Tk keys on Windows: `event_generate` KeyPress reaches only the FOCUS window (tests use a 1x1 off-screen focusable
-  toplevel); state bits Ctrl 0x4, Shift 0x1, Alt 0x20000; Space has `char == " "` — map named keys BEFORE printable
-  chars. CTk widgets own an internal canvas `winfo_children()` does not list; a test helper that discards a window
-  also drops its toplevel bindings. (v2-03)
 - L53 A control that moves tabs carries its ERROR sink with it; an apply path shared by several origins needs an
   explicit origin flag (`closes_form=False` was shared by mic, theme, sound). A widget cached on its SAVED key keeps an
   UNSAVED pick after a failed save: clear the key on failure. (v2-05)
@@ -38,3 +34,5 @@
 - L57 A test that builds its own AppController calls `exit()` in a `finally` (vcv-dispatch outlives the window). An
   instance patch never sees a library's `super().method()`. A skip-restart guard compares against the config the RUNNING
   run started with and clears "pending" on a user pause. Branch on EVERY wm state (normal/iconic/withdrawn/zoomed). (v3-01)
+- L58 Time a test SERIALLY (xdist -n8 inflated tests 3-6x). A stuck-listener test may patch `JOIN_TIMEOUT` to 0.25 s when the
+  run is held on a test Event (restore before cleanup). `window._clear()`'s `gc.collect()` costs ~60 ms per rebuild. (v3-02b)

@@ -35,6 +35,9 @@ WANTED:
 5. Keep: v3-01's open (no flash), the 48 px wheel step, the theme save without listener restart, the meter, tab
    switching, clicks, every existing test.
 
+ARCHITECT NOTE (v3-02b investigator, measured): `window._clear()` calls `gc.collect()` (window.py ~2720), ~60-65 ms on
+every editor/list rebuild — check whether it is on the theme-switch or scroll path before other fixes.
+
 SCOPE: `window.py`, `widgets.py`, `ui_theme.py`, tests.
 
 TESTS (real CustomTkinter on the main thread; a window may be mapped only fully transparent AND off-screen and is always
