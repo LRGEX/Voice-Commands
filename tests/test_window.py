@@ -314,7 +314,7 @@ def test_status_agrees_after_a_listener_ends_on_its_own(tmp_path, model, windows
 
 
 def test_status_agrees_after_an_error(tmp_path, model, windows):
-    """A listener error: red dot, error line, same text everywhere (L19)."""
+    """A listener error: red V mark, error line, same text everywhere (L19)."""
     path = write_settings(tmp_path / "unknown.json", [
         {"phrase": "zorbnic clip that", "hotkey": "alt+c",
          "min_confidence": 0.9, "cooldown_sec": 3}])
@@ -330,8 +330,8 @@ def test_status_agrees_after_an_error(tmp_path, model, windows):
         assert window.status_text == controller.status_text
         assert tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX]
         assert window.status_text.startswith("error: ")
-        ui_theme = app_helpers.tray_module("ui_theme")
-        assert window.orb_colour == ui_theme.ORB_BAD
+        assert window.mark_state == "error"
+        assert window.mark_colour == (239, 93, 93, 255)
     finally:
         tray.stop()
         controller.exit()

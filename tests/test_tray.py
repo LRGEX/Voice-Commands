@@ -30,11 +30,11 @@ def tray(controller):
 
 
 def test_images_are_64_square_and_differ_per_state():
-    """Green, amber and red on the logo's badge -- the icon says its state.
+    """Green, grey and red on the mark's body -- the STILL icon says its state.
 
-    The v2 logo (icons.py) keeps the centre for the dark pill in every state, so
-    the state colour is sampled at the badge point (size//2, size//8), inside the
-    rounded square and above the pill.
+    The v3-05 mark (icons.py) cuts the V/bars out of the body, so the state
+    colour is sampled at (size//2, size//8): inside the square and above every
+    stroke of both shapes.
     """
     colours = {}
     for state in ("listening", "paused", "error"):
