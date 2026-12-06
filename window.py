@@ -381,6 +381,11 @@ class StatusWindow:
         # (ctk_tk.py:276). In the app the module-level line above already covers
         # the pre-root window; this keeps the switch withdraw-free anyway.
         type(self.root)._deactivate_windows_window_header_manipulation = True
+        # The flag also silences CTk's own titlebar call on a live OS dark/light
+        # change in "system" mode (the tracker calls the root's
+        # _set_appearance_mode, ctk_tk.py:333-337). Keep that call path, routed
+        # to our withdraw-free DWM write.
+        self.root._windows_set_titlebar_color = self._set_titlebar_colour
         self.root.title(TITLE)
         self.root.geometry(GEOMETRY)
         self.root.minsize(*MIN_SIZE)
@@ -2919,15 +2924,18 @@ class StatusWindow:
         The same call as customtkinter/windows/ctk_tk.py:300-320: attribute 20
         (DWMWA_USE_IMMERSIVE_DARK_MODE), 19 before Win10 20H1; the class flag
         set at import stops CTk's own withdraw (investigator: 561 -> 187 ms;
-        this PC, off-screen alpha-0 root: 321 -> 207 ms).
+        this PC, off-screen alpha-0 root: 321 -> 207 ms). It is also the root's
+        `_windows_set_titlebar_color`, which CTk calls with "Dark"/"Light" on a
+        live OS change in "system" mode, hence the case-insensitive read.
         https://learn.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
         """
         self._assert_main_thread()
         if not sys.platform.startswith("win"):
             return
         try:
-            mode = theme if theme in ("dark", "light") else \
-                str(ctk.get_appearance_mode()).lower()
+            mode = str(theme).lower()
+            if mode not in ("dark", "light"):
+                mode = str(ctk.get_appearance_mode()).lower()
             value = ctypes.c_int(1 if mode == "dark" else 0)
             hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
             for attribute in (20, 19):

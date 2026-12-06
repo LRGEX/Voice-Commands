@@ -535,6 +535,37 @@ def test_a_theme_change_never_withdraws_or_redeiconifies_the_window(
     assert calls == [], calls
 
 
+def test_a_system_theme_change_still_recolours_the_titlebar(controller,
+                                                           windows):
+    """The class flag must not lose the titlebar on a live OS theme change.
+
+    In "system" mode the appearance tracker calls the root's
+    `_set_appearance_mode` (ctk_tk.py:333-337); with the flag set, CTk's own
+    body is skipped, so the window routes that call to its DWM write. Driving
+    the root callback directly is exactly the path the tracker uses.
+    https://learn.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
+    """
+    window = windows(controller, own_root=True)
+    root = window.root
+    hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+
+    def titlebar():
+        value = ctypes.c_int(-1)
+        result = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            ctypes.c_void_p(hwnd), ctypes.c_uint(20), ctypes.byref(value),
+            ctypes.sizeof(value))
+        return result, value.value
+
+    try:
+        window.apply_theme("system")
+        for resolved, expected in (("Dark", 1), ("Light", 0), ("Dark", 1)):
+            root._set_appearance_mode(resolved)    # the tracker's callback
+            assert titlebar() == (0, expected), resolved
+    finally:
+        window.close()
+        ctk.set_appearance_mode("dark")
+
+
 # ---- a theme change never restarts the listener ----------------------------
 
 def test_a_theme_change_saves_the_file_and_starts_no_listener(tmp_path, model,
