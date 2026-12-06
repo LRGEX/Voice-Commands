@@ -1,6 +1,7 @@
 {
   "gate": {
-    "mode": "claude"
+    "mode": "agy",
+    "model": "gemini-4-neon-medium"
   },
   "branch": "dev",
   "tests": [
@@ -32,6 +33,6 @@
     "auditor": "medium"
   },
   "testHygiene": {
-    "maxSuiteSec": 320
+    "maxSuiteSec": 390
   }
 }

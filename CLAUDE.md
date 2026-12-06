@@ -28,7 +28,7 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - Never run two listeners at once. The single-instance mutex blocks a second app instance.
 
 ## Test hygiene
-- Measure suite TIME, not test count. `forge status` says `test hygiene due` above `testHygiene.maxSuiteSec` (320 s): write a hygiene item or raise the limit.
+- Measure suite TIME, not test count. `forge status` says `test hygiene due` above `testHygiene.maxSuiteSec` (390 s): write a hygiene item or raise the limit.
 - Hygiene item: `SYMPTOM: test hygiene …`, `TEST-ONLY: true`, tier 1-2 (Opus gates). Remove a test only with a mutation proof; never a REGRESSION test without one.
 - Timing checks: same-run ratios or Event barriers, never fixed ms. Time tests serially; xdist is not used (~11 %, v3-02).
 - Most suite time is real model loads and windows; v3-00 / v3-02b found little else.
