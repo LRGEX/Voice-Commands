@@ -19,6 +19,7 @@ import re
 import threading
 import time
 
+import customtkinter as ctk
 import pytest
 
 import app_helpers
@@ -563,16 +564,22 @@ def test_the_recent_chips_name_the_outcome_and_its_colour(controller, windows):
 
     rows = window.recent_rows
     assert len(rows) == 3, rows
-    assert [row["chip"].cget("text") for row in rows] == [
+    assert [row["chip"].canvas.itemcget("chip_text", "text")
+            for row in rows] == [
         "Pressed Alt+C", "Cooldown", "Low confidence"]
     assert [row["confidence"].cget("text") for row in rows] == ["100%", "100%", "40%"]
+    # v3-03: the chip is ONE Tk canvas (`widgets.Chip`) instead of a CTkLabel,
+    # so the SAME two tokens are asserted on its drawn item fills.
+    mode = 0 if ctk.get_appearance_mode() == "Light" else 1
     for row, token in zip(rows, ("ok", "warn", "bad")):
-        assert row["chip"].cget("fg_color") == ui_theme.CHIP_BG[token]
-        assert row["chip"].cget("text_color") == ui_theme.TOKENS[token]
-    # An ignored row's phrase is muted, a fired one is normal text.
-    assert rows[0]["phrase"].cget("text_color") == ui_theme.TEXT
-    assert rows[1]["phrase"].cget("text_color") == ui_theme.MUTED
-    assert rows[2]["phrase"].cget("text_color") == ui_theme.MUTED
+        canvas = row["chip"].canvas
+        assert canvas.itemcget("inner_parts", "fill") == ui_theme.CHIP_BG[token][mode]
+        assert canvas.itemcget("chip_text", "fill") == ui_theme.TOKENS[token][mode]
+    # An ignored row's phrase is muted, a fired one is normal text (the plain
+    # Tk label reports its RESOLVED colour, v3-03).
+    assert rows[0]["phrase"].cget("fg") == ui_theme.TEXT[mode]
+    assert rows[1]["phrase"].cget("fg") == ui_theme.MUTED[mode]
+    assert rows[2]["phrase"].cget("fg") == ui_theme.MUTED[mode]
 
 
 def test_clear_empties_the_recent_card(controller, windows):
