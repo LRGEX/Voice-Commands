@@ -8,12 +8,18 @@ it is FULLY TRANSPARENT and parked off every monitor: the test reads
 after mapping and withdraws the window again. Nothing can appear on the user's
 desktop.
 
-The modules this file exercises (`window`, `widgets`, `ui_theme`, `controller`)
-already exist before the fix, so each test reaches the code under change
-without importing anything new: a defect shows as an assertion, never as a load
-error. Tests that PIN behaviour that was already correct (the pre-map background
-and the visible-path show) pass before the fix by design; only
-`test_V3_01_SCROLL_REG_one_wheel_notch_scrolls_three_os_lines` must fail there.
+Each test reaches the code under change through modules that already exist
+before the fix (`window`, `widgets`, `ui_theme`, `controller`), so a defect
+shows as an assertion, never as a load error. The runner's REGRESSION is
+`test_V3_01_SCROLL_REG_one_wheel_notch_scrolls_three_os_lines` (one Windows
+notch must move >= 40 px of content; stock CustomTkinter moves 20 px). The
+folded requirements fail at the pre-fix commit too: the switch contrast (light
+knob/off 1.22, knob/on 2.75 in both modes), the theme save (listener factory
+count 1 -> 2) and the retry after a failed restart were measured there; the
+small-delta step (stock CTk drops a sub-notch delta) and `show()`'s missing
+transparent pre-paint (the old show() wrote no alpha) fail by construction.
+Tests that PIN behaviour that was already correct (the pre-map background and
+the visible-path show) pass before the fix by design.
 """
 
 import ctypes
@@ -138,6 +144,8 @@ def test_V3_01_SCROLL_REG_one_wheel_notch_scrolls_three_os_lines(controller, win
     """
     window = windows(controller)
     root = window.root
+    saved_alpha = root.attributes("-alpha")
+    saved_geometry = root.wm_geometry()
     with controller._run_lock:
         for index in range(21):
             controller.history.append({"time": float(index),
@@ -168,7 +176,8 @@ def test_V3_01_SCROLL_REG_one_wheel_notch_scrolls_three_os_lines(controller, win
         assert notches <= 25, f"the Recent list needs {notches} notches"
     finally:
         window.hide()
-        root.attributes("-alpha", 1.0)
+        root.attributes("-alpha", saved_alpha)
+        root.geometry(saved_geometry)
 
 
 def test_every_tab_wheel_step_is_os_like(tmp_path, model, windows):
@@ -222,6 +231,7 @@ def test_every_tab_wheel_step_is_os_like(tmp_path, model, windows):
         assert measured == 3
     finally:
         window.close()
+        controller.exit()
         ctk.set_appearance_mode("dark")
 
 
@@ -235,6 +245,8 @@ def test_a_small_wheel_delta_is_not_dropped(controller, windows):
     """
     window = windows(controller)
     root = window.root
+    saved_alpha = root.attributes("-alpha")
+    saved_geometry = root.wm_geometry()
     with controller._run_lock:
         for index in range(21):
             controller.history.append({"time": float(index),
@@ -255,7 +267,8 @@ def test_a_small_wheel_delta_is_not_dropped(controller, windows):
         assert moved >= 40, f"120 one-unit reports moved {moved:.1f} px of content"
     finally:
         window.hide()
-        root.attributes("-alpha", 1.0)
+        root.attributes("-alpha", saved_alpha)
+        root.geometry(saved_geometry)
 
 
 # ---- opening from the tray: transparent until the first paint ----------------
@@ -271,6 +284,8 @@ def test_show_is_transparent_until_the_first_paint(controller, windows):
     """
     window = windows(controller)
     root = window.root
+    saved_alpha = root.attributes("-alpha")
+    saved_geometry = root.wm_geometry()
     root.geometry("480x660+32000+32000")
     root.attributes("-alpha", 0.0)
     assert root.wm_state() == "withdrawn"
@@ -307,6 +322,8 @@ def test_show_is_transparent_until_the_first_paint(controller, windows):
         root.deiconify = original_deiconify
         root.update = original_update
         window.hide()
+        root.attributes("-alpha", saved_alpha)
+        root.geometry(saved_geometry)
 
     assert ("alpha", 0.0) in events
     assert ("deiconify",) in events
@@ -324,6 +341,8 @@ def test_show_of_a_visible_window_only_lifts_it(controller, windows):
     """
     window = windows(controller)
     root = window.root
+    saved_alpha = root.attributes("-alpha")
+    saved_geometry = root.wm_geometry()
     map_hidden(window)
     events = []
     original_attributes = root.attributes
@@ -348,6 +367,8 @@ def test_show_of_a_visible_window_only_lifts_it(controller, windows):
         root.attributes = original_attributes
         root.lift = original_lift
         window.hide()
+        root.attributes("-alpha", saved_alpha)
+        root.geometry(saved_geometry)
 
     assert events == [("lift",)], events
 
@@ -468,16 +489,20 @@ def test_the_switch_tokens_are_the_real_widget_colours(controller, windows):
     try:
         switches = find_widgets(window.root, ctk.CTkSwitch)
         assert len(switches) == 3, switches
+        switch_off = getattr(ui_theme, "SWITCH_OFF", None)
+        switch_on = getattr(ui_theme, "SWITCH_ON", None)
+        assert switch_off is not None and switch_on is not None, (
+            "the switch tokens are not built yet")
         for mode in ("dark", "light"):
             window.apply_theme(mode)
             window.root.update_idletasks()
-            off = resolve(ui_theme.SWITCH_OFF, mode)
-            on = resolve(ui_theme.SWITCH_ON, mode)
+            off = resolve(switch_off, mode)
+            on = resolve(switch_on, mode)
             for switch in switches:
                 assert resolve(switch.cget("fg_color"), mode) == off, (mode, off)
                 assert resolve(switch.cget("progress_color"), mode) == on, (mode, on)
-        assert ui_theme.SWITCH_ON == ui_theme.ACCENT_2
-        assert ui_theme.SWITCH_OFF != ui_theme.SURFACE_3
+        assert switch_on == ui_theme.ACCENT_2
+        assert switch_off != ui_theme.SURFACE_3
     finally:
         window.close()
         ctk.set_appearance_mode("dark")
@@ -605,6 +630,9 @@ def test_a_theme_change_saves_the_file_and_starts_no_listener(tmp_path, model,
         assert json.loads(path.read_text(encoding="utf-8"))["theme"] == "light"
         assert len(starts) == 1, "a theme change restarted the listener"
         assert controller.listening is True
+        # A refused save/restart writes the file and keeps starts == 1 while the
+        # window shows RESTART_MESSAGE: the apply's own result must be clean too.
+        assert window.apply_message == "", window.apply_message
     finally:
         controller.exit()
         ctk.set_appearance_mode("dark")

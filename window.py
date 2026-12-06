@@ -502,8 +502,13 @@ class StatusWindow:
             self.root.attributes("-alpha", 0.0)
             self.root.deiconify()
             self.root.lift()
-            self.root.update()
-            self.root.attributes("-alpha", 1.0)
+            try:
+                self.root.update()
+            finally:
+                # A raise in the paint pass must never leave the window mapped
+                # and transparent: a later show() takes the visible branch and
+                # would leave it invisible until restart.
+                self.root.attributes("-alpha", 1.0)
         else:
             self.root.lift()
         self._visible = True
