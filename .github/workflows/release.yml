@@ -41,7 +41,7 @@ jobs:
           git config --global user.email "release-ci@users.noreply.github.com"
       - name: Tests
         # The 1 ms level-work budget is a dev-PC timing check: the CI machine measured 1.06 ms
-        # (run 47584971845). Deselected here only, until v2-09 makes the timing budgets
+        # (run 47584971845). Deselected here only, until v3-00 (test hygiene) makes the timing budgets
         # machine-independent; it still runs in every local item run.
         run: py -3.12 -m pytest -q -rf --deselect tests/test_activity.py::test_the_level_work_is_under_a_millisecond_per_chunk
       - name: Inno Setup

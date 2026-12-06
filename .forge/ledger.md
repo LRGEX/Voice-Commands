@@ -42,8 +42,9 @@
 
 - I17 2026-12-05 user: reboot OK, commands trigger, "the new UI is perfect, although its responsiveness is somewhat lacking" → backlog. Level meter: "I want it to be smooth … so the user knows when he's talking" → "Approved on all": v2-06 = 0.1 s mic blocks for the level, rejoined into the SAME 8000-frame chunks for Vosk (recognizer input byte-identical) + fast-rise/slow-fall bar. Release to main approved + exe on GitHub Releases; CI only on release tags (no per-push run).
 - I18 2026-12-05 user: "sound on trigger … didn't sound anything". Architect measured: click call OK (175 ms) but inaudible; SystemAsterisk + a 400 ms tone heard on the HyperX headset; the click right after the tone NOT heard → the 30 ms cue itself. Approved as a new item v2-07 (~150 ms cue + a Test button), run fully.
-- I19 2026-12-06 user: "an ever growing set of tests is not the way to go" + "prune run should be a full run with gates … so it gets opus judgment" + likes a toggle setting. Verdict: accept. Project item v2-09-test-hygiene = TIER 1 (Opus gates), after the release (first item of the next plan): measure durations, fold duplicates (parametrize), remove only with mutation proof, keep every REG test; metric = suite wall time + test lines. Forge inbox: 2 bullets (test-growth + amendment: `testHygiene.every` toggle, never tier 0).
+- I19 2026-12-06 user: "an ever growing set of tests is not the way to go" + "prune run should be a full run with gates … so it gets opus judgment" + likes a toggle setting. Verdict: accept. Project item v2-09-test-hygiene (renamed v3-00-test-hygiene, I22) = TIER 1 (Opus gates), after the release (first item of the next plan): measure durations, fold duplicates (parametrize), remove only with mutation proof, keep every REG test; metric = suite wall time + test lines. Forge inbox: 2 bullets (test-growth + amendment: `testHygiene.every` toggle, never tier 0).
 - I21 2026-12-06 user, checkpoint v2.1.CP: "all works and realease" — in-game test passed (clips, cue, meter, Test button); release approved: main created from dev, tag v2.1.0 → release.yml.
+- I22 2026-12-06 user, after the Architect's feature list (v3.0 quality · v3.1 app filter + pause hotkey · v3.2 more actions · v3.3 per-command switch + import/export): "v3.0 for now" — v3.0 = test hygiene + window responsiveness. v3.1-v3.3 are proposals only (not approved).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -92,13 +93,19 @@
 | v2.6 | item | v2-06-smooth-meter | v2.5 | | 0.1 s mic blocks for the level, rejoined to 8000-frame chunks for Vosk (byte-identical), smoothed bar. Tier 2, risk: high, hard. |
 | v2.7 | item | v2-07-audible-sound | v2.6 | | ~150 ms audible cue + Test button. Tier 1. |
 | v2.8 | release | (Architect) | v2.7 | | version 2.1.0, release.yml, install here (user OK, not while gaming), user in-game test, merge dev → main, tag v2.1.0 → GitHub Release. |
-| v2.9 | item | v2-09-test-hygiene | v2.1.CP | | first item of the next plan: durations, fold duplicates, remove only with mutation proof, keep REG tests, fix the load-dependent mic-picker Refresh budget. Tier 1 (Opus gates, user I19). |
 | v2.1.CP | checkpoint | | v2.8 | done | USER: hear the new cue, see the smooth meter, clips still trigger in game. |
+
+### v3.0 — quality: leaner tests, a responsive window (user I19, I22)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.0 | item | v3-00-test-hygiene | v2.1.CP | | durations, fold duplicates (parametrize), remove only with mutation proof, keep REG tests, machine-independent timing budgets (level 1 ms, mic Refresh 100 ms, Tk 100/200 ms), then the Architect removes the release.yml `--deselect`. Tier 1 (Opus gates, I19). |
+| v3.1 | item | v3-01-window-responsiveness | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
+| v3.CP | checkpoint | | v3.1 | | USER: the window feels responsive; release only on the user's "release". |
 
 ## Backlog
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
-- Release run 1 (2026-12-06, tag v2.1.0, run 47584971845) FAILED at Tests, nothing published: 3 test_model_path tests need a git identity (fixed in release.yml), `test_the_level_work_is_under_a_millisecond_per_chunk` 1.06 ms > 1 ms on the CI machine (deselected in release.yml ONLY) → v2-09 makes timing budgets machine-independent and removes the deselect. CI has no audio devices: 17 tests skip there.
-- `tests/test_mic_picker.py` Refresh-click 100 ms budget is machine-load dependent (v2-06 11-auditor: 4/5 failures on 9b43003) → v2-09.
+- Release run 1 (2026-12-06, tag v2.1.0, run 47584971845) FAILED at Tests, nothing published: 3 test_model_path tests need a git identity (fixed in release.yml), `test_the_level_work_is_under_a_millisecond_per_chunk` 1.06 ms > 1 ms on the CI machine (deselected in release.yml ONLY) → v3-00 makes timing budgets machine-independent and removes the deselect. CI has no audio devices: 17 tests skip there.
+- `tests/test_mic_picker.py` Refresh-click 100 ms budget is machine-load dependent (v2-06 11-auditor: 4/5 failures on 9b43003) → v3-00.
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
@@ -106,8 +113,8 @@
 
 ## Next action
 HANDOFF (2026-12-06, after release v2.1.0):
-1. Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
-2. v2-09-test-hygiene (tier 1, Opus gates; roadmap v2.9): first item of the next plan; it also removes the release.yml `--deselect` once timing budgets are machine-independent.
+1. DONE planning (I22). Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
+2. v3.0 approved (I22): run v3-00-test-hygiene, then v3-01-window-responsiveness. Ask the user what feels slow before v3-01.
 3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
 
 ## Metrics
