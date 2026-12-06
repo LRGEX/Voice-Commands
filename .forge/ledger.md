@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3.0 + v3-04/v3-05 done (v3-05-new-logo-r-r accepted). Roles switched to MiMo (pilot). Next: install with user OK → user check (logo, animation, About, knob) → release 2.2.0 on "release". `test hygiene due: 326 s > 320 s` → ask the user. Released 2.1.0; INSTALLED v3-05-r-r build (dev 8c43575, version 2.1.0) 2026-12-07 02:10 local, user "install"; self-test OK incl. `OK assets`; assets/ present in the install folder.
+- 2026-12-07 02:2x: PAUSED (user). v3.0 + v3-04 + v3-05 done and INSTALLED (dev 8c43575, version 2.1.0); user check passed except the static logo must be the V (I41 → v3-06-logo-v, not started). Roles on MiMo (pilot, no MiMo item run yet). Released: 2.1.0.
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -69,6 +69,7 @@
 - I38 2026-12-06 user: "record these in the right place so future architects of this project know" → the pi cost policy in Standing rules.
 - I39 2026-12-06 user "approved": MiMo pilot. After v3-05(-r) is accepted (the re-run stays on DeepSeek): set runner.config.json models.{investigator,builder,auditor} = "xiaomi/mimo-v2.6-flash" (thinking unchanged: high/medium/medium); ledger Standing rules: pilot 2-3 items, compare first-pass, rounds, $/item (pi session logs; check pi records Xiaomi cost), wall time vs DeepSeek $0.12/item; a role over the 1750 s limit or approvals down → back to DeepSeek (one line). Probe 2026-12-06: medium/high ~8 s; tool test 22 s (DeepSeek 12 s), MiMo answered completely (DeepSeek omitted the LIMIT value). User has $12 unused Xiaomi credit.
 - I40 2026-12-06 user: "will keep using until 12$ finishes, or if it is better than deepseek I recharge and keep using" → MiMo stays the role model until the $12 Xiaomi credit is used; Architect reports the running MiMo spend + remaining credit after each item; decide MiMo vs DeepSeek at the end (or earlier on clear data); stop rules (approvals down, role timeouts) still switch back to DeepSeek at once.
+- I41 2026-12-07 user on the v3-05 build: "all good except the logo default is the V one not the bars; bars is only when animation". Architect understanding (user to confirm the colours): every STATIC mark is the V — tray (green V listening / grey V paused / red error), exe + Start menu + window icon (green V?), header when paused; the bars exist ONLY in the header animation while listening. Planned: v3-06-logo-v (tier 1, small, first MiMo item). User: "don't start anything, I have a forge item that must run" → PAUSE.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -139,12 +140,12 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (2026-12-06 15:50):
-0. USER PAUSE released 2026-12-06 (user: "Continue").
-1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
-   Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
-2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). v3.CP partly passed (I34: scroll, theme, open OK; knob not). DONE v3-04-switch-knob (first pass). Next: v3-05-new-logo (user: run right after v3-04), then install with user OK, user eye check (knob ring, logo, animation, About), release 2.2.0 on "release". Cost experiment: 1 more item.
-3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
+HANDOFF (2026-12-07 02:2x local):
+0. USER PAUSE: "don't start anything, I have a forge item that must run" (the user's other forge run). Start NO item here until the user says "continue".
+1. Ask the user to confirm the V colours (I41), then write + run v3-06-logo-v (tier 1; first MiMo pilot item; roles already on xiaomi/mimo-v2.6-flash): static icons = V everywhere, bars only in the header animation.
+2. `test hygiene due: 326 s > 320 s`: Architect recommends raising `testHygiene.maxSuiteSec` to 390 (326 + 20 %) — needs the user's OK.
+3. Then install with the user's OK → user check → release 2.2.0 on "release" (BUILD.md "Release"): version.py 2.2.0, merge dev → main, tag v2.2.0.
+4. Later: Forge role-usage / OpenRouter spend feature is in the forge inbox (amendments 1-3); MiMo spend vs the $12 credit after each item (I40).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
