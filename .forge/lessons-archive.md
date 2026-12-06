@@ -141,3 +141,6 @@
   toplevel); state bits Ctrl 0x4, Shift 0x1, Alt 0x20000; Space has `char == " "` — map named keys BEFORE printable
   chars. CTk widgets own an internal canvas `winfo_children()` does not list; a test helper that discards a window
   also drops its toplevel bindings. (v2-03)
+- L53 A control that moves tabs carries its ERROR sink with it; an apply path shared by several origins needs an
+  explicit origin flag (`closes_form=False` was shared by mic, theme, sound). A widget cached on its SAVED key keeps an
+  UNSAVED pick after a failed save: clear the key on failure. (v2-05)
