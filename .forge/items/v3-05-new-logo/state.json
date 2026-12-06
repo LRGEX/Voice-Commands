@@ -1,0 +1,269 @@
+{
+  "state": "escalated",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 3
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T20:13:10.083Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T20:13:10.087Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T20:13:10.154Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 70fb832f75be6bfa57836fd1761f15e15200979d"
+    },
+    {
+      "ts": "2026-12-06T20:13:10.160Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T20:13:10.162Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T20:18:23.426Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-06T20:19:11.328Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user 2026-12-06 I35: design/Listening mode animation-html.zip (`Listening.dc.html`, mark \"E · Solid key\") — \"ok E and the animation in the window mode only\". The tray icon stays STILL (grey paused / green listening); the animation runs only in the window, only while it is visible. FOLD (user I36, screenshot): remove the window footer (\"Offline · nothing leaves this PC\" / \"Close hides to tray\") — \"not needed\"."
+    },
+    {
+      "ts": "2026-12-06T20:19:11.329Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-06T20:19:11.359Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 70fb832f75be6bfa57836fd1761f15e15200979d"
+    },
+    {
+      "ts": "2026-12-06T20:19:11.391Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T20:19:11.393Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T20:41:45.670Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 70fb832f75be6bfa57836fd1761f15e15200979d..c9b8df9f9e02386f9950c990c10c8094c270ea7c (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-06T20:41:45.848Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor c9b8df9f9e02386f9950c990c10c8094c270ea7c"
+    },
+    {
+      "ts": "2026-12-06T20:41:45.855Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T20:41:45.857Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T20:49:19.240Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor c9b8df9f9e02386f9950c990c10c8094c270ea7c"
+    },
+    {
+      "ts": "2026-12-06T20:49:19.247Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T20:49:19.249Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T20:54:01.602Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: missing ON→OFF reverse morph and cubic-bezier easing (pause snaps from bars to V), a binding design/Gate 1 requirement; pause test encodes the snap and cannot catch it."
+    },
+    {
+      "ts": "2026-12-06T20:54:01.604Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-06T20:54:01.660Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder c9b8df9f9e02386f9950c990c10c8094c270ea7c"
+    },
+    {
+      "ts": "2026-12-06T20:54:01.692Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 07-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T20:54:01.693Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T21:09:06.966Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built c9b8df9f9e02386f9950c990c10c8094c270ea7c..28a01cc5be0a473f23e746a4feca64afe13293ad (fail-before ok (base 70fb832f = original))"
+    },
+    {
+      "ts": "2026-12-06T21:09:07.146Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 28a01cc5be0a473f23e746a4feca64afe13293ad"
+    },
+    {
+      "ts": "2026-12-06T21:09:07.152Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 09-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:09:07.154Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T21:17:24.884Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 28a01cc5be0a473f23e746a4feca64afe13293ad"
+    },
+    {
+      "ts": "2026-12-06T21:17:24.890Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 10-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:17:24.892Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T21:20:04.432Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: `_start_reverse_morph` leaves the prior forward animation `after` job pending; a hidden window keeps a timer after a pause-reverse (measured 2 jobs, 1 survives `hide()`)"
+    },
+    {
+      "ts": "2026-12-06T21:20:04.434Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-06T21:20:04.463Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 28a01cc5be0a473f23e746a4feca64afe13293ad"
+    },
+    {
+      "ts": "2026-12-06T21:20:04.495Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 11-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:20:04.497Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T21:36:03.282Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 28a01cc5be0a473f23e746a4feca64afe13293ad..252c5ba49d40a214754e35cb58248bdadbcda078 (fail-before ok (base 70fb832f = original))"
+    },
+    {
+      "ts": "2026-12-06T21:36:03.475Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 252c5ba49d40a214754e35cb58248bdadbcda078"
+    },
+    {
+      "ts": "2026-12-06T21:36:03.481Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 13-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:36:03.483Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T21:39:31.223Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 252c5ba49d40a214754e35cb58248bdadbcda078"
+    },
+    {
+      "ts": "2026-12-06T21:39:31.229Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 14-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T21:39:31.234Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline e18e0435a7750466440d9ef074543e596d0af7c801e0508e8a286966f08d9fb1"
+    },
+    {
+      "ts": "2026-12-06T21:42:32.135Z",
+      "from": "auditing",
+      "to": "escalated",
+      "why": "3 audit REJECTs (last: major — the diff removes the only assertion pinning the bounce loop (`_anim_mode == \"loop\"`), and a loop-disabling mutation passes the entire relevant suite; also unpself_test asset-size guard removed and `_start_animation` still doesn't cancel-before-arm.)"
+    }
+  ]
+}
