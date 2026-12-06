@@ -99,6 +99,9 @@ import tkinter
 
 import customtkinter as ctk
 import keyboard
+from customtkinter.windows.widgets.appearance_mode.appearance_mode_tracker import \
+    AppearanceModeTracker
+from customtkinter.windows.widgets.scaling.scaling_tracker import ScalingTracker
 
 import autostart
 import icons
@@ -237,6 +240,11 @@ METER_TAU = 0.08             # s: how fast the bar falls toward a LOWER level
 METER_SNAP = 0.005           # a gap this small is drawn as settled
 _meter_clock = time.monotonic  # the smoothing's clock (a test seam)
 RECENT_PHRASE_MAX = 24       # characters before a Recent phrase is ellipsized
+# The Recent row's CTkLabel geometry (v3-03): a 28 px label with 7 px pady.
+RECENT_LABEL_HEIGHT = 28
+RECENT_ROW_PAD = 7
+RECENT_TIME_WIDTH = 58
+RECENT_CONF_WIDTH = 34
 
 REQUEST_REFRESH = "refresh"
 REQUEST_OPEN = "open"
@@ -294,6 +302,8 @@ class StatusWindow:
         # once, then UPDATED in place), and the last trigger the card shows.
         self.banners = []
         self.banner_key = None
+        # The ONE appearance callback the plain-Tk Recent rows need (v3-03).
+        self._recent_appearance_callback = None
         self.recent_rows = []
         self.keys_frame = None
         self._keys_hotkey = None
@@ -539,6 +549,7 @@ class StatusWindow:
         self._running = False
         self.refreshing = False          # a refresh in flight will never report back
         self._unbind_recorder()          # a stale root KeyPress binding is fatal
+        self._forget_recent_appearance()
         for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
             try:
                 self.root.after_cancel(job)
@@ -614,6 +625,7 @@ class StatusWindow:
         self.listening_switch = ctk.CTkSwitch(header, text="",
                                               width=44, switch_width=44,
                                               switch_height=24, corner_radius=12,
+                                              border_width=0,
                                               fg_color=ui_theme.SWITCH_OFF,
                                               progress_color=ui_theme.SWITCH_ON,
                                               button_color="#ffffff",
@@ -754,6 +766,14 @@ class StatusWindow:
             self.recent_frame, text=RECENT_EMPTY, anchor="center",
             font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.FAINT)
         self.recent_empty.grid(row=0, column=0, sticky="ew", pady=14)
+        # Condition 3: ONE callback for the whole list, unregistered when the
+        # frame is destroyed (any path: close(), or a test discarding the root's
+        # children) and removed explicitly in close().
+        self._recent_appearance_callback = self._recent_appearance
+        AppearanceModeTracker.add(self._recent_appearance_callback,
+                                  self.recent_frame)
+        self.recent_frame.bind("<Destroy>", self._forget_recent_appearance,
+                               add="+")
 
     def _card(self, parent, row):
         """One design card (surface, 10 px radius) in the scrolling body."""
@@ -936,7 +956,7 @@ class StatusWindow:
                                           AUTOSTART_SUBTITLE, key="autostart")
         self.autostart_switch = ctk.CTkSwitch(
             autostart_row, text="", width=44, switch_width=44,
-            switch_height=24, corner_radius=12,
+            switch_height=24, corner_radius=12, border_width=0,
             fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
             button_color="#ffffff", button_hover_color="#ffffff",
             command=self._on_autostart_switch)
@@ -955,7 +975,7 @@ class StatusWindow:
                                       key="sound")
         self.sound_switch = ctk.CTkSwitch(
             sound_row, text="", width=44, switch_width=44,
-            switch_height=24, corner_radius=12,
+            switch_height=24, corner_radius=12, border_width=0,
             fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
             button_color="#ffffff", button_hover_color="#ffffff",
             command=self._on_sound_switch)
@@ -2613,47 +2633,109 @@ class StatusWindow:
         return self.recent_rows[index]
 
     def _build_recent_row(self, index):
-        frame = ctk.CTkFrame(self.recent_frame, fg_color="transparent")
+        """One plain-Tk row: 1 frame + 3 labels + 1 chip canvas (v3-03).
+
+        The same geometry as the CTk row it replaces: a 28 px label with 7 px
+        pady, so the frame is exactly as tall (scaled the way CTk scales:
+        scaling_base_class.py:65; a CTkFont's scaled tuple, ctk_font.py:60-62).
+        `grid_propagate(False)` keeps that height while the plain labels are
+        shorter than a CTkLabel (whose canvas adds the empty 28 px box).
+        """
+        scale = ScalingTracker.get_widget_scaling(self.recent_frame)
+        surface = self._recent_colour(ui_theme.SURFACE)
+        height = (int(RECENT_LABEL_HEIGHT * scale)
+                  + 2 * int(RECENT_ROW_PAD * scale))
+        frame = tkinter.Frame(self.recent_frame, bg=surface, height=height,
+                              borderwidth=0, highlightthickness=0)
         frame.grid(row=index, column=0, sticky="ew")
+        frame.grid_propagate(False)
+        frame.grid_rowconfigure(0, weight=1)
+        frame.grid_columnconfigure(
+            0, minsize=int(RECENT_TIME_WIDTH * scale)
+            + int(8 * scale))
         frame.grid_columnconfigure(1, weight=1)
+        frame.grid_columnconfigure(
+            2, minsize=int(RECENT_CONF_WIDTH * scale)
+            + int(10 * scale))
+        normal = ui_theme.font().create_scaled_tuple(scale)
+        small = ui_theme.font(ui_theme.FONT_LABEL).create_scaled_tuple(scale)
+        faint, text, muted = (self._recent_colour(ui_theme.FAINT),
+                              self._recent_colour(ui_theme.TEXT),
+                              self._recent_colour(ui_theme.MUTED))
         row = {"frame": frame,
-               "time": ctk.CTkLabel(frame, text="", width=58, anchor="w",
-                                    font=ui_theme.font(ui_theme.FONT_LABEL),
-                                    text_color=ui_theme.FAINT),
-               "phrase": ctk.CTkLabel(frame, text="", anchor="w",
-                                      font=ui_theme.font(),
-                                      text_color=ui_theme.TEXT),
-               "confidence": ctk.CTkLabel(
-                   frame, text="", width=34, anchor="e",
-                   font=ui_theme.font(ui_theme.FONT_LABEL),
-                   text_color=ui_theme.MUTED),
-               "chip": None}
-        row["time"].grid(row=0, column=0, sticky="w", padx=(8, 0), pady=7)
-        row["phrase"].grid(row=0, column=1, sticky="w", padx=(10, 6), pady=7)
-        row["confidence"].grid(row=0, column=2, sticky="e", padx=(0, 10),
-                                pady=7)
+               "time": tkinter.Label(frame, text="", anchor="w", bg=surface,
+                                     fg=faint, font=small, borderwidth=0,
+                                     highlightthickness=0),
+               "phrase": tkinter.Label(frame, text="", anchor="w", bg=surface,
+                                       fg=text, font=normal, borderwidth=0,
+                                       highlightthickness=0),
+               "confidence": tkinter.Label(frame, text="", anchor="e",
+                                           bg=surface, fg=muted, font=small,
+                                           borderwidth=0,
+                                           highlightthickness=0),
+               "chip": widgets.Chip(frame),
+               "token": None}
+        row["time"].grid(row=0, column=0, sticky="w",
+                         padx=(int(8 * scale), 0))
+        row["phrase"].grid(row=0, column=1, sticky="w",
+                           padx=(int(10 * scale), int(6 * scale)))
+        row["confidence"].grid(row=0, column=2, sticky="e",
+                               padx=(0, int(10 * scale)))
+        row["chip"].canvas.grid(row=0, column=3, sticky="e",
+                                padx=(0, int(8 * scale)))
         return row
+
+    @staticmethod
+    def _recent_colour(colour, mode=None):
+        """The real colour a `(light, dark)` token takes in `mode`."""
+        if not isinstance(colour, (tuple, list)):
+            return colour
+        mode = str(mode or ctk.get_appearance_mode()).lower()
+        return colour[0] if mode == "light" else colour[1]
+
+    def _recent_appearance(self, mode_string):
+        """AppearanceModeTracker callback: recolour the plain-Tk Recent rows.
+
+        ONE callback for the whole list (registered in `_build_status`), so the
+        rows add no observer each; plain Tk widgets get no callback of their own
+        (appearance_mode_base_class.py:25-27). A "system" flip calls this too.
+        """
+        self._assert_main_thread()
+        surface = self._recent_colour(ui_theme.SURFACE, mode_string)
+        faint = self._recent_colour(ui_theme.FAINT, mode_string)
+        text = self._recent_colour(ui_theme.TEXT, mode_string)
+        muted = self._recent_colour(ui_theme.MUTED, mode_string)
+        for row in self.recent_rows:
+            row["frame"].configure(bg=surface)
+            row["time"].configure(bg=surface, fg=faint)
+            row["phrase"].configure(
+                bg=surface, fg=text if row["token"] == "ok" else muted)
+            row["confidence"].configure(bg=surface, fg=muted)
+            row["chip"].recolour(row["token"] or "ok", surface)
+
+    def _forget_recent_appearance(self, event=None):
+        """Unregister the list's one appearance callback (destroy path)."""
+        if event is not None and event.widget is not self.recent_frame:
+            return
+        AppearanceModeTracker.remove(self._recent_appearance_callback)
+        self._recent_appearance_callback = None
 
     def _update_recent_row(self, row, entry):
         """Give one reused row this entry's four cells (no widget is created)."""
         self._assert_main_thread()
         token, chip_text = self._row_outcome(entry)
+        surface = self._recent_colour(ui_theme.SURFACE)
         row["frame"].grid()
         row["time"].configure(text=self._clock(entry["time"]))
         row["phrase"].configure(
             text=self._ellipsis(entry["phrase"]),
-            text_color=ui_theme.TEXT if token == "ok" else ui_theme.MUTED)
+            fg=self._recent_colour(ui_theme.TEXT if token == "ok"
+                                   else ui_theme.MUTED))
         confidence = entry["confidence"]
         row["confidence"].configure(
             text="\u2014" if confidence is None else f"{round(confidence * 100)}%")
-        chip = row["chip"]
-        if chip is None:
-            chip = widgets.chip(row["frame"], chip_text, token)
-            chip.grid(row=0, column=3, sticky="e", padx=(0, 8), pady=7)
-            row["chip"] = chip
-        else:
-            chip.configure(text=chip_text, fg_color=ui_theme.CHIP_BG[token],
-                           text_color=ui_theme.TOKENS[token])
+        row["token"] = token
+        row["chip"].configure(text=chip_text, token=token, surface=surface)
 
     @staticmethod
     def _row_outcome(entry):

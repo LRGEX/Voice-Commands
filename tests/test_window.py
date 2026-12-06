@@ -27,6 +27,7 @@ import threading
 import time
 import tkinter
 
+import customtkinter as ctk
 import pytest
 
 import app_helpers
@@ -196,10 +197,14 @@ def test_a_trigger_shows_the_newest_recent_row_as_fired(tmp_path, model, windows
         assert row["phrase"].cget("text") == PHRASE
         assert row["confidence"].cget("text") == "100%"   # Windows TTS is 1.0 (L1)
         assert re.match(r"\d\d:\d\d:\d\d", row["time"].cget("text"))
-        assert row["chip"].cget("text") == "Pressed Alt+C"
-        assert row["chip"].cget("fg_color") == ui_theme.CHIP_BG["ok"]
-        assert row["chip"].cget("text_color") == ui_theme.OK
-        assert row["phrase"].cget("text_color") == ui_theme.TEXT
+        # v3-03: the chip is a Tk canvas (`widgets.Chip`); its DRAWN fills are
+        # the same two tokens the CTkLabel used to report.
+        mode = 0 if ctk.get_appearance_mode() == "Light" else 1
+        chip = row["chip"].canvas
+        assert chip.itemcget("chip_text", "text") == "Pressed Alt+C"
+        assert chip.itemcget("inner_parts", "fill") == ui_theme.CHIP_BG["ok"][mode]
+        assert chip.itemcget("chip_text", "fill") == ui_theme.OK[mode]
+        assert row["phrase"].cget("fg") == ui_theme.TEXT[mode]
     finally:
         controller.exit()
 
@@ -222,11 +227,15 @@ def test_a_cooldown_repeat_shows_as_an_ignored_row(tmp_path, model, windows):
         assert outcomes == ["fired", "ignored: cooldown"]
         rows = window.recent_rows
         assert len(rows) == 2, rows
-        assert rows[0]["chip"].cget("text") == "Cooldown"
-        assert rows[0]["chip"].cget("fg_color") == ui_theme.CHIP_BG["warn"]
-        assert rows[0]["chip"].cget("text_color") == ui_theme.WARN
-        assert rows[0]["phrase"].cget("text_color") == ui_theme.MUTED
-        assert rows[1]["chip"].cget("text") == "Pressed Alt+C"
+        mode = 0 if ctk.get_appearance_mode() == "Light" else 1
+        assert rows[0]["chip"].canvas.itemcget("chip_text", "text") == "Cooldown"
+        assert (rows[0]["chip"].canvas.itemcget("inner_parts", "fill")
+                == ui_theme.CHIP_BG["warn"][mode])
+        assert (rows[0]["chip"].canvas.itemcget("chip_text", "fill")
+                == ui_theme.WARN[mode])
+        assert rows[0]["phrase"].cget("fg") == ui_theme.MUTED[mode]
+        assert (rows[1]["chip"].canvas.itemcget("chip_text", "text")
+                == "Pressed Alt+C")
     finally:
         controller.exit()
 

@@ -1,0 +1,137 @@
+{
+  "state": "accepted",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T17:37:18.310Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T17:37:18.314Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T17:37:18.420Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 337548a027ed5c1463bb56d028cb455df9e9699f"
+    },
+    {
+      "ts": "2026-12-06T17:37:18.428Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T17:37:18.431Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 2379c8ab1039c43598359e0b32a8fd6693006cdd7e3c68574c09dc28c44e3cbb"
+    },
+    {
+      "ts": "2026-12-06T17:45:44.414Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-06T17:46:14.861Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user 2026-12-06 I28 (\"approved\"), on the installed v3-01 build with a screenshot: \"the light theme toggle still white\", \"dragging the scroll bar introduces duplication of elements when fast dragging\", \"switching dark to light or vice versa it's not instantaneous\". The design (design/ui-v2.html, I13) stays: same look and layout; the design's switch has the knob INSIDE the track (CSS lines 66-70)."
+    },
+    {
+      "ts": "2026-12-06T17:46:14.863Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-06T17:46:14.916Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 337548a027ed5c1463bb56d028cb455df9e9699f"
+    },
+    {
+      "ts": "2026-12-06T17:46:14.954Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T17:46:14.956Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 2379c8ab1039c43598359e0b32a8fd6693006cdd7e3c68574c09dc28c44e3cbb"
+    },
+    {
+      "ts": "2026-12-06T17:54:03.893Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 337548a027ed5c1463bb56d028cb455df9e9699f..2e74ef977e7f9367ef60981c4166ecacb8fce6cc (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-06T17:54:04.094Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 2e74ef977e7f9367ef60981c4166ecacb8fce6cc"
+    },
+    {
+      "ts": "2026-12-06T17:54:04.103Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T17:54:04.106Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 2379c8ab1039c43598359e0b32a8fd6693006cdd7e3c68574c09dc28c44e3cbb"
+    },
+    {
+      "ts": "2026-12-06T17:57:11.980Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 2e74ef977e7f9367ef60981c4166ecacb8fce6cc"
+    },
+    {
+      "ts": "2026-12-06T17:57:11.987Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T17:57:11.990Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 2379c8ab1039c43598359e0b32a8fd6693006cdd7e3c68574c09dc28c44e3cbb"
+    },
+    {
+      "ts": "2026-12-06T18:15:32.401Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (07, 1 command)"
+    },
+    {
+      "ts": "2026-12-06T18:15:32.402Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-06T18:16:12.135Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 08]"
+    }
+  ]
+}
