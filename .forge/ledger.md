@@ -55,6 +55,7 @@
 - I28 2026-12-06 user on the installed v3-01 build (screenshot): light-theme toggle knob still white (CTk knob is larger than the track; v3-01's rule missed knob vs card — Architect item gap); mouse-wheel scroll OK; fast scrollbar drag duplicates elements; Dark<->Light not instant; opening from tray FIXED (no white flash). "approved" → v3-03-window-polish (tier 2, risk: high) after v3-02.
 - USER PAUSE 2026-12-06: "pause after v3-02" → HANDOFF step: after v3-02 is accepted (records written), STOP. Release condition: the user's explicit "continue". v3-03 waits (item committed, not started).
 - I29 2026-12-06 user: DeepSeek cost "accumulated to a lot"; "approving is what matters" (judge by approvals). Architect measured (pi session logs, provider-reported cost): $5.14 total for 145 role runs / 5,050 calls — auditor 44 %, builder 40 %, investigator 17 %; reasoning = 72 % of output tokens but ~36 % of cost; input+cache 49 %. Correction rounds double an item's cost (first-pass $0.04-0.30, 1-2 rounds $0.30-0.45, v3-01 escalation $0.79). The earlier "80 %" was the TIME share of one 2026-12-04 test call (56/65 s), not cost. "Approved": thinking investigator high / builder medium / auditor medium + a 3-item measurement (see Standing rules "DeepSeek cost experiment").
+- I30 2026-12-06 user "A approved": v3-02 (pytest-xdist) DROPPED (xdist ~11 %, adds load flakes; pytest-xdist stays installed, unused); instead v3-02b-slow-tests (test hygiene, TEST-ONLY, tier 1, small measure budget). Pause still holds until "continue".
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -110,7 +111,7 @@
 |---|---|---|---|---|---|
 | v3.0 | item | v3-00-test-hygiene | v2.1.CP | | durations, fold duplicates (parametrize), remove only with mutation proof, keep REG tests, machine-independent timing budgets (level 1 ms, mic Refresh 100 ms, Tk 100/200 ms), then the Architect removes the release.yml `--deselect`. Tier 1 (Opus gates, I19). |
 | v3.1 | item | v3-01-window-responsiveness | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
-| v3.2 | item | v3-02-parallel-tests | v3.1 | | pytest-xdist (user I26): new dev dependency installed by the Architect; per-worker isolation of mutex/quit-event/registry test names and tmp dirs; measure before/after. Tier 1. |
+| v3.2 | item | v3-02b-slow-tests | v3.1 | | test hygiene: the ~10 slowest tests faster, same proofs (v3-02 parallel tests DROPPED, I30). Tier 1, TEST-ONLY. |
 | v3.3 | item | v3-03-window-polish | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
 | v3.CP | checkpoint | | v3.3 | | USER: the window feels responsive; release only on the user's "release". |
 
@@ -125,8 +126,8 @@
 HANDOFF (2026-12-06 15:50):
 0. USER PAUSE ("pause after v3-02"): do NOT start any item until the user says "continue". Check this first in a new session.
 1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
-   Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). ASK THE USER: drop v3-02 (keep pytest-xdist installed, unused) and instead re-scope to "speed up the slowest ~10 tests" — or re-run v3-02 with a smaller measure plan.
-2. v3-03-window-polish (user I28 approved): item committed, not started; runs after the user's "continue" and the v3-02 decision.
+   Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
+2. On "continue": run v3-02b-slow-tests, then v3-03-window-polish (both = items 1-2 of the DeepSeek cost experiment, I29).
 3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
 
 ## Metrics
