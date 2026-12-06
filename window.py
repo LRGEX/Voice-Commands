@@ -2641,7 +2641,17 @@ class StatusWindow:
         return self._mark_unmorph
 
     def _start_animation(self):
+        """Arm the forward morph. Cancel any pending job FIRST: a direct second
+        call (or a future caller that forgets `_anim_job is None`) must never
+        leave two chains armed, exactly like `_start_reverse_morph`.
+        """
         self._assert_main_thread()
+        job, self._anim_job = self._anim_job, None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:           # noqa: BLE001 - the job already ran
+                pass
         self._anim_frames = self._morph_images()
         self._anim_mode = "forward"
         self._anim_index = 0

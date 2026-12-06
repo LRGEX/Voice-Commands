@@ -124,6 +124,7 @@ def _check_tray():
 
 
 ASSET_NAMES = ("lrgex-logo-light-theme.png", "lrgex-logo-dark-theme.png")
+ASSET_SIZE = (1039, 215)          # the two committed source PNGs, exact
 
 
 def _check_assets():
@@ -139,6 +140,10 @@ def _check_assets():
             raise RuntimeError(f"missing: {path}")
         with Image.open(path) as handle:
             handle.load()
+            if handle.size != ASSET_SIZE:
+                raise RuntimeError(
+                    f"{name} is {handle.size[0]}x{handle.size[1]}, "
+                    f"expected {ASSET_SIZE[0]}x{ASSET_SIZE[1]}")
     return f"{len(ASSET_NAMES)} logo(s) in {folder}"
 
 

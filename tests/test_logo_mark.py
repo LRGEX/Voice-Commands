@@ -109,6 +109,24 @@ def drain_animation(window, limit=40):
     return steps
 
 
+def bar_cut_height(frame, x_units, window_module):
+    """The transparent cut-out height, in px, at one bar's viewBox column.
+
+    The body is opaque, the cut-out stroke is alpha 0; the canvas margin and
+    the rounded body corners are excluded by scanning only the body's vertical
+    span. `frame` is a `_WindowImage` (its `_light_image` is the PIL frame).
+    """
+    image = frame._light_image
+    pixel = image.width
+    mark_px = window_module.MARK_SIZE * pixel / window_module.ORB_SIZE
+    x = round(pixel / 2 + (x_units - 60) * mark_px / 120)
+    top = round(pixel / 2 + (6 - 60) * mark_px / 120) + 1
+    bottom = round(pixel / 2 + (114 - 60) * mark_px / 120) - 1
+    rows = [y for y in range(top, bottom + 1)
+            if image.getpixel((x, y))[3] < 8]
+    return max(rows) - min(rows) + 1 if rows else 0
+
+
 # ---- the mark itself ------------------------------------------------------
 
 def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path):
@@ -246,6 +264,11 @@ def test_V3_05_ONE_JOB_REG_a_pause_never_leaves_a_second_animation_timer(
         tick()                                # a forward job is now pending
     assert len(animation_job_ids(window)) == 1
 
+    # A DIRECT second arm must cancel the first (before this fix it left 2).
+    window._start_animation()
+    assert len(animation_job_ids(window)) == 1
+    assert window._anim_job is not None
+
     tick = getattr(window, "anim_tick", None)
     if tick is not None:
         tick()                                # settle into the bounce loop
@@ -281,6 +304,8 @@ def test_V3_05_REVERSE_REG_a_pause_morphs_the_bars_back_to_the_v(animating):
         tick()
     assert getattr(window, "_anim_job", None) is not None
     assert window.mark_state == "on"
+    assert window._anim_mode == "loop"
+    assert window._anim_frames is window._loop_images()
 
     window._listening = False
     window._state = "paused"
@@ -294,6 +319,96 @@ def test_V3_05_REVERSE_REG_a_pause_morphs_the_bars_back_to_the_v(animating):
     assert window._anim_job is None
     assert window.mark_state == "off"
     assert window._mark_image is window._still_image("off")
+
+
+def test_V3_05_BOUNCE_REG_the_bounce_loop_alternates_the_bars(animating):
+    """Pin the bounce LOOP: every frame of one 36-frame cycle changes the bars.
+
+    The old pin (`_anim_mode == "loop"`) was deleted; without this test a
+    mutation that drops the loop transition passes the whole suite. The tick
+    must show every frame of the cached cycle, and each bar's cut-out must
+    reach below 0.75 of its full height and vary by at least 1.7x
+    (design scaleY .35 <-> 1, phases 9/3/-3 frames).
+    """
+    window, _controller, window_module = animating
+    start_animation(window, window_module)
+    for _ in range(window_module.ANIM_MORPH_FRAMES):
+        window.anim_tick()
+
+    assert window._anim_mode == "loop"
+    loop = window._loop_images()
+    assert window._anim_frames is loop
+    assert len(loop) == window_module.ANIM_LOOP_FRAMES
+
+    # Read every frame of ONE full cycle as the tick actually shows it.
+    shown = []
+    for _ in range(window_module.ANIM_LOOP_FRAMES):
+        window.anim_tick()
+        shown.append(window._mark_image)
+    assert {id(frame) for frame in shown} == {id(frame) for frame in loop}
+
+    icons = window_module.icons
+    pixel = loop[0]._light_image.width
+    mark_px = window_module.MARK_SIZE * pixel / window_module.ORB_SIZE
+    for column, stroke in zip((36, 60, 84), icons.ON_STROKES):
+        (_, y1), (_, y2) = stroke
+        full = ((abs(y2 - y1) + icons.STROKE_WIDTH) * mark_px
+                / icons.UNITS)
+        heights = [bar_cut_height(frame, column, window_module)
+                   for frame in loop]
+        print(f"\nbar x={column}: min {min(heights):.0f} px, "
+              f"max {max(heights):.0f} px, full {full:.1f} px")
+        assert min(heights) <= 0.75 * full, (column, heights, full)
+        assert max(heights) / min(heights) >= 1.7, (column, heights)
+
+
+def test_at_most_one_job_across_pause_resume_hide_show_and_theme(animating):
+    """One animation job at any time; zero after hide, in every order."""
+    window, _controller, window_module = animating
+    saved_theme = window.current_theme
+
+    def at_most_one():
+        assert len(animation_job_ids(window)) <= 1
+
+    try:
+        start_animation(window, window_module)
+        at_most_one()
+
+        window._listening = False          # pause while a forward job is pending
+        window._state = "paused"
+        window._sync_animation()
+        at_most_one()
+        assert window._anim_mode == "reverse"
+
+        window._listening = True           # resume before the reverse finishes
+        window._state = "listening"
+        window._sync_animation()
+        at_most_one()
+        assert window._anim_mode in ("forward", "loop")
+
+        window.apply_theme("dark" if saved_theme != "dark" else "light")
+        window._sync_animation()           # a theme change in the middle
+        at_most_one()
+
+        window._visible = False            # hide: no timer at all
+        window._sync_animation()
+        assert window._anim_job is None
+        assert animation_job_ids(window) == []
+
+        window._visible = True             # show again
+        window._sync_animation()
+        at_most_one()
+
+        window._listening = False          # pause, then hide mid-reverse
+        window._state = "paused"
+        window._sync_animation()
+        at_most_one()
+        window._visible = False
+        window._sync_animation()
+        assert window._anim_job is None
+        assert animation_job_ids(window) == []
+    finally:
+        window.apply_theme(saved_theme)
 
 
 def test_the_morph_uses_the_design_cubic_bezier():
@@ -503,4 +618,35 @@ def test_self_test_reports_assets_and_fails_without_them(tmp_path, monkeypatch):
 
     monkeypatch.setattr(listener, "app_dir", lambda: str(tmp_path))
     with pytest.raises(RuntimeError):
+        self_test._check_assets()
+
+
+def _write_logo(folder, name, size):
+    folder.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", size, (10, 20, 30, 255)).save(folder / name)
+
+
+def test_self_test_rejects_a_wrong_size_logo(tmp_path, monkeypatch):
+    """A loadable PNG of the wrong size is a FAIL, not just "it opened"."""
+    self_test = app_helpers.tray_module("self_test")
+    import listener
+
+    for name in self_test.ASSET_NAMES:
+        _write_logo(tmp_path / "assets", name, (10, 10))
+    monkeypatch.setattr(listener, "app_dir", lambda: str(tmp_path))
+    with pytest.raises(RuntimeError, match="expected 1039x215"):
+        self_test._check_assets()
+
+
+def test_self_test_rejects_a_garbled_logo(tmp_path, monkeypatch):
+    """A damaged PNG raises, so the report's FAIL + exit 1 path runs."""
+    self_test = app_helpers.tray_module("self_test")
+    import listener
+
+    folder = tmp_path / "assets"
+    for name in self_test.ASSET_NAMES:
+        _write_logo(folder, name, self_test.ASSET_SIZE)
+    (folder / self_test.ASSET_NAMES[0]).write_bytes(b"not a png")
+    monkeypatch.setattr(listener, "app_dir", lambda: str(tmp_path))
+    with pytest.raises(OSError):
         self_test._check_assets()
