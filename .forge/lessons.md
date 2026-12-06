@@ -13,10 +13,6 @@
   probe handle. Tests must pass TEST-ONLY lock, quit-event, AppId and Run-value names to anything that could reach the
   user's real app. A delete requirement needs its own positive test; "state unchanged" proves only non-interference.
   (v2-00 auditors)
-- L47 CTk 6.0.0 shell: set root `fg_color` and CTkSegmentedButton colours EXPLICITLY (defaults gray14/gray29/#1F6AA5);
-  a fresh segmented button has no value — select one after build (`set(v)` does not run the command). `iconphoto` is
-  replaced by CTk's after(200) icon job: use `iconbitmap`. Pin a token module by MEASURING real widget colours against
-  `ui_theme`, never an image against the constant that drew it. PIL ICO drops sizes larger than the source. (v2-01)
 - L49 numpy is EXCLUDED from the frozen build: listener DSP is stdlib (`array('h')` + `math`, 0.54 ms/chunk). WAV
   fixtures decode ~46x faster than real time: rate caps count audio FRAMES, not wall clock. Since v2-06 the mic
   block is 1600 frames (`MIC_BLOCK_FRAMES`, the level unit, 10/s); 5 are rejoined into the recognizer's 8000-frame chunk. Tk font sizes are integers. (v2-02)
@@ -24,9 +20,6 @@
   toplevel); state bits Ctrl 0x4, Shift 0x1, Alt 0x20000; Space has `char == " "` — map named keys BEFORE printable
   chars. CTk widgets own an internal canvas `winfo_children()` does not list; a test helper that discards a window
   also drops its toplevel bindings. (v2-03)
-- L52 A rule that applies to a STORED value needs its own up-front error (touched-only messages hide it). Measure a
-  char-count ellipsis against real pixel width (CTk scaling 1.25); never derive a test's expected text from the
-  constant under test. (v2-03 auditors)
 - L53 A control that moves tabs carries its ERROR sink with it; an apply path shared by several origins needs an
   explicit origin flag (`closes_form=False` was shared by mic, theme, sound). A widget cached on its SAVED key keeps an
   UNSAVED pick after a failed save: clear the key on failure. (v2-05)
@@ -38,3 +31,10 @@
 - L55 A timing budget is a same-run RATIO or a worker-held Event barrier + positive control, never an absolute ms bound
   (1 ms failed at 1.15 ms under CPU load while the ratio stayed 7 %). Cut a stress loop only with a mutation it still
   catches (10→3 saves lost the catch). (v3-00)
+- L56 CTk class flags change more than their target: `_deactivate_windows_window_header_manipulation` also skips CTk's
+  constructor withdraw, and `iconbitmap()` is the first call that MAPS a `normal` root: withdraw right after creation and
+  pin the state AT that first mapping call (a post-construction pin is vacuous). Set class flags on `type(root)` (the
+  test fixture swaps `ctk.CTk` for a factory). Restore geometry with `wm_geometry(saved)` (CTk re-scales ×1.25). (v3-01)
+- L57 A test that builds its own AppController calls `exit()` in a `finally` (vcv-dispatch outlives the window). An
+  instance patch never sees a library's `super().method()`. A skip-restart guard compares against the config the RUNNING
+  run started with and clears "pending" on a user pause. Branch on EVERY wm state (normal/iconic/withdrawn/zoomed). (v3-01)

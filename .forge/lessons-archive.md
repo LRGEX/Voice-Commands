@@ -130,3 +130,10 @@
   No Windows API used here can see the icon; "icon appears" is checked by eye. (v0-04)
 - L50 Rebuilding a tab: grep `tests/` for EVERY attribute removed. A perf-budget test asserts the worst case
   (max/median), never `min()`. An optional key/state (mic_warning) is traced into every view that names it. (v2-02)
+- L47 CTk 6.0.0 shell: set root `fg_color` and CTkSegmentedButton colours EXPLICITLY (defaults gray14/gray29/#1F6AA5);
+  a fresh segmented button has no value — select one after build (`set(v)` does not run the command). `iconphoto` is
+  replaced by CTk's after(200) icon job: use `iconbitmap`. Pin a token module by MEASURING real widget colours against
+  `ui_theme`, never an image against the constant that drew it. PIL ICO drops sizes larger than the source. (v2-01)
+- L52 A rule that applies to a STORED value needs its own up-front error (touched-only messages hide it). Measure a
+  char-count ellipsis against real pixel width (CTk scaling 1.25); never derive a test's expected text from the
+  constant under test. (v2-03 auditors)

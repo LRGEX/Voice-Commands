@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v3.0 in progress (v3-00 accepted; v3-01 next, then v3-02 parallel tests). Released + installed: 2.1.0 (`main` 742c8b4). Suite 287 pass + 2 slow skipped (182-208 s).
+- 2026-12-06: v3.0 in progress (v3-00 + v3-01-r accepted; v3-02 parallel tests next). Released + installed: 2.1.0 (`main` 742c8b4); v3-01 not installed yet (user OK needed). Suite 305 pass + 2 slow skipped (197 s).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -20,7 +20,7 @@
   3. Every item requires the builder to cite the library docs (URL or installed-package path) for each NEW external API call.
 - GitHub CI (user 2026-12-06): NO workflow on push. Tests run locally per item. ONE workflow `.github/workflows/release.yml` runs only on a `v*` tag the user asks for: tag == version.py, full tests, build exe + setup, exe self-test, GitHub Release with the setup attached. No `ci` block in runner.config.json (nothing to watch per push).
 - Research (pi one-shots, saved): `.forge/research/2026-12-04-deepseek-v4.1-flash.md`, `.forge/research/2026-12-04-glm-5.4.md` (model choice for the roles; GLM 5.4 rejected as too slow).
-- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06 — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -117,7 +117,7 @@
 ## Next action
 HANDOFF (2026-12-06, after release v2.1.0):
 1. DONE planning (I22). Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
-2. v3.0 approved (I22): DONE v3-00 (accepted; timing budgets machine-independent, release.yml --deselect removed). v3-01 ESCALATED 2026-12-06 05:34Z (3 audit REJECTs, converging: rounds fixed minimised-restore, vacuous titlebar test, leaked dispatcher; last = the CTk header flag skips the constructor withdraw → opaque on-screen map during _build). Record branch escalated/v3-01-window-responsiveness; cause: builder defect chain, not an Architect item error. Re-run v3-01-window-responsiveness-r (PRE-FIX record branch, open findings listed). Then v3-02-parallel-tests (I26).
+2. v3.0 approved (I22): DONE v3-00 (accepted; timing budgets machine-independent, release.yml --deselect removed). v3-01 ESCALATED 2026-12-06 05:34Z (3 audit REJECTs, converging: rounds fixed minimised-restore, vacuous titlebar test, leaked dispatcher; last = the CTk header flag skips the constructor withdraw → opaque on-screen map during _build). Record branch escalated/v3-01-window-responsiveness; cause: builder defect chain, not an Architect item error. Re-run v3-01-window-responsiveness-r ACCEPTED 06:23Z (first audit round; Architect mutation check both directions, no leak). Open speed NOT improved (~0.46 s paint of ~790 Tk windows; flash gone) → v3.CP question to the user: keep, or a follow-up (lighter Recent rows ~-85 ms, or keep-mapped park 7 ms but stays in Alt+Tab). Next: v3-02-parallel-tests (I26).
 3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
 
 ## Metrics
@@ -144,3 +144,4 @@ HANDOFF (2026-12-06, after release v2.1.0):
 - 2026-12-06 · v2-06-smooth-meter · 283 pass + 2 slow skipped (263 s) · ~1 h 54 min wall · gates Opus G1 $0.57 + G2 $0.60 · hard (2 investigators) · 1 correction round (CTk mainloop-prelude race in a test).
 - 2026-12-06 · v2-07-audible-sound · 287 pass + 2 slow skipped (277 s) · ~29 min wall · gates Opus G1 $0.50 + G2 $0.47 · first-pass accept.
 - 2026-12-06 · v3-00-test-hygiene · 287 pass + 2 slow skipped · suite median 223.6 → 208.0 s (-7 %; 182 s at the tests step) · ~2 h 36 min wall · gates Opus G1 $0.67 + G2 $0.56 · first-pass accept · no test removed (no proven-redundant test; a 10→3 stress cut failed its mutation proof), 8 fixtures folded, budgets → ratios/barriers.
+- 2026-12-06 · v3-01-window-responsiveness(-r) · 305 pass + 2 slow skipped (197 s) · ~3 h 08 min wall (escalated after 3 REJECT rounds ~2 h 19 min + re-run ~48 min) · gates Opus G1 $0.78 (orig) + re-run G1 $0.49 + G2 $0.50 · scroll 20→48 px/notch, theme titlebar 561→187 ms + no listener restart, switch contrast ≥3:1, open flash removed (paint time unchanged).
