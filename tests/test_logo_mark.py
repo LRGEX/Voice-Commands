@@ -85,6 +85,15 @@ def start_animation(window, window_module):
     return window._anim_job
 
 
+def drain_animation(window, limit=40):
+    """Tick until the job chain stops, returning the tick count (never hangs)."""
+    steps = 0
+    while window._anim_job is not None and steps < limit:
+        window.anim_tick()
+        steps += 1
+    return steps
+
+
 # ---- the mark itself ------------------------------------------------------
 
 def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path):
@@ -168,11 +177,15 @@ def test_frames_are_scheduled_only_while_visible_and_listening(animating):
     jobs = window.root.tk.splitlist(window.root.tk.call("after", "info"))
     assert armed not in jobs
 
-    # A pause stops the bounce and shows the still V at once (<= 9 frames).
+    # A pause PLAYS the bars -> V morph (cubic-bezier), then the still V.
     start_animation(window, window_module)
     window._listening = False
     window._state = "paused"
     window._sync_animation()
+    assert window._anim_job is not None
+    assert window._anim_mode == "reverse"
+    steps = drain_animation(window)
+    assert steps <= window_module.ANIM_MORPH_FRAMES
     assert window._anim_job is None
     assert window.mark_state == "off"
     assert window._mark_image is window._still_image("off")
@@ -186,7 +199,7 @@ def test_frames_are_scheduled_only_while_visible_and_listening(animating):
     assert window._mark_image is window._still_image("error")
 
 
-def test_a_pause_during_the_morph_ends_on_the_still_v(animating):
+def test_a_pause_during_the_morph_reverses_to_the_still_v(animating):
     window, _controller, window_module = animating
     start_animation(window, window_module)
     assert window._anim_frames is window._morph_images()   # morph in progress
@@ -194,8 +207,55 @@ def test_a_pause_during_the_morph_ends_on_the_still_v(animating):
     window._listening = False
     window._state = "paused"
     window._sync_animation()
+    assert window._anim_job is not None
+    assert window._anim_mode == "reverse"
+    assert drain_animation(window) <= window_module.ANIM_MORPH_FRAMES
     assert window._anim_job is None
     assert window._mark_image is window._still_image("off")
+
+
+def test_V3_05_REVERSE_REG_a_pause_morphs_the_bars_back_to_the_v(animating):
+    """REGRESSION: V3_05_REVERSE_REG -- pause must morph, never snap.
+
+    Pre-fix `_sync_animation` cancels the job and swaps in the still V in one
+    frame, so the `_anim_job is not None` / `_anim_mode == "reverse"` assertion
+    fails on the PRE-EXISTING animation API (no new import).
+    """
+    window, _controller, window_module = animating
+    start_animation(window, window_module)
+    for _ in range(12):                       # settle into the bounce loop
+        window.anim_tick()
+    assert window._anim_mode == "loop"
+    assert window.mark_state == "on"
+
+    window._listening = False
+    window._state = "paused"
+    window._sync_animation()
+
+    assert window._anim_job is not None
+    assert window._anim_mode == "reverse"
+    assert window._anim_frames is window._unmorph_images()
+    steps = drain_animation(window)
+    assert 0 < steps <= window_module.ANIM_MORPH_FRAMES
+    assert window._anim_job is None
+    assert window.mark_state == "off"
+    assert window._mark_image is window._still_image("off")
+
+
+def test_the_morph_uses_the_design_cubic_bezier():
+    """cubic-bezier(.4,0,.2,1): endpoints exact, slow start, eased finish."""
+    window_module = app_helpers.tray_module("window")
+    assert window_module.MORPH_BEZIER == (0.4, 0.0, 0.2, 1.0)
+    ease = window_module.morph_ease
+    assert ease(0.0) == pytest.approx(0.0, abs=1e-6)
+    assert ease(1.0) == pytest.approx(1.0, abs=1e-6)
+    assert ease(0.25) < 0.25          # ease-in start
+    assert ease(0.5) > 0.5            # then ahead of linear
+    previous = 0.0
+    for step in range(1, 11):
+        value = ease(step / 10)
+        assert value >= previous
+        previous = value
 
 
 def test_reduced_motion_shows_the_end_shape_and_schedules_nothing(
@@ -267,11 +327,12 @@ def test_the_per_frame_main_thread_cost_is_measured(animating):
     window, _controller, window_module = animating
     started = time.perf_counter()
     window._morph_images()
+    window._unmorph_images()
     window._loop_images()
     one_off = time.perf_counter() - started
 
     start_animation(window, window_module)
-    warmup = (window_module.ANIM_MORPH_FRAMES
+    warmup = (window_module.ANIM_MORPH_FRAMES * 2
               + window_module.ANIM_LOOP_FRAMES)
     for _ in range(warmup):                    # show every frame once: fill caches
         window.anim_tick()

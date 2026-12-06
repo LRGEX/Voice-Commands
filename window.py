@@ -184,7 +184,8 @@ ORB_SIZE = 42
 MARK_SIZE = 34
 ANIM_MS = 50               # 20 fps: offsets 0.45/0.15/-0.15 s = 9/3/-3 frames
 ANIM_LOOP_FRAMES = 36      # bounce 0.9 s + halo 1.8 s = 36 frames, both periodic
-ANIM_MORPH_FRAMES = 9      # 0.45 s V -> bars
+ANIM_MORPH_FRAMES = 9      # 0.45 s V -> bars (and bars -> V on pause)
+MORPH_BEZIER = (0.4, 0.0, 0.2, 1.0)   # cubic-bezier(.4,0,.2,1)
 BAR_MIN = 0.35             # scaleY .35 to 1 around the bar's centre
 BAR_OFFSETS = (9, 3, -3)   # m1 +0.45 s, m2 +0.15 s, m3 -0.15 s
 HALO_MIN = 0.85            # scales .85 -> 1.25 while fading .5 -> 0
@@ -233,6 +234,36 @@ class _WindowImage(ctk.CTkImage):
     def _get_scaled_dark_photo_image(self, scaled_size):
         return self._scaled(self._dark_image, scaled_size,
                             self._scaled_dark_photo_images)
+
+
+def _bezier_axis(first, second, t):
+    """One axis of a cubic Bezier from 0 to 1 with controls `first`/`second`."""
+    inverse = 1 - t
+    return (3 * inverse * inverse * t * first
+            + 3 * inverse * t * t * second
+            + t * t * t)
+
+
+def cubic_bezier(x1, y1, x2, y2, x):
+    """The CSS cubic-bezier(x1,y1,x2,y2) output at time fraction `x`.
+
+    https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions
+    The x axis is solved by bisection (the control points are not a function
+    of x otherwise); 30 halvings are well below one pixel at 20 fps.
+    """
+    low, high = 0.0, 1.0
+    for _ in range(30):
+        middle = (low + high) / 2
+        if _bezier_axis(x1, x2, middle) < x:
+            low = middle
+        else:
+            high = middle
+    return _bezier_axis(y1, y2, (low + high) / 2)
+
+
+def morph_ease(progress):
+    """The design's morph timing: cubic-bezier(.4,0,.2,1), both directions."""
+    return cubic_bezier(*MORPH_BEZIER, progress)
 
 
 def reduced_motion():
@@ -443,11 +474,13 @@ class StatusWindow:
         self._mark_stills = {}
         self._mark_loop = None
         self._mark_morph = None
+        self._mark_unmorph = None
         self._mark_image = None
         self._mark_kind = "off"
         self._anim_job = None
         self._anim_frames = None
         self._anim_index = 0
+        self._anim_mode = None       # "forward", "loop" or "reverse"
         self._theme_loaded = False      # the loaded theme was adopted once
         self.theme_message = ""         # a theme pick that could not be saved
         # The appearance mode must be set before a CTk root exists (CTk reads it
@@ -2474,21 +2507,32 @@ class StatusWindow:
 
         Hidden (withdrawn) carries _visible False; a minimise sets _minimised
         from the root's <Unmap>. Either way NO animation `after` job survives.
-        A pause/error immediately shows the still V (no timer at all). A CTk
-        root always has its own pending `after` job (AppearanceModeTracker), so
-        the animation is tracked by its OWN id (measured).
+        A visible pause plays the bars -> V morph, then the still V; an error
+        shows the still red V at once. A CTk root always has its own pending
+        `after` job (AppearanceModeTracker), so the animation is tracked by its
+        OWN id (measured).
         """
         self._assert_main_thread()
         if self._closed or self.mark_label is None:
             return
-        active = self._bounce_active() and not reduced_motion()
+        motion = not reduced_motion()
+        active = self._bounce_active() and motion
         if active:
             self._show_mark()
+            if self._anim_mode == "reverse":
+                self._cancel_animation()
             if self._anim_job is None:
                 self._start_animation()
-        else:
-            self._cancel_animation()
-            self._show_still()
+            return
+        can_reverse = (motion and self._visible and not self._minimised
+                       and not self._closed and self._state != STATE_ERROR)
+        if can_reverse and self._anim_mode == "reverse":
+            return                      # the reverse morph already runs
+        if can_reverse and self._mark_kind == "on":
+            self._start_reverse_morph()
+            return
+        self._cancel_animation()
+        self._show_still()
 
     def _mark_pixel_size(self):
         """The frame's pixel side: the 42 px cell at the window's DPI scaling.
@@ -2510,6 +2554,7 @@ class StatusWindow:
             self._mark_stills = {}
             self._mark_loop = None
             self._mark_morph = None
+            self._mark_unmorph = None
             self._mark_scale = scaling
         return pixel, MARK_SIZE * pixel / ORB_SIZE
 
@@ -2559,32 +2604,56 @@ class StatusWindow:
             self._mark_loop = frames
         return self._mark_loop
 
+    def _morph_frames(self, start_strokes, end_strokes,
+                      start_colour, end_colour):
+        """9 frames from one stroke set to another, cubic-bezier eased."""
+        pixel, mark_px = self._mark_canvas()
+        frames = []
+        for step in range(1, ANIM_MORPH_FRAMES + 1):
+            amount = morph_ease(step / ANIM_MORPH_FRAMES)
+            strokes = []
+            for off, on in zip(start_strokes, end_strokes):
+                start = icons.scaled_strokes((off,), 1)[0]
+                end = icons.scaled_strokes((on,), 1)[0]
+                strokes.append(tuple(
+                    (a[0] + (b[0] - a[0]) * amount,
+                     a[1] + (b[1] - a[1]) * amount)
+                    for a, b in zip(start, end)))
+            colour = icons.blend(start_colour, end_colour, amount)
+            frames.append(self._mark_photo(icons.draw_mark(
+                pixel, mark_px, colour, tuple(strokes))))
+        return frames
+
     def _morph_images(self):
         """9 pre-rendered frames: the OFF V morphing into the ON bars."""
         if self._mark_morph is None:
-            pixel, mark_px = self._mark_canvas()
-            frames = []
-            for step in range(1, ANIM_MORPH_FRAMES + 1):
-                amount = step / ANIM_MORPH_FRAMES
-                strokes = []
-                for off, on in zip(icons.OFF_STROKES, icons.ON_STROKES):
-                    start = icons.scaled_strokes((off,), 1)[0]
-                    end = icons.scaled_strokes((on,), 1)[0]
-                    strokes.append(tuple(
-                        (a[0] + (b[0] - a[0]) * amount,
-                         a[1] + (b[1] - a[1]) * amount)
-                        for a, b in zip(start, end)))
-                colour = icons.blend(ui_theme.MARK_OFF, ui_theme.MARK_ON, amount)
-                frames.append(self._mark_photo(icons.draw_mark(
-                    pixel, mark_px, colour, tuple(strokes))))
-            self._mark_morph = frames
+            self._mark_morph = self._morph_frames(
+                icons.OFF_STROKES, icons.ON_STROKES,
+                ui_theme.MARK_OFF, ui_theme.MARK_ON)
         return self._mark_morph
+
+    def _unmorph_images(self):
+        """9 pre-rendered frames: the ON bars morphing back to the OFF V."""
+        if self._mark_unmorph is None:
+            self._mark_unmorph = self._morph_frames(
+                icons.ON_STROKES, icons.OFF_STROKES,
+                ui_theme.MARK_ON, ui_theme.MARK_OFF)
+        return self._mark_unmorph
 
     def _start_animation(self):
         self._assert_main_thread()
         self._anim_frames = self._morph_images()
+        self._anim_mode = "forward"
         self._anim_index = 0
         self._set_mark_image(self._anim_frames[0], "on")
+        self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
+
+    def _start_reverse_morph(self):
+        """Pause: morph the bars back to the V, then show the still V."""
+        self._assert_main_thread()
+        self._anim_frames = self._unmorph_images()
+        self._anim_mode = "reverse"
+        self._anim_index = 0
         self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
 
     def anim_tick(self):
@@ -2598,14 +2667,35 @@ class StatusWindow:
                 self.root.after_cancel(pending)
             except Exception:               # noqa: BLE001 - this call IS that job
                 pass
+        if self._anim_mode == "reverse":
+            self._reverse_tick()
+            return
         if not self._bounce_active():
-            self._show_still()
+            # _sync_animation starts the reverse morph when paused visible.
+            self._sync_animation()
             return
         self._anim_index += 1
         if self._anim_index >= len(self._anim_frames):
             self._anim_frames = self._loop_images()
+            self._anim_mode = "loop"
             self._anim_index = 0
         self._set_mark_image(self._anim_frames[self._anim_index], "on")
+        self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
+
+    def _reverse_tick(self):
+        """One frame of the bars -> V morph; the last frame is the still V."""
+        self._assert_main_thread()
+        if (not self._visible or self._minimised or self._closed
+                or self._anim_index >= len(self._anim_frames)):
+            self._cancel_animation()
+            self._show_still()
+            return
+        self._set_mark_image(self._anim_frames[self._anim_index], "on")
+        self._anim_index += 1
+        if self._anim_index >= len(self._anim_frames):
+            self._cancel_animation()
+            self._show_still()
+            return
         self._anim_job = self.root.after(ANIM_MS, self.anim_tick)
 
     def _cancel_animation(self):
@@ -2618,6 +2708,7 @@ class StatusWindow:
                 pass
         self._anim_frames = None
         self._anim_index = 0
+        self._anim_mode = None
 
     def _show_still(self):
         """The state's still mark: green bars (on), grey V or red V (error)."""
