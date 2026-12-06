@@ -127,6 +127,16 @@ def bar_cut_height(frame, x_units, window_module):
     return max(rows) - min(rows) + 1 if rows else 0
 
 
+def assert_widget_shows_mark(window):
+    """The header label really carries the frame the window thinks it shows.
+
+    Auditing the cached `_mark_image` alone is not enough: deleting the
+    `mark_label.configure(image=...)` call leaves the header blank while every
+    cache assertion still passes. Read the WIDGET option back.
+    """
+    assert window.mark_label.cget("image") is window._mark_image
+
+
 # ---- the mark itself ------------------------------------------------------
 
 def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path):
@@ -195,6 +205,7 @@ def test_frames_are_scheduled_only_while_visible_and_listening(animating):
     job = start_animation(window, window_module)
     assert job is not None
     assert window.mark_state == "on"
+    assert_widget_shows_mark(window)
 
     # Each tick replaces its job: never two chains (L59).
     previous = window._anim_job
@@ -238,6 +249,7 @@ def test_frames_are_scheduled_only_while_visible_and_listening(animating):
     assert window._anim_job is None
     assert window.mark_state == "error"
     assert window._mark_image is window._still_image("error")
+    assert_widget_shows_mark(window)
 
 
 def test_a_pause_during_the_morph_reverses_to_the_still_v(animating):
@@ -366,6 +378,7 @@ def test_V3_05_BOUNCE_REG_the_bounce_loop_alternates_the_bars(animating):
         window.anim_tick()
         shown.append(window._mark_image)
     assert {id(frame) for frame in shown} == {id(frame) for frame in loop}
+    assert_widget_shows_mark(window)
 
     icons = window_module.icons
     pixel = loop[0]._light_image.width
@@ -621,6 +634,9 @@ def test_about_shows_developed_by_and_the_real_logo(animating):
     grey = dark.getpixel((18, 0))
     assert navy[3] == 255 and navy[0] < 40 and navy[2] < 70      # (4, 0, 31)
     assert grey[3] == 255 and abs(grey[0] - grey[1]) < 4 and grey[0] > 150
+    # The label must actually RENDER the image: dropping `configure(image=...)`
+    # leaves the About card logo-less while the cached image assertions pass.
+    assert window.about_logo_label.cget("image") is image
     texts = widget_texts(window.root)
     assert not [text for text in texts if "LRGEX" in text.upper()]
 
