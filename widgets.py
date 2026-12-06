@@ -176,15 +176,27 @@ SCROLL_STEP_PX = 48
 class ScrollFrame(ctk.CTkScrollableFrame):
     """A CTkScrollableFrame whose Windows wheel step is an OS-like 3 lines."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A high-resolution wheel/touchpad reports deltas below 120; CTk's own
+        # `int(delta / 6)` throws those away entirely.
+        self._wheel_remainder = 0
+
     def _mouse_wheel_all(self, event):
         if not sys.platform.startswith("win"):
             super()._mouse_wheel_all(event)
             return
         if not self._check_if_valid_scroll(event.widget):
             return
-        step = -int(event.delta / 120 * SCROLL_STEP_PX)
+        # Keep the part of a notch that is not yet a whole pixel step, and start
+        # a new direction from zero so a leftover never reverses the first notch.
+        if self._wheel_remainder and (event.delta > 0) != (self._wheel_remainder > 0):
+            self._wheel_remainder = 0
+        self._wheel_remainder += event.delta
+        step = -int(self._wheel_remainder / 120 * SCROLL_STEP_PX)
         if not step:
             return
+        self._wheel_remainder -= -step * 120 / SCROLL_STEP_PX
         canvas = self._parent_canvas
         if self._shift_pressed:
             if canvas.xview() != (0.0, 1.0):

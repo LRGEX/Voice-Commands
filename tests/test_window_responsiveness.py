@@ -9,8 +9,11 @@ after mapping and withdraws the window again. Nothing can appear on the user's
 desktop.
 
 The modules this file exercises (`window`, `widgets`, `ui_theme`, `controller`)
-already exist before the fix, so every test reaches the defect through code the
-pre-fix tree has: a regression fails as an assertion, never as a load error.
+already exist before the fix, so each test reaches the code under change
+without importing anything new: a defect shows as an assertion, never as a load
+error. Tests that PIN behaviour that was already correct (the pre-map background
+and the visible-path show) pass before the fix by design; only
+`test_V3_01_SCROLL_REG_one_wheel_notch_scrolls_three_os_lines` must fail there.
 """
 
 import ctypes
@@ -168,6 +171,93 @@ def test_V3_01_SCROLL_REG_one_wheel_notch_scrolls_three_os_lines(controller, win
         root.attributes("-alpha", 1.0)
 
 
+def test_every_tab_wheel_step_is_os_like(tmp_path, model, windows):
+    """The same 48 px step on all three tabs, not only the Recent list.
+
+    Each scroller gets a tall filler so it really overflows at 480x660; one
+    notch must then move >= 40 px of content on Activity, Commands and Settings.
+    """
+    window_module = app_helpers.tray_module("window")
+    commands = [{"phrase": f"phrase number {index}", "hotkey": "alt+f9",
+                 "min_confidence": 0.9, "cooldown_sec": 3}
+                for index in range(6)]
+    path = write_settings(tmp_path / "settings.json", commands)
+    controller = app_helpers.make_controller(path, model)
+    window = windows(controller, own_root=True)
+    root = window.root
+    try:
+        for index in range(21):
+            controller.history.append({"time": float(index),
+                                       "phrase": f"phrase {index}",
+                                       "hotkey": "alt+c", "confidence": 1.0,
+                                       "outcome": "fired"})
+        window.drain()
+        scrollers = (find_widgets(window.activity_tab, ctk.CTkScrollableFrame)
+                     + find_widgets(window.commands_tab, ctk.CTkScrollableFrame)
+                     + find_widgets(window.settings_tab, ctk.CTkScrollableFrame))
+        assert len(scrollers) == 3, scrollers
+        for scroller in scrollers:
+            tall = ctk.CTkFrame(scroller, width=10, height=1200,
+                                fg_color="transparent")
+            tall.grid(row=100, column=0, sticky="ew")
+        map_hidden(window)
+        measured = 0
+        for tab, attribute in ((window_module.ACTIVITY_TAB, "activity_tab"),
+                               (window_module.COMMANDS_TAB, "commands_tab"),
+                               (window_module.SETTINGS_TAB, "settings_tab")):
+            window.tabs.set(tab, from_button_callback=True)
+            root.update()
+            scroller = find_widgets(getattr(window, attribute),
+                                    ctk.CTkScrollableFrame)[0]
+            canvas = scroller._parent_canvas
+            content = canvas.bbox("all")[3]
+            view = canvas.winfo_height()
+            assert content > view, (tab, content, view)
+            before = canvas.yview()[0]
+            canvas.event_generate("<MouseWheel>", delta=-120, when="now")
+            root.update()
+            moved = (canvas.yview()[0] - before) * content
+            assert moved >= 40, f"{tab}: one notch moved {moved:.1f} px"
+            measured += 1
+        assert measured == 3
+    finally:
+        window.close()
+        ctk.set_appearance_mode("dark")
+
+
+def test_a_small_wheel_delta_is_not_dropped(controller, windows):
+    """120 one-unit wheel reports move the same 48 px as one notch.
+
+    CTk's own handler floors a sub-6 delta report to 0 px and the first fix
+    floored anything below 3 delta units (`int(delta / 120 * 48)`), so a
+    high-resolution wheel moved at a fraction of the intended step; the fix
+    accumulates the remainder. Pre-fix this moves 0 px.
+    """
+    window = windows(controller)
+    root = window.root
+    with controller._run_lock:
+        for index in range(21):
+            controller.history.append({"time": float(index),
+                                       "phrase": f"phrase {index}",
+                                       "hotkey": "alt+c", "confidence": 1.0,
+                                       "outcome": "fired"})
+    window.drain()
+    try:
+        map_hidden(window)
+        scroller = find_widgets(window.activity_tab, ctk.CTkScrollableFrame)[0]
+        canvas = scroller._parent_canvas
+        content = canvas.bbox("all")[3]
+        before = canvas.yview()[0]
+        for _ in range(120):
+            canvas.event_generate("<MouseWheel>", delta=-1, when="now")
+        root.update()
+        moved = (canvas.yview()[0] - before) * content
+        assert moved >= 40, f"120 one-unit reports moved {moved:.1f} px of content"
+    finally:
+        window.hide()
+        root.attributes("-alpha", 1.0)
+
+
 # ---- opening from the tray: transparent until the first paint ----------------
 
 def test_show_is_transparent_until_the_first_paint(controller, windows):
@@ -226,6 +316,79 @@ def test_show_is_transparent_until_the_first_paint(controller, windows):
             < events.index(("update",)) < events.index(("alpha", 1.0)))
 
 
+def test_show_of_a_visible_window_only_lifts_it(controller, windows):
+    """An already visible window must not blink: no alpha write, lift only.
+
+    The window is first mapped transparent and off every monitor (map_hidden),
+    so it stays invisible while `show()` takes the visible branch.
+    """
+    window = windows(controller)
+    root = window.root
+    map_hidden(window)
+    events = []
+    original_attributes = root.attributes
+    original_lift = root.lift
+
+    def attributes(*args):
+        if len(args) > 1 and args[0] == "-alpha":
+            events.append(("alpha", args[1]))
+        return original_attributes(*args)
+
+    def lift(*args, **kwargs):
+        events.append(("lift",))
+        return original_lift(*args, **kwargs)
+
+    root.attributes = attributes
+    root.lift = lift
+    try:
+        window.show()
+        assert root.wm_state() == "normal"
+        assert root.winfo_x() >= root.winfo_screenwidth()
+    finally:
+        root.attributes = original_attributes
+        root.lift = original_lift
+        window.hide()
+
+    assert events == [("lift",)], events
+
+
+def test_show_restores_a_minimised_window(controller, windows):
+    """A minimised window is deiconified again, transparent and off-screen.
+
+    `lift()` alone leaves an iconic window iconic (measured on this PC); the
+    pre-fix show() always deiconified, so a state branch that treats "iconic" as
+    visible is a regression. The alpha writes are recorded but forwarded as 0.0,
+    so the mapped window stays fully transparent as well as off-screen.
+    """
+    window = windows(controller, own_root=True)
+    root = window.root
+    map_hidden(window)
+    events = []
+    original_attributes = root.attributes
+
+    def attributes(*args):
+        if len(args) > 1 and args[0] == "-alpha":
+            events.append(("alpha", float(args[1])))
+            return original_attributes("-alpha", 0.0)
+        return original_attributes(*args)
+
+    try:
+        root.iconify()
+        root.update()
+        assert root.wm_state() == "iconic"
+        root.attributes = attributes
+        window.show()
+        root.attributes = original_attributes
+        assert root.wm_state() == "normal"
+        assert root.winfo_x() >= root.winfo_screenwidth()
+        assert events[0] == ("alpha", 0.0), events
+        assert ("alpha", 1.0) in events, events
+    finally:
+        root.attributes = original_attributes
+        window.close()
+        ctk.set_appearance_mode("dark")
+
+
 def test_root_and_every_scroll_canvas_are_theme_coloured_before_first_map(
         controller, windows):
     """The real Tk `bg` of the root and all three scroll canvases, dark + light.
@@ -260,7 +423,7 @@ def test_root_and_every_scroll_canvas_are_theme_coloured_before_first_map(
 # ---- switches readable in both themes ---------------------------------------
 
 def test_switches_keep_3_to_1_contrast_in_both_themes(controller, windows):
-    """REGRESSION (fold I24): knob/off, knob/on and off/backdrop are all >= 3:1.
+    """(fold I24): knob/off, knob/on and off/backdrop are all >= 3:1 in both.
 
     The colours are the real ones CTk returns from `button_color`, `fg_color`
     and `progress_color`; they are resolved for the mode actually applied, and
@@ -293,39 +456,63 @@ def test_switches_keep_3_to_1_contrast_in_both_themes(controller, windows):
         ctk.set_appearance_mode("dark")
 
 
-def test_the_switch_tokens_keep_the_accent_and_add_readable_tracks():
-    """The design's accent is unchanged; only the switch tracks get new tokens."""
+def test_the_switch_tokens_are_the_real_widget_colours(controller, windows):
+    """L47: the switch tokens are pinned by MEASURING the real CTk widgets.
+
+    Every one of the three switches must carry SWITCH_OFF / SWITCH_ON in both
+    modes (the knob stays the design's white); the accent itself is unchanged
+    and is pinned by test_ui_shell.py.
+    """
     ui_theme = app_helpers.tray_module("ui_theme")
-    assert ui_theme.ACCENT == ("#4c9eff", "#4c9eff")
-    assert ui_theme.SWITCH_ON == ui_theme.ACCENT_2
-    assert ui_theme.SWITCH_OFF != ui_theme.SURFACE_3
+    window = windows(controller, own_root=True)
+    try:
+        switches = find_widgets(window.root, ctk.CTkSwitch)
+        assert len(switches) == 3, switches
+        for mode in ("dark", "light"):
+            window.apply_theme(mode)
+            window.root.update_idletasks()
+            off = resolve(ui_theme.SWITCH_OFF, mode)
+            on = resolve(ui_theme.SWITCH_ON, mode)
+            for switch in switches:
+                assert resolve(switch.cget("fg_color"), mode) == off, (mode, off)
+                assert resolve(switch.cget("progress_color"), mode) == on, (mode, on)
+        assert ui_theme.SWITCH_ON == ui_theme.ACCENT_2
+        assert ui_theme.SWITCH_OFF != ui_theme.SURFACE_3
+    finally:
+        window.close()
+        ctk.set_appearance_mode("dark")
 
 
-def test_the_titlebar_is_coloured_dark_and_light_without_a_withdraw(controller,
-                                                                   windows):
-    """Gate 1 note 5: DWM attribute 20 reads back 1 (dark) / 0 (light).
+def test_a_theme_change_never_withdraws_or_redeiconifies_the_window(
+        controller, windows):
+    """Gate 1 note 5: DWM attribute 20 reads back 1 (dark) / 0 (light), and no
+    Tk-level withdraw/deiconify runs on the way.
 
     The class flag stops CTk withdrawing the root on an appearance change
     (ctk_tk.py:276-331), so the window's own DwmSetWindowAttribute call keeps
     the titlebar correct. DwmGetWindowAttribute reads the value back on the
-    real HWND. The visual repaint itself cannot be observed in a hidden test;
-    what is pinned is the attribute and the absence of a withdraw/deiconify.
+    real HWND. The calls are recorded at the Tk layer (`tkinter.Wm.withdraw` /
+    `deiconify`), because CTk bypasses a Tk-instance patch with
+    `super().withdraw()` and `self.state(...)` (ctk_tk.py:284-325). Patching an
+    instance method would not see the 561 -> 187 ms withdraw this pins out.
     https://learn.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
     """
     window = windows(controller, own_root=True)
     root = window.root
     hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
     calls = []
-    original_deiconify = root.deiconify
-    original_withdraw = root.withdraw
+    original_deiconify = tkinter.Wm.deiconify
+    original_withdraw = tkinter.Wm.withdraw
 
-    def deiconify(*args, **kwargs):
-        calls.append("deiconify")
-        return original_deiconify(*args, **kwargs)
+    def deiconify(widget, *args, **kwargs):
+        if widget is root:
+            calls.append("deiconify")
+        return original_deiconify(widget, *args, **kwargs)
 
-    def withdraw(*args, **kwargs):
-        calls.append("withdraw")
-        return original_withdraw(*args, **kwargs)
+    def withdraw(widget, *args, **kwargs):
+        if widget is root:
+            calls.append("withdraw")
+        return original_withdraw(widget, *args, **kwargs)
 
     def titlebar():
         value = ctypes.c_int(-1)
@@ -334,25 +521,25 @@ def test_the_titlebar_is_coloured_dark_and_light_without_a_withdraw(controller,
             ctypes.sizeof(value))
         return result, value.value
 
-    root.deiconify = deiconify
-    root.withdraw = withdraw
+    tkinter.Wm.deiconify = deiconify
+    tkinter.Wm.withdraw = withdraw
     try:
-        for mode, expected in (("dark", 1), ("light", 0)):
+        for mode, expected in (("light", 0), ("dark", 1), ("light", 0)):
             window.apply_theme(mode)
             assert titlebar() == (0, expected), mode
-        assert calls == [], calls
     finally:
-        root.deiconify = original_deiconify
-        root.withdraw = original_withdraw
+        tkinter.Wm.deiconify = original_deiconify
+        tkinter.Wm.withdraw = original_withdraw
         window.close()
         ctk.set_appearance_mode("dark")
+    assert calls == [], calls
 
 
 # ---- a theme change never restarts the listener ----------------------------
 
 def test_a_theme_change_saves_the_file_and_starts_no_listener(tmp_path, model,
                                                             windows):
-    """REGRESSION (fold I25): the theme is UI-only, so the run keeps running.
+    """(fold I25): the theme is UI-only, so the run keeps running.
 
     Pre-fix `controller.apply_settings` stops and starts the listener for every
     save, including this one: the factory count goes 1 -> 2.

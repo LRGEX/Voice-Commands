@@ -375,6 +375,12 @@ class StatusWindow:
         ctk.set_appearance_mode(self.current_theme)
         # The design's --win is the CTk root's fg_color (ui-v2.html:12).
         self.root = ctk.CTk(fg_color=ui_theme.WIN) if root is None else root
+        # Pin the flag on the class of the ROOT actually built, not only on
+        # `ctk.CTk`: a test harness (or any wrapper) may replace that name with
+        # a factory function, and the flag is read on every appearance switch
+        # (ctk_tk.py:276). In the app the module-level line above already covers
+        # the pre-root window; this keeps the switch withdraw-free anyway.
+        type(self.root)._deactivate_windows_window_header_manipulation = True
         self.root.title(TITLE)
         self.root.geometry(GEOMETRY)
         self.root.minsize(*MIN_SIZE)
@@ -476,15 +482,18 @@ class StatusWindow:
     def show(self):
         """The tray's "Open window" (on the main thread).
 
-        A withdrawn root is mapped FULLY TRANSPARENT, painted (root.update(), the
-        same prelude CTk runs at ctk_tk.py:96), and only then made opaque, so an
-        unpainted flash is impossible. An already visible window is only lifted
-        (no blink). Tk's `wm attributes -alpha` is the per-toplevel opacity
-        attribute (tkinter source `wm_attributes`, C:\\Program Files\\Python312\\
-        Lib\\tkinter\\__init__.py:2033-2054; Tk 8.6 `wm` manual, "-alpha").
+        A withdrawn (or minimised) root is mapped FULLY TRANSPARENT, painted
+        (root.update(), the same prelude CTk runs at ctk_tk.py:96), and only
+        then made opaque, so an unpainted flash is impossible. A window that is
+        already visible is only lifted (no blink); `lift()` does NOT restore a
+        minimised window (measured: state stays "iconic"), which is why
+        "iconic" takes the deiconify branch too. Tk's `wm attributes -alpha` is
+        the per-toplevel opacity attribute (tkinter source `wm_attributes`,
+        C:\\Program Files\\Python312\\Lib\\tkinter\\__init__.py:2033-2054; Tk 8.6
+        `wm` manual, "-alpha").
         """
         self._assert_main_thread()
-        if self.root.wm_state() == "withdrawn":
+        if self.root.wm_state() in ("withdrawn", "iconic"):
             self.root.attributes("-alpha", 0.0)
             self.root.deiconify()
             self.root.lift()
