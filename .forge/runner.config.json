@@ -29,7 +29,7 @@
   "thinking": {
     "investigator": "high",
     "builder": "medium",
-    "auditor": "high"
+    "auditor": "medium"
   },
   "testHygiene": {
     "maxSuiteSec": 240
