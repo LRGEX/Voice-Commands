@@ -1,0 +1,299 @@
+{
+  "state": "escalated",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 3
+  },
+  "history": [
+    {
+      "ts": "2026-12-06T03:15:32.481Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-06T03:15:32.485Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-06T03:15:32.567Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 8f1f20e21578e47fc77e06e39bc9d4cbb201abf7"
+    },
+    {
+      "ts": "2026-12-06T03:15:32.575Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T03:15:32.577Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T03:33:51.732Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "stall (session log 2026-12-06T03-15-32-957Z_01a24959-83dc-7028-8fb7-b2a9ed45c640.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-06T03:33:52.679Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T03:33:52.681Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T03:45:48.225Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-06T03:46:38.167Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC (folds: ledger I24 light-theme switch contrast, I25 slow theme switch) user 2026-12-06 I17 (\"the new UI is perfect, although its responsiveness is somewhat lacking\") + I22 (\"v3.0 for now\") + the user's report: \"switching is kinda fine, clicking is fine, scrolling is slow, opening window from tray has visual white glitches and slow kinda\". The design (design/ui-v2.html, I13) stays as it is: same look, same layout."
+    },
+    {
+      "ts": "2026-12-06T03:46:38.168Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-06T03:46:38.205Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 8f1f20e21578e47fc77e06e39bc9d4cbb201abf7"
+    },
+    {
+      "ts": "2026-12-06T03:46:38.238Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T03:46:38.240Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T04:05:45.966Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 8f1f20e21578e47fc77e06e39bc9d4cbb201abf7..d59287c4184c2f9069f2a69aecda05063a713b5b (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-06T04:05:46.133Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor d59287c4184c2f9069f2a69aecda05063a713b5b"
+    },
+    {
+      "ts": "2026-12-06T04:05:46.139Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T04:05:46.141Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T04:14:11.017Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T04:14:11.018Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T04:22:14.040Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor d59287c4184c2f9069f2a69aecda05063a713b5b"
+    },
+    {
+      "ts": "2026-12-06T04:22:14.046Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T04:22:14.048Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T04:29:47.795Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: titlebar/no-withdraw test passes on the pre-fix tree (vacuous), and show() no longer restores a minimised window (iconic stays iconic)."
+    },
+    {
+      "ts": "2026-12-06T04:29:47.797Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-06T04:29:47.825Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder d59287c4184c2f9069f2a69aecda05063a713b5b"
+    },
+    {
+      "ts": "2026-12-06T04:29:47.855Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 07-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T04:29:47.856Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T04:45:46.274Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built d59287c4184c2f9069f2a69aecda05063a713b5b..384502ae28e03ae921684a3056a7c97412afa99f (fail-before ok (base 8f1f20e2 = original))"
+    },
+    {
+      "ts": "2026-12-06T04:45:46.426Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 384502ae28e03ae921684a3056a7c97412afa99f"
+    },
+    {
+      "ts": "2026-12-06T04:45:46.431Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 09-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T04:45:46.433Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T04:58:15.174Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 384502ae28e03ae921684a3056a7c97412afa99f"
+    },
+    {
+      "ts": "2026-12-06T04:58:15.180Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 10-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T04:58:15.182Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T05:08:20.406Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: major — `test_every_tab_wheel_step_is_os_like` never exits its controller, leaving a live `vcv-dispatch` thread that fails the existing `test_the_exit_request_ends_every_thread_and_destroys_the_root` when the two files run in the other order (add `controller.exit()` to the finally)."
+    },
+    {
+      "ts": "2026-12-06T05:08:20.407Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-06T05:08:20.436Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 384502ae28e03ae921684a3056a7c97412afa99f"
+    },
+    {
+      "ts": "2026-12-06T05:08:20.465Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 11-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T05:08:20.466Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T05:14:50.764Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 384502ae28e03ae921684a3056a7c97412afa99f..9f4fc2a9f6fd6dd4ce5965a4efb3711207c15351 (fail-before ok (base 8f1f20e2 = original))"
+    },
+    {
+      "ts": "2026-12-06T05:14:50.913Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 9f4fc2a9f6fd6dd4ce5965a4efb3711207c15351"
+    },
+    {
+      "ts": "2026-12-06T05:14:50.918Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 13-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T05:14:50.920Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T05:24:37.017Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 9f4fc2a9f6fd6dd4ce5965a4efb3711207c15351"
+    },
+    {
+      "ts": "2026-12-06T05:24:37.023Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 14-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-06T05:24:37.025Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 049702cf52b894e17a37a6101ab1974ea5fcae30d837e57cfeb7dbdd3b0eebdf"
+    },
+    {
+      "ts": "2026-12-06T05:34:47.877Z",
+      "from": "auditing",
+      "to": "escalated",
+      "why": "3 audit REJECTs (last: major — the CTk titlebar flag skips CTk's constructor withdraw, so StatusWindow maps an opaque on-screen window during _build (window.py:573) before its trailing withdraw() (window.py:400), flashing at startup and in every own-root test.)"
+    }
+  ]
+}
