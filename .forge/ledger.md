@@ -176,3 +176,4 @@ HANDOFF (2026-12-06 15:50):
 - 2026-12-06 · v3-03-window-polish(-r) · 310 pass + 2 slow skipped (runner 261 s) · ~1 h 45 min wall incl. the escalation · gates Opus $0.76 (orig G1) + G1 $0.60 + G2 $0.58 · re-run first audit round · DeepSeek $0.232 both runs (6 runs) — COST EXPERIMENT item 2/3: first pass after re-run; similar UI items with auditor high v2-01..v2-04 $0.29-0.40.
 - 2026-12-06 · v3-04-switch-knob · 315 pass + 2 slow skipped (runner 223 s) · ~16 min wall · gates Opus G1 $0.54 + G2 $0.48 · first-pass accept · DeepSeek $0.072 — COST EXPERIMENT item 3/3.
 - 2026-12-07 · v3-05-new-logo · ESCALATED (3 audit REJECT rounds, converging) · ~1 h 45 min wall · re-run v3-05-new-logo-r.
+- 2026-12-07 · v3-05-new-logo-r · ESCALATED "test cannot fail" (PRE-FIX = record code while the open finding was a missing test — Architect item error; also `forge rerun` copied the parent's PRE-FIX, runner inbox) · re-run 2 v3-05-new-logo-r-r against dev.
