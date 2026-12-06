@@ -22,9 +22,9 @@
   },
   "decider": "off",
   "models": {
-    "investigator": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017",
-    "builder": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017",
-    "auditor": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017"
+    "investigator": "xiaomi/mimo-v2.6-flash",
+    "builder": "xiaomi/mimo-v2.6-flash",
+    "auditor": "xiaomi/mimo-v2.6-flash"
   },
   "thinking": {
     "investigator": "high",

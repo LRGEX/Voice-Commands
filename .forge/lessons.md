@@ -34,3 +34,8 @@
 - L60 CTkSwitch: the knob is always switch_height tall; `border_width` insets only the track — an inset knob needs a `_draw`
   override (private API). aa-circle radii are ints and scale-truncated; test the VISIBLE glyph via `canvas.bbox`. Test 125 %
   as `1.25 / window_dpi_scaling_dict[root]`. (v3-04)
+- L61 Animation items: pin BOTH directions of a transition with intermediate frames; count live Tk `after` jobs whose script
+  names the tick (not `_anim_job is None`) across forward/reverse/hide; cancel before arming at EVERY scheduling site
+  (grep them). Pre-render frames at size × DPI scaling and swap cached CTkImages (0.09 ms/frame). (v3-05)
+- L62 A rendered image needs a widget read-back pin (`label.cget("image")`); probe EVERY stroke of a mark. A REG whose pre-fix
+  failure is a missing NEW attribute proves nothing: assert a pre-existing observable. Restore a removed pin in place. (v3-05)
