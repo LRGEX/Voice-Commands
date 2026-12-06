@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-06: v2.1 DONE and RELEASED. GitHub Release v2.1.0 (https://github.com/LRGEX/Voice-Commands/releases/tag/v2.1.0, VoiceCommandsSetup-2.1.0.exe, run 47585334537: 271 pass, 17 skip, 1 deselected, exe self-test ok). `main` = release commit 742c8b4. Installed: 2.1.0. Suite 287 pass + 2 slow skipped locally. No item in flight. Release procedure: BUILD.md "Release".
+- 2026-12-06: v3.0 in progress (v3-00 accepted; v3-01 next, then v3-02 parallel tests). Released + installed: 2.1.0 (`main` 742c8b4). Suite 287 pass + 2 slow skipped (182-208 s).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -46,6 +46,9 @@
 - I21 2026-12-06 user, checkpoint v2.1.CP: "all works and realease" — in-game test passed (clips, cue, meter, Test button); release approved: main created from dev, tag v2.1.0 → release.yml.
 - I22 2026-12-06 user, after the Architect's feature list (v3.0 quality · v3.1 app filter + pause hotkey · v3.2 more actions · v3.3 per-command switch + import/export): "v3.0 for now" — v3.0 = test hygiene + window responsiveness. v3.1-v3.3 are proposals only (not approved).
 - I23 2026-12-06 user on responsiveness: "switching is kinda fine, clicking is fine, scrolling is slow, opening window from tray has visual white glitches and slow kinda" → v3-01 scope = scroll + open from tray.
+- I24 2026-12-06 user: "loads white and changes to dark" + light theme: "the button itself is white so it merges with the background" → folded into v3-01 (switch contrast >= 3:1 both themes).
+- I25 2026-12-06 user: "switching themes is slow also" → folded into v3-01 (measure; a theme save must not restart the listener).
+- I26 2026-12-06 user "ok" to the Architect's proposal: pytest-xdist (parallel tests) = a separate item AFTER v3-01 (v3-02-parallel-tests; new dev dependency, the Architect installs it; mutex/registry/test-name isolation per worker). v3-00 gave only -7 % wall time and removed no test (no proven-redundant test found).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -101,12 +104,11 @@
 |---|---|---|---|---|---|
 | v3.0 | item | v3-00-test-hygiene | v2.1.CP | | durations, fold duplicates (parametrize), remove only with mutation proof, keep REG tests, machine-independent timing budgets (level 1 ms, mic Refresh 100 ms, Tk 100/200 ms), then the Architect removes the release.yml `--deselect`. Tier 1 (Opus gates, I19). |
 | v3.1 | item | v3-01-window-responsiveness | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
-| v3.CP | checkpoint | | v3.1 | | USER: the window feels responsive; release only on the user's "release". |
+| v3.2 | item | v3-02-parallel-tests | v3.1 | | pytest-xdist (user I26): new dev dependency installed by the Architect; per-worker isolation of mutex/quit-event/registry test names and tmp dirs; measure before/after. Tier 1. |
+| v3.CP | checkpoint | | v3.2 | | USER: the window feels responsive; release only on the user's "release". |
 
 ## Backlog
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
-- Release run 1 (2026-12-06, tag v2.1.0, run 47584971845) FAILED at Tests, nothing published: 3 test_model_path tests need a git identity (fixed in release.yml), `test_the_level_work_is_under_a_millisecond_per_chunk` 1.06 ms > 1 ms on the CI machine (deselected in release.yml ONLY) → v3-00 makes timing budgets machine-independent and removes the deselect. CI has no audio devices: 17 tests skip there.
-- `tests/test_mic_picker.py` Refresh-click 100 ms budget is machine-load dependent (v2-06 11-auditor: 4/5 failures on 9b43003) → v3-00.
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
@@ -115,7 +117,7 @@
 ## Next action
 HANDOFF (2026-12-06, after release v2.1.0):
 1. DONE planning (I22). Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
-2. v3.0 approved (I22): run v3-00-test-hygiene, then v3-01-window-responsiveness. User answered (I23); v3-01 item written.
+2. v3.0 approved (I22): DONE v3-00 (accepted; timing budgets machine-independent, release.yml --deselect removed). Next: v3-01 (+ folds I24, I25), then v3-02-parallel-tests (I26).
 3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
 
 ## Metrics
@@ -141,3 +143,4 @@ HANDOFF (2026-12-06, after release v2.1.0):
 - 2026-12-05 · v2-05-mic-error-on-settings · 264 pass + 2 slow skipped · ~28 min wall · gates Opus G1 $0.73 + G2 $0.65 · first-pass accept.
 - 2026-12-06 · v2-06-smooth-meter · 283 pass + 2 slow skipped (263 s) · ~1 h 54 min wall · gates Opus G1 $0.57 + G2 $0.60 · hard (2 investigators) · 1 correction round (CTk mainloop-prelude race in a test).
 - 2026-12-06 · v2-07-audible-sound · 287 pass + 2 slow skipped (277 s) · ~29 min wall · gates Opus G1 $0.50 + G2 $0.47 · first-pass accept.
+- 2026-12-06 · v3-00-test-hygiene · 287 pass + 2 slow skipped · suite median 223.6 → 208.0 s (-7 %; 182 s at the tests step) · ~2 h 36 min wall · gates Opus G1 $0.67 + G2 $0.56 · first-pass accept · no test removed (no proven-redundant test; a 10→3 stress cut failed its mutation proof), 8 fixtures folded, budgets → ratios/barriers.

@@ -2,7 +2,7 @@ ITEM: v3-01 Window responsiveness — smooth scrolling in the tabs; opening from
 TIER: 2
 KIND: code
 risk: high
-USER-SPEC: user 2026-12-06 I17 ("the new UI is perfect, although its responsiveness is somewhat lacking") + I22 ("v3.0 for now") + the user's report: "switching is kinda fine, clicking is fine, scrolling is slow, opening window from tray has visual white glitches and slow kinda". The design (design/ui-v2.html, I13) stays as it is: same look, same layout.
+USER-SPEC: (folds: ledger I24 light-theme switch contrast, I25 slow theme switch) user 2026-12-06 I17 ("the new UI is perfect, although its responsiveness is somewhat lacking") + I22 ("v3.0 for now") + the user's report: "switching is kinda fine, clicking is fine, scrolling is slow, opening window from tray has visual white glitches and slow kinda". The design (design/ui-v2.html, I13) stays as it is: same look, same layout.
 TEST-CMD: py -3 -m pytest -q
 
 SYMPTOM (user-reported, on the installed 2.1.0):
@@ -43,6 +43,36 @@ TESTS (real CustomTkinter on the main thread; all lessons):
 
 AFTER-BUILD (builder): `py -3 build_exe.py` and the exe `--self-test` → RESULT ok (paste it). The Architect installs
 only with the user's OK; the user judges the feel at checkpoint v3.CP.
+
+FOLDED REQUIREMENTS (binding, same weight as the sections above; numbering continues them):
+FOLD into v3-01 (user I24, 2026-12-06): "like it loads white and changes to dark when [opening], also light theme has the toggles colored, the button itself is white so it merges with the background"
+Add to SYMPTOM:
+3. Light theme: the CTkSwitch knob (white / design #c9ced8 off-knob on --surface-3) merges with the light card
+   background, so a switch's state and position are hard to see. (The design CSS lines 66-70 have the same weakness in
+   light mode: knob #c9ced8 on a light surface-3.)
+Add to WANTED:
+5. Switches readable in BOTH themes: measured WCAG non-text contrast >= 3:1 between the knob and its track, and
+   between the OFF track and the card behind it, in dark AND light, on and off (compute from the real CTk widget
+   colours read back from the widgets, L47). Keep the design's look otherwise (accent track when on); the smallest
+   token change that reaches 3:1 (e.g. a darker light-theme off-track, or a knob border/shade). State the colours chosen.
+Add to TESTS:
+- switches: read the real `button_color`/`fg_color`/`progress_color` of every CTkSwitch in both themes and assert the
+  contrast ratios >= 3:1 (REGRESSION: fails before the fix in light theme).
+Add to SCOPE: `ui_theme.py` light tokens for the switch.
+
+FOLD 2 into v3-01 (user I25, 2026-12-06): "switching themes is slow also"
+Add to SYMPTOM:
+4. Switching the theme (Settings → Appearance Dark/Light/System) is slow. CTk's `set_appearance_mode` redraws every
+   widget; the app may also rebuild or re-key its own views (`_render_theme`) and saves settings + restarts the
+   listener through the ONE apply path (window.py ~2680 `_start_apply(..., theme=...)`) — a listener restart for a
+   theme change may be part of the delay.
+Add to WANTED:
+6. Measure the theme switch: total time, split into CTk redraw, app re-render, and the save/apply path (does a theme
+   change restart the listener? if yes, it must not: a theme is a UI-only setting — save it without a listener
+   restart, keeping the atomic save and the "never claims what the file does not hold" rule). Then make it faster.
+Add to TESTS:
+- a theme change saves settings.json and does NOT restart the listener (count listener starts; REGRESSION if the
+  pre-fix restarts it); the switch is applied to every widget (existing theme tests stay green).
 
 OUT OF SCOPE: recognition, listener, controller logic, the installer, the design itself (colours, layout, texts),
 `vosk-model-small-en-us-0.15/` (protected).

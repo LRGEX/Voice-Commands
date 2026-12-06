@@ -128,3 +128,5 @@
 - L16 pystray 0.19.5: `run_detached()` starts a NON-daemon thread (`_win32.py:131`); `stop()` before the loop is ready
   is a silent no-op (`_base.py:249`). Tooltip `szTip` holds 128 chars: a longer `icon.title` raises ValueError — cap it.
   No Windows API used here can see the icon; "icon appears" is checked by eye. (v0-04)
+- L50 Rebuilding a tab: grep `tests/` for EVERY attribute removed. A perf-budget test asserts the worst case
+  (max/median), never `min()`. An optional key/state (mic_warning) is traced into every view that names it. (v2-02)

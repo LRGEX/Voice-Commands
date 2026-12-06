@@ -154,8 +154,8 @@ CI on normal pushes: tests run locally in every forge item.
    (delete the tag locally and on origin, tag again, push).
 
 Known CI differences: the CI machine has no audio devices (mic tests skip there) and no git
-identity (the workflow sets one). The 1 ms level-work timing test is deselected in the
-release run until v3-00 (test hygiene) makes the timing budgets machine-independent.
+identity (the workflow sets one). Timing budgets are machine-independent since v3-00
+(same-run ratios and thread barriers), so the release run runs the full suite.
 
 ## Why the model is copied, not bundled
 
