@@ -21,7 +21,7 @@
 - GitHub CI (user 2026-12-06): NO workflow on push. Tests run locally per item. ONE workflow `.github/workflows/release.yml` runs only on a `v*` tag the user asks for: tag == version.py, full tests, build exe + setup, exe self-test, GitHub Release with the setup attached. No `ci` block in runner.config.json (nothing to watch per push).
 - Research (pi one-shots, saved): `.forge/research/2026-12-04-deepseek-v4.1-flash.md`, `.forge/research/2026-12-04-glm-5.4.md` (model choice for the roles; GLM 5.4 rejected as too slow).
 - Runner synced to forge-runner 9b19dc10 (2026-12-06, "runner update"). Roles come from the runner's defaults (no `.forge/roles/` copies here), so role changes apply automatically. Config: F114 `thinking` (above); F115 `testHygiene.maxSuiteSec: 320` (I31; measured 264 s by the runner on v3-02b; `forge status` prints "test hygiene due" above 240 s → write a `SYMPTOM: test hygiene …` + `TEST-ONLY: true` item, tier 1/2). Automatic: F116 NEW-TESTS-CMD (fail-before evidence for a builder's other new tests), F117 role safety (no GUI probes, canary guard tests, save/restore outside-repo state). Actions A4, A5 applied (.forge/actions-applied.md).
-- DeepSeek cost experiment (I29, from 2026-12-06): the next 3 items run with investigator high / builder medium / auditor medium. After each: `py -3 .forge/drafts/usage_per_item.py "%USERPROFILE%/.pi/agent/sessions/--C--Users-n1a1b1-Documents-DiscordClipVoice--"` → record $ per item, first-pass approval (no audit REJECT), correction rounds in Metrics. Baseline: $0.21 per item average, 12/23 items first-pass; compare with similar-size past items. Rule: cost down + approvals same → keep; approvals down → auditor back to high; unclear → 2 more items.
+- DeepSeek cost experiment (I29) RESULT 2026-12-06: 3/3 items approved first time (v3-03 after its re-run); cost vs similar past items: v3-02b $0.056 vs $0.181, v3-03(-r) $0.232 vs $0.29-0.40, v3-04 $0.072 vs $0.04-0.05 → rule "cost down + approvals same" → KEEP auditor medium. (Plan was: the next 3 items run with investigator high / builder medium / auditor medium. After each: `py -3 .forge/drafts/usage_per_item.py "%USERPROFILE%/.pi/agent/sessions/--C--Users-n1a1b1-Documents-DiscordClipVoice--"` → record $ per item, first-pass approval (no audit REJECT), correction rounds in Metrics. Baseline: $0.21 per item average, 12/23 items first-pass; compare with similar-size past items. Rule: cost down + approvals same → keep; approvals down → auditor back to high; unclear → 2 more items.
 - Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
@@ -60,6 +60,9 @@
 - I32 2026-12-06 user "approved": a short "## Test hygiene" section in CLAUDE.md (4 lines, "without bloating it") — added.
 - I33 2026-12-06 user "A approved": v3-03 escalated (fail-before after-run failed at the builder commit e567dfe with old-code behaviour; the same command passes there in a fresh worktree and in the main checkout — CORRECTED: the after-run failed a load-sensitive timing ratio 2.22 > 1.6, not stale code; runner inbox corrected) → `forge rerun` → v3-03-window-polish-r (reuse e567dfe; no PRE-FIX: the record code is not the pre-fix).
 - I34 2026-12-06 user on the v3-03-r build (screenshot): scrollbar drag better, theme switch better, tray open good; "only problem the toggle is still white in light theme" (knob = track height, touches the card at the ends; Architect item gap again). "approved" → v3-04-switch-knob (track-coloured ring around the knob, follows state). Then release v3.0 as 2.2.0 on the user's "release".
+- I35 2026-12-06 user: new logo + listening animation (design/Listening mode animation-html.zip) → "ok E and the animation in the window mode only": mark E "Solid key" (rounded square, V → 3 bouncing bars + halo) replaces the header orb; tray icon STILL (grey V / green bars). → v3-05-new-logo.
+- I36 2026-12-06 user (screenshot): remove the footer ("Offline · nothing leaves this PC" / "Close hides to tray") — folded into v3-05.
+- I37 2026-12-06 user: About = "Developed by" + the LRGEX logo (assets/lrgex-logo-{dark,light}-theme.png, one per theme), "small but readable", the image used AS IS, no "LRGEX" text, always shipped with the exe (build fails / self-test FAIL without it) — "also fold it into 05".
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -118,9 +121,11 @@
 | v3.2 | item | v3-02b-slow-tests | v3.1 | | test hygiene: the ~10 slowest tests faster, same proofs (v3-02 parallel tests DROPPED, I30). Tier 1, TEST-ONLY. |
 | v3.3 | item | v3-03-window-polish | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
 | v3.4 | item | v3-04-switch-knob | v3.3 | | track-coloured ring around the knob (border_color follows state), user I34. Tier 1. |
-| v3.CP | checkpoint | | v3.4 | | USER: the window feels responsive; release only on the user's "release". |
+| v3.5 | item | v3-05-new-logo | v3.4 | | logo E everywhere (tray still), header animation (window only, visible + listening), no footer, About "Developed by" + LRGEX logo shipped in assets/ (I35-I37). Tier 2, risk: high. |
+| v3.CP | checkpoint | | v3.5 | | USER: the window feels responsive; release only on the user's "release". |
 
 ## Backlog
+- v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
@@ -132,7 +137,7 @@ HANDOFF (2026-12-06 15:50):
 0. USER PAUSE released 2026-12-06 (user: "Continue").
 1. v3-02-parallel-tests ESCALATED 12:49Z: "role timeout (investigator): exit 124, no usable result after 3 attempts (1750 s each)"; empty result + stderr. Architect diagnosis: provider OK (8 s probe after); no leftover pytest; the suite runs fine in parallel (`-n 4`: 305 pass in 175 s; `-n 8`: 176 s, 1 timing flake `test_window.py::test_the_exit_request_ends_every_thread_and_destroys_the_root` 3.20 s > 3.0 s). Likely cause = Architect item error: the MEASURE plan (3 serial runs ~600 s + -n 4/8/auto prototypes) did not fit the 1750 s role limit. Evidence: .forge/items/v3-02-parallel-tests/architect-xdist-n4.log, architect-xdist-n8.log.
    Finding: xdist saves only ~11 % (serial ~197 s → 175 s; 8 workers no better) and adds load flakes. The slow part is a few long tests (`test_ten_fast_saves_never_leave_two_listeners` 56 s under load, v3-01 window tests 15-28 s). DECIDED (I30): v3-02 dropped; v3-02b-slow-tests written (not started).
-2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). v3.CP partly passed (I34: scroll, theme, open OK; knob not). Next: v3-04-switch-knob (cost experiment item 3/3), install with user OK, user eye check, then release 2.2.0 on "release". Cost experiment: 1 more item.
+2. DONE v3-02b (accepted first pass). DONE v3-03-window-polish-r (accepted first audit round after the v3-03 escalation; Architect mutation check, no leak). v3.CP partly passed (I34: scroll, theme, open OK; knob not). DONE v3-04-switch-knob (first pass). Next: v3-05-new-logo (user: run right after v3-04), then install with user OK, user eye check (knob ring, logo, animation, About), release 2.2.0 on "release". Cost experiment: 1 more item.
 3. Then v3.CP: install (user OK), user judges the window; release only on the user's "release" (BUILD.md "Release").
 
 ## Metrics
@@ -164,3 +169,4 @@ HANDOFF (2026-12-06 15:50):
 - 2026-12-06 · v3-02b-slow-tests · 305 pass + 2 slow skipped · suite 274 → 261 s (runner total 264 s) · ~28 min wall · gates Opus G1 $0.50 + G2 $0.48 · first-pass accept · DeepSeek $0.056 (3 runs, 76 calls) — COST EXPERIMENT item 1/3 (auditor medium): first pass, 0 rounds; similar past item v3-00 (test hygiene, auditor high) $0.181.
 - 2026-12-06 · v3-03-window-polish · ESCALATED at fail-before (runner after-run anomaly, code OK on re-check) · ~27 min wall · gate G1 only · re-run v3-03-window-polish-r.
 - 2026-12-06 · v3-03-window-polish(-r) · 310 pass + 2 slow skipped (runner 261 s) · ~1 h 45 min wall incl. the escalation · gates Opus $0.76 (orig G1) + G1 $0.60 + G2 $0.58 · re-run first audit round · DeepSeek $0.232 both runs (6 runs) — COST EXPERIMENT item 2/3: first pass after re-run; similar UI items with auditor high v2-01..v2-04 $0.29-0.40.
+- 2026-12-06 · v3-04-switch-knob · 315 pass + 2 slow skipped (runner 223 s) · ~16 min wall · gates Opus G1 $0.54 + G2 $0.48 · first-pass accept · DeepSeek $0.072 — COST EXPERIMENT item 3/3.

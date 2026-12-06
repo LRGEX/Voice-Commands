@@ -36,3 +36,6 @@
 - L59 Prefer a deterministic count (appearance observers, Tk windows) to a same-run timing ratio when the work is countable:
   a theme ratio spiked to 2.22 under load and escalated v3-03. CTkSwitch's default border_width=3 paints a ring in the
   parent bg (knob overhangs onto the card) — use 0. A Tk canvas moves embedded windows only on the next idle pass. (v3-03)
+- L60 CTkSwitch: the knob is always switch_height tall; `border_width` insets only the track — an inset knob needs a `_draw`
+  override (private API). aa-circle radii are ints and scale-truncated; test the VISIBLE glyph via `canvas.bbox`. Test 125 %
+  as `1.25 / window_dpi_scaling_dict[root]`. (v3-04)
