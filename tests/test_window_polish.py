@@ -246,6 +246,10 @@ def _theme_ms(window):
     return (time.perf_counter() - started) * 1000.0
 
 
+def _tk_windows(widget):
+    return sum(1 + _tk_windows(child) for child in widget.winfo_children())
+
+
 def test_V3_03_THEME_REG_recent_rows_add_no_appearance_work(controller,
                                                             windows):
     """REGRESSION: V3_03_THEME_REG -- 20 Recent rows cost 0 observers.
@@ -254,10 +258,13 @@ def test_V3_03_THEME_REG_recent_rows_add_no_appearance_work(controller,
     its own AppearanceModeTracker callback plus a full `update idletasks`
     (appearance_mode_base_class.py:25-27, ctk_base_class.py:220-223): measured
     100 observers for the 20 rows and 247 ms per switch. The fix draws each row
-    from plain Tk widgets and ONE list callback, so this is 0 and a same-run
-    median ratio (20 rows / rows destroyed) of <= 1.6 (L55).
+    from plain Tk widgets and ONE list callback, so this is 0 and the 20 rows
+    add fewer than 120 Tk windows (13 per row / 264 before, 5 per row after).
+    The theme-switch ratio is kept as a reported number only (L55: the pre-fix
+    1.895 sits inside the measured load spread).
     """
     window = windows(controller)
+    empty_windows = _tk_windows(window.recent_frame)
     add_rows(controller)
     window.drain()
     try:
@@ -265,6 +272,8 @@ def test_V3_03_THEME_REG_recent_rows_add_no_appearance_work(controller,
         observers = _row_observers(window)
         assert observers == [], (len(observers),
                                  [str(w) for w in observers[:5]])
+        row_windows = _tk_windows(window.recent_frame) - empty_windows
+        assert row_windows < 120, row_windows
         with_rows = statistics.median(_theme_ms(window) for _ in range(3))
         for row in window.recent_rows:
             row["frame"].destroy()
@@ -272,7 +281,9 @@ def test_V3_03_THEME_REG_recent_rows_add_no_appearance_work(controller,
         without_rows = statistics.median(_theme_ms(window) for _ in range(3))
         assert without_rows > 0
         ratio = with_rows / without_rows
-        assert ratio <= 1.6, (with_rows, without_rows, ratio)
+        print("theme switch median: with rows %.1f ms, without %.1f ms, "
+              "ratio %.2f, rows add %d Tk windows"
+              % (with_rows, without_rows, ratio, row_windows))
         # ONE callback for the whole list (not one per row), kept alive.
         assert window._recent_appearance_callback is not None
     finally:
