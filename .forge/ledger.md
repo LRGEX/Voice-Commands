@@ -4,7 +4,7 @@
 - 2026-12-06: v2.1 DONE and RELEASED. GitHub Release v2.1.0 (https://github.com/LRGEX/Voice-Commands/releases/tag/v2.1.0, VoiceCommandsSetup-2.1.0.exe, run 47585334537: 271 pass, 17 skip, 1 deselected, exe self-test ok). `main` = release commit 742c8b4. Installed: 2.1.0. Suite 287 pass + 2 slow skipped locally. No item in flight. Release procedure: BUILD.md "Release".
 
 ## Standing rules
-- Branch `dev`; remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK.
+- Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
 - Gates: `gate.mode: claude` = Opus one-shots (`claude -p`, Claude Code default model). The Architect writes items, handles ASK_USER, escalations, spot checks.
 - Roles: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`): all roles at pi's `defaultThinkingLevel: high` (~/.pi/agent/settings.json). User wants investigator high / builder medium / auditor high (2026-12-04), but the `:<level>` model suffix HANGS pi with this provider (measured: `…-1017:medium` and `:high` >90 s no output; plain id 3 s; `--thinking medium` 1 s) and Forge passes no `--thinking` flag, so per-role levels are blocked until Forge supports them. GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token; a medium test task ran >8 min).
 - Measured 2026-12-04 (DeepSeek, medium task, no level suffix): 65 s wall, 56 s reasoning, 11.9k tokens, ~184 tok/s, $0.006. Intermittent stalls seen on the Morph host (2 calls hung >120 s, not reproduced).
@@ -99,7 +99,6 @@
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
 - Release run 1 (2026-12-06, tag v2.1.0, run 47584971845) FAILED at Tests, nothing published: 3 test_model_path tests need a git identity (fixed in release.yml), `test_the_level_work_is_under_a_millisecond_per_chunk` 1.06 ms > 1 ms on the CI machine (deselected in release.yml ONLY) → v2-09 makes timing budgets machine-independent and removes the deselect. CI has no audio devices: 17 tests skip there.
 - `tests/test_mic_picker.py` Refresh-click 100 ms budget is machine-load dependent (v2-06 11-auditor: 4/5 failures on 9b43003) → v2-09.
-- Release workflow later: make `main` the GitHub default branch (today `dev`).
 - controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
@@ -109,7 +108,7 @@
 HANDOFF (2026-12-06, after release v2.1.0):
 1. Next plan (user): "after the finish, we can do another plan for the future of this app" — a planning session with the user (backlog: window responsiveness, non-hotkey actions, test hygiene).
 2. v2-09-test-hygiene (tier 1, Opus gates; roadmap v2.9): first item of the next plan; it also removes the release.yml `--deselect` once timing budgets are machine-independent.
-3. Optional: make `main` the GitHub default branch (today `dev`) — needs the user's OK.
+3. DONE 2026-12-06: `main` is the GitHub default branch (set by the user; n1a1b1 has no admin rights on LRGEX/Voice-Commands).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
