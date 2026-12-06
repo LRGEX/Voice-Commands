@@ -26,8 +26,6 @@
 - L57 A test that builds its own AppController calls `exit()` in a `finally` (vcv-dispatch outlives the window). An
   instance patch never sees a library's `super().method()`. A skip-restart guard compares against the config the RUNNING
   run started with and clears "pending" on a user pause. Branch on EVERY wm state (normal/iconic/withdrawn/zoomed). (v3-01)
-- L58 Time a test SERIALLY (xdist -n8 inflated tests 3-6x). A stuck-listener test may patch `JOIN_TIMEOUT` to 0.25 s when the
-  run is held on a test Event (restore before cleanup). `window._clear()`'s `gc.collect()` costs ~60 ms per rebuild. (v3-02b)
 - L59 Prefer a deterministic count (appearance observers, Tk windows) to a same-run timing ratio when the work is countable:
   a theme ratio spiked to 2.22 under load and escalated v3-03. CTkSwitch's default border_width=3 paints a ring in the
   parent bg (knob overhangs onto the card) — use 0. A Tk canvas moves embedded windows only on the next idle pass. (v3-03)
