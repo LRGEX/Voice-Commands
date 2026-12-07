@@ -63,7 +63,8 @@ def _command_rows(commands):
     """The window's plain-data copy of the commands, one dict per command."""
     return tuple({"phrase": command.phrase, "hotkey": command.hotkey,
                   "min_confidence": command.min_confidence,
-                  "cooldown_sec": command.cooldown_sec}
+                  "cooldown_sec": command.cooldown_sec,
+                  "apps": tuple(command.apps)}
                  for command in commands)
 
 
@@ -723,9 +724,13 @@ class AppController:
         elif kind == "ignored":
             # The reason and the confidence come from the listener's event; the
             # window shows "-" when a run does not carry a confidence (v0-05).
-            self._remember(event["phrase"], event.get("hotkey"),
-                           event.get("confidence"),
-                           f'ignored: {event.get("reason")}')
+            # A wrong-app phrase (v3-10) stays silent in Activity Recent: it
+            # never fired and never will until the foreground app matches, so
+            # it is not a history row (cooldown/low-confidence rows are).
+            if event.get("reason") != "wrong-app":
+                self._remember(event["phrase"], event.get("hotkey"),
+                               event.get("confidence"),
+                               f'ignored: {event.get("reason")}')
         elif kind == "error":
             self.state = STATE_ERROR
             self.message = event["message"]

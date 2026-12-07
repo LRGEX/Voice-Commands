@@ -9,13 +9,16 @@ audio source (a plain bytes iterator) and key sender, and tests/conftest.py turn
 the real ones into a hard failure.
 """
 
+import dataclasses
 import importlib
+import json
 import queue
 import threading
 import time
 import wave
 from pathlib import Path
 
+import settings
 from listener import COOLDOWN_SEC, HOTKEY, PHRASE, Command, Listener
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -115,6 +118,49 @@ def test_low_confidence_ignored(model):
     assert ignored[0]["reason"] == "low-confidence"
     assert ignored[0]["confidence"] == 1.0
     assert sender.calls == []
+
+
+def test_ITEM10_REG_wrong_app_blocks_fire_and_keeps_cooldown(model, tmp_path):
+    """REGRESSION: ITEM10_REG - outside command.apps: no key, no cooldown spent.
+
+    The command is built by the REAL settings.load from a settings.json that
+    carries "apps": ["Wow.exe"] (the pre-fix loader drops that unknown key), so
+    a pre-fix run fails on the asdict assert below -- an assertion, never a
+    TypeError from the new foreground_app= seam.
+    """
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"commands": [
+        {"phrase": PHRASE, "hotkey": HOTKEY, "min_confidence": 0.9,
+         "cooldown_sec": 3, "apps": ["Wow.exe"]}]}), encoding="utf-8")
+    config, errors = settings.load(path)
+
+    assert errors == []
+    command = config.commands[0]
+    assert dataclasses.asdict(command).get("apps") == ("Wow.exe",)
+
+    seen = []
+    probe = iter(["chrome.exe", "wow.exe"])   # browsing, then the game (any case)
+
+    def foreground():
+        name = next(probe)
+        seen.append(name)
+        return name
+
+    sender, events = run_listener(wav_chunks("phrase_twice.wav"), model,
+                                  commands=[command], foreground_app=foreground)
+
+    ignored = [event for event in events if event["type"] == "ignored"]
+    triggered = [event for event in events if event["type"] == "triggered"]
+    assert seen == ["chrome.exe", "wow.exe"]
+    assert [event["reason"] for event in ignored] == ["wrong-app"]
+    assert ignored[0]["phrase"] == PHRASE
+    assert ignored[0]["hotkey"] == HOTKEY
+    assert ignored[0]["confidence"] >= 0.9
+    assert len(triggered) == 1
+    assert triggered[0]["phrase"] == PHRASE
+    # The second utterance fired immediately: the blocked first one spent no
+    # cooldown, and "wow.exe" matched "Wow.exe" case-insensitively.
+    assert sender.calls == ["alt+c"]
 
 
 def test_stop_ends_loop_and_emits_stopped(model):

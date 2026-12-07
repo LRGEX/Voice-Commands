@@ -26,9 +26,10 @@ import editor_helpers
 PHRASE = "discord clip that"
 EDITOR_PHRASE = "the weather is nice today"   # fixture other.wav decodes to it
 ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
-                "min_confidence": 0.9, "cooldown_sec": 3}]
+                "min_confidence": 0.9, "cooldown_sec": 3, "apps": []}]
 TWO_COMMANDS = ONE_COMMAND + [{"phrase": EDITOR_PHRASE, "hotkey": "ctrl+f1",
-                               "min_confidence": 0.9, "cooldown_sec": 3}]
+                               "min_confidence": 0.9, "cooldown_sec": 3,
+                               "apps": []}]
 HISTORY_WAIT = 20.0   # a 5 s fixture decodes faster than real time, then a restart
 GAP_BLOCKS = 10       # 1 s of silence: the utterance boundary between two fixtures
 

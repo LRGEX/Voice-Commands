@@ -143,6 +143,49 @@ def _duplicate_problem(phrase, phrases):
     return None
 
 
+# The per-command foreground filter (v3-10): a plain executable basename such
+# as "Wow.exe". Reusable by the commands editor (v3-11): it takes the JSON list
+# AND Command.apps' tuple, so load() and validate_command() can never disagree.
+APPS_MAX_CHARS = 128
+
+
+def validate_apps(apps):
+    """Every problem with one command's `apps`; [] means it is usable.
+
+    Each entry must be a plain executable basename: text, non-empty, no leading
+    or trailing space, no path separator (/, \\ or :), at most APPS_MAX_CHARS
+    characters, and no case-insensitive duplicate ("Wow.exe" and "wow.exe" are
+    the same application). A non-list/tuple (a JSON string, number, bool or
+    null) is one problem: the JSON form must be a list.
+    """
+    if not isinstance(apps, (list, tuple)):
+        return ["must be a list of executable names"]
+    problems = []
+    seen = set()
+    for index, entry in enumerate(apps):
+        if not isinstance(entry, str):
+            problems.append(f"entry {index} must be text")
+        elif not entry.strip():
+            problems.append(f"entry {index} must not be empty")
+        elif entry != entry.strip():
+            problems.append(f"{entry!r} must not start or end with a space")
+        elif any(char in entry for char in "/\\:"):
+            problems.append(f"{entry!r} must be a plain executable name, not a path")
+        elif len(entry) > APPS_MAX_CHARS:
+            problems.append(f"{entry!r} must be at most {APPS_MAX_CHARS} characters")
+        elif entry.lower() in seen:
+            problems.append(f"duplicate app {entry!r}")
+        else:
+            seen.add(entry.lower())     # only a valid, first spelling counts
+    return problems
+
+
+def _apps_problem(apps):
+    """validate_apps as one field-sized reason, like _phrase_problem."""
+    problems = validate_apps(apps)
+    return None if not problems else "; ".join(problems)
+
+
 def _parse_command(index, entry):
     """(Command, None) or (None, 'commands[i]: <reason>') for one entry."""
     if not isinstance(entry, dict):
@@ -154,9 +197,15 @@ def _parse_command(index, entry):
         reason = problem(entry.get(name))
         if reason is not None:
             return None, f"commands[{index}]: {name} {reason}"
+    # "apps" is optional: an old file without the key (or with []) is ().
+    apps = entry.get("apps", [])
+    reason = _apps_problem(apps)
+    if reason is not None:
+        return None, f"commands[{index}]: apps {reason}"
     return Command(phrase=entry["phrase"], hotkey=entry["hotkey"],
                    min_confidence=entry["min_confidence"],
-                   cooldown_sec=entry["cooldown_sec"]), None
+                   cooldown_sec=entry["cooldown_sec"],
+                   apps=tuple(apps)), None
 
 
 def validate_command(command, others=()):
@@ -164,13 +213,14 @@ def validate_command(command, others=()):
 
     `others` are the commands that stay (the editor's other rows): a phrase may
     only be used once. Built from the same rules load() applies, so the editor
-    and the file can never disagree; load() itself is unchanged.
+    and the file can never disagree (v3-10 added `apps` to BOTH).
     """
     problems = []
     checks = (("phrase", _phrase_problem, command.phrase),
               ("hotkey", _hotkey_problem, command.hotkey),
               ("min_confidence", _confidence_problem, command.min_confidence),
-              ("cooldown_sec", _cooldown_problem, command.cooldown_sec))
+              ("cooldown_sec", _cooldown_problem, command.cooldown_sec),
+              ("apps", _apps_problem, command.apps))
     for name, problem, value in checks:
         reason = problem(value)
         if reason is not None:

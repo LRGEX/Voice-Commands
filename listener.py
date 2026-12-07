@@ -48,6 +48,7 @@ import sys
 import threading
 import time
 
+import foreground_app as foreground_app_module
 import keyboard
 import sounddevice as sd
 from vosk import Model, KaldiRecognizer, SetLogLevel
@@ -133,12 +134,17 @@ def input_host_api():
 
 @dataclasses.dataclass(frozen=True)
 class Command:
-    """One trigger phrase and the hotkey it presses."""
+    """One trigger phrase, the hotkey it presses and the apps it fires in.
+
+    `apps`: the foreground executables (basenames like "Wow.exe") this command
+    may fire in, compared case-insensitively; () = any application (v3-10).
+    """
 
     phrase: str
     hotkey: str
     min_confidence: float
     cooldown_sec: float
+    apps: tuple[str, ...] = ()
 
 
 def unknown_words(model, phrase):
@@ -226,7 +232,7 @@ class Listener:
       {"type": "listening", "commands": [{"phrase": str, "hotkey": str}, ...]}
       {"type": "triggered", "phrase": str, "hotkey": str, "confidence": float}
       {"type": "ignored", "phrase": str, "hotkey": str, "confidence": float,
-       "reason": "low-confidence" | "cooldown"}
+       "reason": "low-confidence" | "cooldown" | "wrong-app"}
       {"type": "warning", "phrase": str | absent, "message": str}   (a
        phrase with a word this model does not know: left out of the grammar;
        the microphone warning has no phrase at all)
@@ -240,6 +246,10 @@ class Listener:
     today's single default command.
     audio_source: iterable of bytes chunks (the tests), or None for the real
     microphone. send_key: called with the hotkey string.
+    foreground_app: the probe that names the foreground executable for a
+    command's `apps` gate; None means foreground_app.foreground_exe (the real
+    Win32 call). It is only ever called for a command WITH apps, and only on
+    the recognition path.
     mic_device / model_path: the real microphone (None = Windows default, a
     device name, or a legacy index -- resolved at every start) and the model
     directory (settings.py supplies them per run; the defaults are today's values).
@@ -247,10 +257,15 @@ class Listener:
 
     def __init__(self, events=None, stop_event=None, send_key=None,
                  audio_source=None, model=None, commands=None,
-                 mic_device=MIC_DEVICE, model_path=MODEL_PATH):
+                 mic_device=MIC_DEVICE, model_path=MODEL_PATH,
+                 foreground_app=None):
         self.events = events if events is not None else queue.Queue()
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self._send_key = send_key if send_key is not None else keyboard.press_and_release
+        # Resolved HERE, not as a default argument: the parameter name would
+        # shadow the module of the same name inside __init__ (v3-10).
+        self._foreground_app = (foreground_app if foreground_app is not None
+                                else foreground_app_module.foreground_exe)
         self.audio_source = audio_source
         self.model = model
         self.commands = list(default_commands() if commands is None else commands)
@@ -336,6 +351,15 @@ class Listener:
         if conf < command.min_confidence:
             self._ignore(command, conf, "low-confidence")
             return
+        # Per-command app filter (v3-10): only a command WITH apps probes the
+        # foreground, and a miss sends nothing and spends no cooldown -- the
+        # next recognition can still fire (the cooldown write is below).
+        if command.apps:
+            current = self._foreground_app()
+            allowed = {app.lower() for app in command.apps}
+            if current is None or current.lower() not in allowed:
+                self._ignore(command, conf, "wrong-app")
+                return
         now = time.time()
         if now - last_fire[command.phrase] <= command.cooldown_sec:
             self._ignore(command, conf, "cooldown")

@@ -19,10 +19,11 @@ import editor_helpers
 PHRASE = "discord clip that"
 ADDED_PHRASE = "play some music"          # fixture phrase_b.wav decodes to it
 ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
-                "min_confidence": 0.9, "cooldown_sec": 3}]
+                "min_confidence": 0.9, "cooldown_sec": 3, "apps": []}]
 TWO_COMMANDS = ONE_COMMAND + [{"phrase": "the weather is nice today",
                                "hotkey": "ctrl+f1",
-                               "min_confidence": 0.9, "cooldown_sec": 3}]
+                               "min_confidence": 0.9, "cooldown_sec": 3,
+                               "apps": []}]
 HISTORY_WAIT = 20.0
 GAP_BLOCKS = 10
 
