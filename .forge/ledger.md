@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **v3.2 locked (I51)** — pause hotkey recorder + pause/resume audio cue + non-hotkey actions (`media`, `type`, `launch`, `url`) + Command Test button. `v3-14-pause-hotkey-recorder` written, ready to run. Released `v2.2.0` (`main` = `f58ad4a`; `v3.1` installed locally on `dev`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-07: **PAUSED** (user updating terminals, I52). `v3-14-pause-hotkey-recorder` accepted first-pass (`34m18s`, DeepSeek `$0.066`, `agy` Neon gates). Ready on `"continue"` to resume `v3.2` full auto + auto-install (`v3-15-actions-core` → `v3-16-actions-ui` → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -80,6 +80,7 @@
 - I49 2026-12-07 user, checkpoint `v3.1.CP`: "everthing works" — v3.1 (per-command app filter + global pause/resume hotkey) accepted by the user.
 - I50 2026-12-07 user: "fold it pause hotke record into 3.2" — Pause hotkey click-to-record (Settings → General, reusing `widgets.hotkey_from_event` with "Type it instead" fallback) folded into the `v3.2` proposal (not yet planned/locked).
 - I51 2026-12-07 user: "plan 3.2" + "approved 3 of 3.2  3.3 later plan discuss after 3.2" — **v3.2 locked**: (1) Pause hotkey click-to-record + rising/falling pause/resume audio cue (when `sound_on_trigger` is on); (2) 4 new action types alongside `hotkey`: `media` (6 Win32 media VKs), `type` (Win32 Unicode `SendInput`), `launch` (`subprocess.Popen(..., shell=False)`, path + optional args, Browse button, path-exists check on Save), `url` (`http://`/`https://` in default browser); (3) Command "Test" button on each command card. Split into `v3-14-pause-hotkey-recorder`, `v3-15-actions-core`, `v3-16-actions-ui`, `v3.2.CP`. `v3.3` deferred until after `v3.2`.
+- I52 2026-12-07 user: "approved on full auto" + "with auto install" + "pause after 1 item finishes i wanna update my treminals" + "keep deepseek" — DeepSeek confirmed as role model (`high`/`medium`/`medium`; MiMo pilot closed at `$0.501`/`$12.00` credit); **USER PAUSE** active after `v3-14-pause-hotkey-recorder`, resuming `v3.2` full auto + auto-install on `"continue"`.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -168,9 +169,11 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Ready to run `v3-14-pause-hotkey-recorder` (written, Tier 1, DeepSeek + `agy` Neon medium) on user's OK → then `v3-15-actions-core` → `v3-16-actions-ui` → `v3.2.CP`.
-2. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases).
-3. Release only when the user says "release" (`I47`; currently 4 accepted items ahead of `v2.2.0`).
+HANDOFF (USER PAUSE 2026-12-07, I52):
+0. **USER PAUSE:** Start NO item until the user says `"continue"` (user updating terminals).
+1. `test hygiene due: suite 407 s > 390 s` (437 tests after `v3-14`): ask user on resume whether to raise `testHygiene.maxSuiteSec` to `490` (407 + 20%) or run a test-hygiene item.
+2. On `"continue"`: resume `v3.2` full auto + auto-install (`I51`/`I52`): write & run `v3-15-actions-core` (Tier 1, `risk: high`, `GATE-EFFORT: high`) → `v3-16-actions-ui` (Tier 2, `GATE-EFFORT: high`) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
+3. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases). Release only on the user's explicit `"release"` (currently 5 accepted items ahead of `v2.2.0`).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -210,3 +213,4 @@
 - 2026-12-07 · v3-11-app-filter-ui · 384 pass + 2 slow skipped (runner 245 s) · 1 h 05 min wall (+12 min inv before F132 workaround) · gates agy `gemini-4-neon-high` G1 150 s (107.4k tok) + G2 113 s (86.7k tok) · MiMo $0.082 (3 runs, 96 calls; first-pass, 0 audit rounds; running MiMo spend $0.301 / $12.00 credit).
 - 2026-12-07 · v3-12-pause-hotkey-core · 420 pass + 2 slow skipped (runner 334 s) · 3 h 26 min wall (3× 1750 s auditor timeouts → I39/I40 stop rule back to DeepSeek) · gates agy `gemini-4-neon-medium` G1 63 s (50.4k tok) + G2 22 s (37.0k tok) · MiMo $0.200 (7 runs, 156 calls; first-pass, 0 audit rounds; final MiMo pilot spend $0.501 / $12.00 credit, $11.50 remaining).
 - 2026-12-07 · v3-13-pause-hotkey-ui · 426 pass + 2 slow skipped (runner 364 s) · 35 min wall · gates agy `gemini-4-neon-medium` G1 43 s (46.0k tok) + G2 31 s (31.1k tok) · DeepSeek $0.051 (3 runs, 80 calls; first-pass, 0 audit rounds) · spot-checked clean.
+- 2026-12-07 · v3-14-pause-hotkey-recorder · 437 pass + 2 slow skipped (runner 407 s; test hygiene due > 390 s) · 34 min wall · gates agy `gemini-4-neon-medium` G1 48 s (51.9k tok) + G2 39 s (44.8k tok) · DeepSeek $0.066 (3 runs, 81 calls; first-pass, 0 audit rounds).

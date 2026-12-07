@@ -35,3 +35,5 @@
   Use `grid_remove()` / `grid()` to hide/show inline panels without row renumbering. (v3-11)
 - L65 Thread every new `Settings` field through `window.py` `_start_apply` `settings.Settings(...)` or window applies reset it.
   `AppController._start_locked` resets `self.errors`, so re-append runtime errors (e.g. hotkey failures) after it. (v3-12)
+- L66 Cache `(hotkey, mode, armed)` in drain-rendered recorders so keycaps don't churn ~10x/s; tear down armed recorders
+  before `discard_window` on a shared root so `<KeyPress>` bindings don't leak across tests. (v3-14)
