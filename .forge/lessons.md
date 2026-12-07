@@ -1,10 +1,4 @@
 # DiscordClipVoice lessons (curated by the Architect only · read by every role · ≤40 lines · retired → lessons-archive.md)
-- L19 Any state change made outside the dispatcher (the listener's own `finally`, `stop_listener`) must call the
-  subscribers' notify itself: the run's `stopped` event is dispatched BEFORE that change. Pin `tray.icon.title ==
-  controller.tooltip` after every terminal state (EOF, error, toggle). Wait for the event that sets a value before
-  asserting it. (v0-04 auditors)
-  Fold EVERY asserted field into the one `wait_until` predicate; a guard test carries a positive control
-  (the unique name still works) beside the refusal. (v2-00b)
 - L42 NEVER mutation-test a guard that protects the REAL system against the real system: a v1-03 auditor removed the
   `DeleteKey` name check and its test DELETED the user's whole HKCU Run key (11 autostart values; restored by hand).
   `winreg.DeleteKey(<KEY_READ handle>, child)` deletes anyway. Guard tests use a nonexistent canary under the guarded
@@ -38,3 +32,5 @@
 - L62 A rendered image needs a widget read-back pin (`label.cget("image")`); probe EVERY stroke of a mark. Strict pixel
   probes belong at 256 px (LANCZOS downscale rings RGB near alpha edges at 24/64 px: keep body pins ≥4 px from strokes).
   A REG whose pre-fix failure is a missing NEW attribute proves nothing: assert a pre-existing observable. Restore a removed pin in place. (v3-05, v3-06)
+- L63 A new product module must join THREE lists in the same change: `self_test._check_imports`, `tests/test_packaging.py`
+  `PRODUCT_MODULES` and `LOCAL_MODULES`. A new `Command` field is emitted by `asdict` and breaks `ONE_COMMAND` exact-JSON pins. (v3-10)

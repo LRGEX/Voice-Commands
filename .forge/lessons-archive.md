@@ -151,3 +151,10 @@
   measurables (>= 120 ms, RMS vs a known-heard tone, raised-cosine edges) and confirm by ear. (v2-07)
 - L58 Time a test SERIALLY (xdist -n8 inflated tests 3-6x). A stuck-listener test may patch `JOIN_TIMEOUT` to 0.25 s when the
   run is held on a test Event (restore before cleanup). `window._clear()`'s `gc.collect()` costs ~60 ms per rebuild. (v3-02b)
+
+- L19 Any state change made outside the dispatcher (the listener's own `finally`, `stop_listener`) must call the
+  subscribers' notify itself: the run's `stopped` event is dispatched BEFORE that change. Pin `tray.icon.title ==
+  controller.tooltip` after every terminal state (EOF, error, toggle). Wait for the event that sets a value before
+  asserting it. (v0-04 auditors)
+  Fold EVERY asserted field into the one `wait_until` predicate; a guard test carries a positive control
+  (the unique name still works) beside the refusal. (v2-00b)
