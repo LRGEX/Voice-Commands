@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3.0 complete and releasing 2.2.0 (`v3.CP` passed; `v3-06-logo-v` accepted first-pass on MiMo $0.047 + agy Neon gates). Ready for next roadmap choice (v3.1-v3.3 proposals).
+- 2026-12-07: v3.0 complete and **released `v2.2.0`** (`main` = `f58ad4a`, GitHub Release `v2.2.0` with `VoiceCommandsSetup-2.2.0.exe`). Roles on MiMo pilot (1/1 first-pass, `$0.047` / `$12.00` credit); gates on `agy` (`gemini-4-neon-medium`). Ready for next roadmap choice.
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -145,9 +145,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Release `v2.2.0` in progress (`version.py` 2.2.0, ff `main` to `dev`, tag `v2.2.0` → `release.yml`).
-2. Next roadmap (unapproved proposals): `v3.1` app filter + pause hotkey · `v3.2` non-hotkey actions · `v3.3` per-command toggle + import/export.
-3. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
+1. Choose next roadmap version (unapproved proposals): `v3.1` app filter + pause hotkey · `v3.2` non-hotkey actions · `v3.3` per-command toggle + import/export.
+2. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
