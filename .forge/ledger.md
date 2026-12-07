@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3-06-logo-v accepted (first MiMo pilot + first agy Neon gate; first-pass, $0.047). Ready for local install + user check (v3.CP), then release 2.2.0 on the user's "release".
+- 2026-12-07: v3.0 complete and releasing 2.2.0 (`v3.CP` passed; `v3-06-logo-v` accepted first-pass on MiMo $0.047 + agy Neon gates). Ready for next roadmap choice (v3.1-v3.3 proposals).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -73,6 +73,7 @@
 - I42 2026-12-07 user: "colors confirmed as you said" — tray green V listening / grey V paused / red V error; exe, Start-menu, window icon = green V. Item v3-06-logo-v written (not started: pause holds).
 - I43 2026-12-07 user: "i want gate mode to be agy" + "gates as neon" — verdict: accept; `gate.mode: agy`, `gate.model: gemini-4-neon-medium` in `.forge/runner.config.json` (use `GATE-EFFORT: high` per item for high-risk items).
 - I44 2026-12-07 user: "approved" — raise `testHygiene.maxSuiteSec` 320 → 390 (326 s + 20 %; two hygiene items already gave -7 % / -5 %).
+- I45 2026-12-07 user, checkpoint `v3.CP`: "works and logo is changed and as wanted" + "release" — v3.0 accepted; release `2.2.0` approved (`main` ff to `dev`, tag `v2.2.0` → `release.yml`).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -133,7 +134,7 @@
 | v3.4 | item | v3-04-switch-knob | v3.3 | | track-coloured ring around the knob (border_color follows state), user I34. Tier 1. |
 | v3.5 | item | v3-05-new-logo | v3.4 | | logo E everywhere (tray still), header animation (window only, visible + listening), no footer, About "Developed by" + LRGEX logo shipped in assets/ (I35-I37). Tier 2, risk: high. |
 | v3.6 | item | v3-06-logo-v | v3.5 | | static logo = V everywhere (tray green/grey/red, exe/Start-menu/window green); bars only in header animation (I41/I42). Tier 1. |
-| v3.CP | checkpoint | | v3.6 | | USER: static V logo everywhere, window responsive; release 2.2.0 only on the user's "release". |
+| v3.CP | checkpoint | | v3.6 | done | USER: static V logo everywhere, window responsive; release 2.2.0 approved (I45). |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -144,8 +145,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Local install with the user's OK (`py -3 build_installer.py`, silent setup, restart the exe; never while the user games without asking) → user check (`v3.CP`).
-2. Release `2.2.0` only on the user's "release" (BUILD.md "Release": `version.py` 2.2.0, ff `main` to `dev`, tag `v2.2.0` → `release.yml` builds and publishes).
+1. Release `v2.2.0` in progress (`version.py` 2.2.0, ff `main` to `dev`, tag `v2.2.0` → `release.yml`).
+2. Next roadmap (unapproved proposals): `v3.1` app filter + pause hotkey · `v3.2` non-hotkey actions · `v3.3` per-command toggle + import/export.
 3. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
 
 ## Metrics
