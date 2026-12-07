@@ -408,6 +408,26 @@ class AppController:
             self.start_listener()
         return self.listening
 
+    def _on_global_hotkey(self):
+        """The global pause/resume hotkey: toggle, then the state cue (v3-14).
+
+        The cue belongs HERE, not in toggle(): the header switch (window.py) and
+        the tray's Pause item also call toggle() and must stay silent. It runs
+        on its own `vcv-sound` daemon thread, so a blocking SND_MEMORY call
+        never delays `vcv-hotkey` or the listener; a broken sound device is
+        swallowed (the state change already happened).
+        """
+        with self._run_lock:
+            was = self.listening
+            closed = self._closed
+        if closed:
+            return
+        now = self.toggle()
+        if not self.sound_on_trigger or self._closed or now == was:
+            return
+        target = self._play_resume if now else self._play_pause
+        threading.Thread(target=target, name=SOUND_THREAD, daemon=True).start()
+
     def exit(self):
         """Stop the listener and the dispatcher; safe from any thread but their own."""
         current = threading.current_thread()
@@ -457,7 +477,7 @@ class AppController:
                     pass
             if wanted:
                 try:
-                    hotkey = self._hotkey_factory(wanted, self.toggle)
+                    hotkey = self._hotkey_factory(wanted, self._on_global_hotkey)
                     ok, detail = hotkey.start()
                 except Exception as exc:        # noqa: BLE001 - never raise
                     ok, detail = False, str(exc)
@@ -883,6 +903,20 @@ class AppController:
             elif not self._sound_error_logged:
                 self._sound_error_logged = True
                 self.errors.append(f"sound: {exc}")
+
+    def _play_resume(self):
+        """On `vcv-sound`: the rising cue for listening just turned ON."""
+        try:
+            self._sound.play_resume()
+        except Exception:                     # noqa: BLE001 - never on a state change
+            pass
+
+    def _play_pause(self):
+        """On `vcv-sound`: the falling cue for listening just turned OFF."""
+        try:
+            self._sound.play_pause()
+        except Exception:                     # noqa: BLE001 - never on a state change
+            pass
 
     def test_sound(self):
         """Play the cue once for the Settings tab (v2-07); safe from the Tk click.

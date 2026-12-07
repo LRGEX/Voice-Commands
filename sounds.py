@@ -39,6 +39,10 @@ SAMPLE_RATE = 16000          # the listener's rate; no resampling anywhere
 # v2-07: 75 ms of 660 Hz then 75 ms of 990 Hz = 150 ms exactly (see the module
 # docstring for why 150 ms and not the old 30 ms).
 CUE_NOTES = ((660.0, 0.075), (990.0, 0.075))
+# v3-14: the pause/resume state cues. Rising = listening resumed, falling =
+# paused; 75 ms per note keeps the same 150 ms blip as the fired-command cue.
+RESUME_NOTES = ((520.0, 0.075), (780.0, 0.075))
+PAUSE_NOTES = ((780.0, 0.075), (520.0, 0.075))
 CUE_PEAK = 0.5             # of full scale, so it is audible but not harsh
 FADE_SECONDS = 0.005       # 5 ms raised-cosine in and out of each note: no pop
 
@@ -52,11 +56,15 @@ def _fade(index, frames, fade):
     return 1.0
 
 
-def click_wav():
-    """A valid mono 16-bit WAV of 150.0 ms, built once per call (measured 1.2 ms)."""
+def tone_wav(notes):
+    """A valid mono 16-bit WAV of `notes` ((Hz, seconds)...), 150 ms for two.
+
+    The same raised-cosine envelope per note as the v2-07 cue; built once per
+    call (measured 1.2 ms).
+    """
     fade = int(SAMPLE_RATE * FADE_SECONDS)
     samples = array.array("h")
-    for frequency, seconds in CUE_NOTES:
+    for frequency, seconds in notes:
         frames = int(SAMPLE_RATE * seconds)
         for index in range(frames):
             envelope = _fade(index, frames, fade)
@@ -72,6 +80,21 @@ def click_wav():
     return buffer.getvalue()
 
 
+def click_wav():
+    """The fired-command cue: unchanged bytes (v2-07)."""
+    return tone_wav(CUE_NOTES)
+
+
+def resume_wav():
+    """Listening just turned ON: the rising cue (v3-14)."""
+    return tone_wav(RESUME_NOTES)
+
+
+def pause_wav():
+    """Listening just turned OFF: the falling cue (v3-14)."""
+    return tone_wav(PAUSE_NOTES)
+
+
 class SoundPlayer:
     """Plays the cue: a BLOCKING SND_MEMORY call, so callers give it a thread.
 
@@ -80,9 +103,20 @@ class SoundPlayer:
     """
 
     def __init__(self):
-        self._wav = None
+        self._wavs = {}             # name -> the WAV, built lazily once
+
+    def _play(self, name, build):
+        data = self._wavs.get(name)
+        if data is None:
+            data = build()
+            self._wavs[name] = data
+        winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
 
     def play_click(self):
-        if self._wav is None:
-            self._wav = click_wav()
-        winsound.PlaySound(self._wav, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+        self._play("click", click_wav)
+
+    def play_resume(self):
+        self._play("resume", resume_wav)
+
+    def play_pause(self):
+        self._play("pause", pause_wav)

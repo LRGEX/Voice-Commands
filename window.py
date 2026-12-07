@@ -170,6 +170,8 @@ CARD_PHRASE_MAX = 44
 RECORDER_IDLE = "Click, then press the keys"
 RECORDER_ARMED = "Press the keys\u2026 (Esc to cancel)"
 RECORDER_HINT = "That key cannot be recorded. Try another one, or type it instead."
+PAUSE_RECORDER_IDLE = "Click to record"
+PAUSE_RECORDER_ARMED = "Press keys\u2026"
 TYPE_INSTEAD = "Type it instead"
 RECORD_INSTEAD = "Record it instead"
 CLEAR_HOTKEY = "Clear"
@@ -495,6 +497,16 @@ class StatusWindow:
         self.pause_hotkey_save_button = None
         self.pause_hotkey_clear_button = None
         self.pause_hotkey_message_label = None
+        # v3-14: the click-to-record field (the Commands recorder's look) and
+        # its own arming state, kept apart from the Commands recorder.
+        self.pause_recorder_field = None
+        self.pause_recorder_body = None
+        self.pause_recorder_placeholder = None
+        self.pause_type_instead_button = None
+        self.pause_recording = False
+        self.pause_hotkey_mode = "record"
+        self._pause_recorder_binding = None
+        self._pause_recorder_key = None   # (hotkey, mode, armed) last drawn
         self.pause_hotkey_message = ""
         self.pause_hotkey_message_color = None
         self._pause_hotkey_shown = None     # the saved value last displayed
@@ -699,6 +711,7 @@ class StatusWindow:
         """The close button: hide to the tray, keep listening."""
         self._assert_main_thread()
         self._stop_recording()
+        self._stop_pause_recording()
         self.root.withdraw()
         self._visible = False
         self._sync_animation()
@@ -712,6 +725,8 @@ class StatusWindow:
         self._running = False
         self.refreshing = False          # a refresh in flight will never report back
         self._unbind_recorder()          # a stale root KeyPress binding is fatal
+        self.pause_recording = False
+        self._unbind_pause_recorder()
         self._forget_recent_appearance()
         for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
             try:
@@ -1168,6 +1183,20 @@ class StatusWindow:
         pause_row = self._setting_row(general, 10, PAUSE_TITLE, PAUSE_SUBTITLE,
                                       key="pause_hotkey")
         self.pause_hotkey_var = tkinter.StringVar(master=self.root)
+        self.pause_recorder_field = ctk.CTkFrame(
+            pause_row, width=110, height=28, fg_color=ui_theme.SURFACE_2,
+            corner_radius=ui_theme.RADIUS_S, border_width=1,
+            border_color=ui_theme.BORDER)
+        self.pause_recorder_field.grid(row=0, column=1, rowspan=2, sticky="e",
+                                       padx=(12, 0))
+        self.pause_recorder_field.grid_propagate(False)
+        self.pause_recorder_field.grid_columnconfigure(0, weight=1)
+        self.pause_recorder_body = ctk.CTkFrame(self.pause_recorder_field,
+                                                fg_color="transparent")
+        self.pause_recorder_body.grid(row=0, column=0, sticky="w", padx=8)
+        self._bind_pause_recorder_clicks(self.pause_recorder_field)
+        self.pause_recorder_field.bind(
+            "<FocusOut>", self._on_pause_recorder_focus_out)
         self.pause_hotkey_entry = ctk.CTkEntry(
             pause_row, textvariable=self.pause_hotkey_var, width=110, height=28,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
@@ -1190,12 +1219,21 @@ class StatusWindow:
             command=self._on_pause_hotkey_clear)
         self.pause_hotkey_clear_button.grid(row=0, column=3, rowspan=2,
                                             sticky="e", padx=(4, 0))
+        self.pause_type_instead_button = ctk.CTkButton(
+            pause_row, text=TYPE_INSTEAD, width=90, height=18,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(11),
+            command=self.pause_type_instead_clicked)
+        self.pause_type_instead_button.grid(row=2, column=1, columnspan=3,
+                                            sticky="e", padx=(0, 0))
         self.pause_hotkey_message_label = ctk.CTkLabel(
             general, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.pause_hotkey_message_label.grid(row=11, column=0, columnspan=2,
                                              sticky="ew", padx=14,
                                              pady=(0, 12))
+        self._paint_pause_hotkey_mode()
 
         # ---- About -------------------------------------------------------
         about = self._settings_card(scroller, 2, "ABOUT", columns=3)
@@ -1338,6 +1376,7 @@ class StatusWindow:
         self._assert_main_thread()
         name = self._tab_name(value)
         self._stop_recording()           # leaving or re-entering disarms it too
+        self._stop_pause_recording()
         self.current_tab = name
         self._show_frame(name)
         if name == SETTINGS_TAB:
@@ -2164,6 +2203,7 @@ class StatusWindow:
         self._assert_main_thread()
         if not self.form_open or self.recording:
             return
+        self._stop_pause_recording()      # only one recorder may be armed
         self.recording = True
         self._recorder_hint = ""
         if self.recorder_hint_label is not None:
@@ -2299,6 +2339,164 @@ class StatusWindow:
         self._stop_recording()
         self.hotkey_mode = "record"
         self._paint_editor()
+
+    # ---- the pause hotkey recorder (v3-14, Settings -> General) -----------
+    def _bind_pause_recorder_clicks(self, widget):
+        """Make the pause recorder field and everything in it start recording."""
+        widget.bind("<Button-1>", self.pause_recorder_clicked)
+        for child in widget.winfo_children():
+            self._bind_pause_recorder_clicks(child)
+
+    def pause_recorder_clicked(self, event=None):
+        """A click on the pause recorder field."""
+        self._assert_main_thread()
+        self.start_pause_recording()
+        return "break"
+
+    def start_pause_recording(self):
+        """Arm the pause recorder: the next key press in this window is the hotkey.
+
+        Only this window's <KeyPress> binding is installed (never a global
+        hook), and the Commands recorder is disarmed first so two recorders are
+        never armed at once.
+        """
+        self._assert_main_thread()
+        if self.pause_recording:
+            return
+        self._stop_recording()
+        self.pause_recording = True
+        self._bind_pause_recorder()
+        self._refresh_pause_recorder()
+        try:
+            self.pause_recorder_field.focus_set()
+        except tkinter.TclError:
+            pass
+
+    def _bind_pause_recorder(self):
+        self._assert_main_thread()
+        self._unbind_pause_recorder()
+        self._pause_recorder_binding = self.root.bind(
+            "<KeyPress>", self._on_pause_recorder_key, add="+")
+
+    def _unbind_pause_recorder(self):
+        """Remove the window's KeyPress binding; safe on every exit path."""
+        self._assert_main_thread()
+        if self._pause_recorder_binding is None:
+            return
+        try:
+            self.root.unbind("<KeyPress>", self._pause_recorder_binding)
+        except tkinter.TclError:
+            pass
+        self._pause_recorder_binding = None
+
+    def _stop_pause_recording(self):
+        if not self.pause_recording and self._pause_recorder_binding is None:
+            return
+        self.pause_recording = False
+        self._unbind_pause_recorder()
+        self._refresh_pause_recorder()
+
+    def _on_pause_recorder_focus_out(self, event=None):
+        """Clicking away cancels recording without touching the saved hotkey."""
+        self._assert_main_thread()
+        if self.pause_recording:
+            self._stop_pause_recording()
+
+    def _on_pause_recorder_key(self, event):
+        """The armed pause recorder's one key: Esc/Tab cancels, else a combo."""
+        self._assert_main_thread()
+        if not self.pause_recording:
+            return None
+        if event.keysym in ("Escape", "Tab", "ISO_Left_Tab"):
+            self._stop_pause_recording()
+            return "break"
+        if widgets.is_modifier_key(event.keysym):
+            return "break"               # still waiting for the real key
+        try:
+            state = int(event.state)
+        except (TypeError, ValueError):
+            state = 0
+        hotkey = widgets.hotkey_from_event(event.keysym,
+                                           getattr(event, "char", ""), state)
+        if hotkey is None:
+            return self._refuse_pause_recording(RECORDER_HINT)
+        problem = settings.validate_pause_hotkey(hotkey)
+        if problem is not None:
+            return self._refuse_pause_recording(problem)
+        self._stop_pause_recording()
+        self._save_pause_hotkey(hotkey)
+        return "break"
+
+    def _refuse_pause_recording(self, message):
+        """Show the rule's own sentence, disarm, and save nothing."""
+        self._stop_pause_recording()
+        self._pause_hotkey_input_error = True
+        self._render_pause_hotkey_message(message, ui_theme.BAD)
+        return "break"
+
+    def _refresh_pause_recorder(self):
+        """Draw the pause field: armed, the saved keycaps, or the placeholder."""
+        self._assert_main_thread()
+        if (self.pause_recorder_body is None
+                or not self.pause_recorder_body.winfo_exists()):
+            return
+        hotkey = self.pause_hotkey_var.get().strip()
+        key = (hotkey, self.pause_hotkey_mode, self.pause_recording)
+        if key == self._pause_recorder_key:
+            return
+        self._pause_recorder_key = key
+        self._clear(self.pause_recorder_body)
+        self.pause_recorder_body.grid_columnconfigure(0, weight=1)
+        if self.pause_recording:
+            created = ctk.CTkLabel(
+                self.pause_recorder_body, text="\u25cf  " + PAUSE_RECORDER_ARMED,
+                anchor="w", font=ui_theme.font(11), text_color=ui_theme.BAD)
+            created.grid(row=0, column=0, sticky="w")
+            self.pause_recorder_placeholder = None
+        elif hotkey and self.pause_hotkey_mode == "record":
+            created = widgets.keycaps(self.pause_recorder_body, hotkey)
+            created.grid(row=0, column=0, sticky="w")
+            self.pause_recorder_placeholder = None
+        else:
+            created = ctk.CTkLabel(
+                self.pause_recorder_body, text=PAUSE_RECORDER_IDLE, anchor="w",
+                font=ui_theme.font(11), text_color=ui_theme.FAINT)
+            created.grid(row=0, column=0, sticky="w")
+            self.pause_recorder_placeholder = created
+        self._bind_pause_recorder_clicks(created)
+
+    def pause_type_instead_clicked(self):
+        """The 'Type it instead' link: show the text entry and Save."""
+        self._assert_main_thread()
+        self._stop_pause_recording()
+        self.pause_hotkey_mode = "type"
+        self._paint_pause_hotkey_mode()
+
+    def pause_record_instead_clicked(self):
+        """Back from the text entry to the click-to-record field."""
+        self._assert_main_thread()
+        self._stop_pause_recording()
+        self.pause_hotkey_mode = "record"
+        self._paint_pause_hotkey_mode()
+
+    def _paint_pause_hotkey_mode(self):
+        """Swap the recorder field and the entry/Save without row renumbering."""
+        self._assert_main_thread()
+        if self.pause_recorder_field is None:
+            return
+        if self.pause_hotkey_mode == "type":
+            self.pause_recorder_field.grid_remove()
+            self.pause_hotkey_entry.grid()
+            self.pause_hotkey_save_button.grid()
+            self.pause_type_instead_button.configure(
+                text=RECORD_INSTEAD, command=self.pause_record_instead_clicked)
+        else:
+            self.pause_hotkey_entry.grid_remove()
+            self.pause_hotkey_save_button.grid_remove()
+            self.pause_recorder_field.grid()
+            self.pause_type_instead_button.configure(
+                text=TYPE_INSTEAD, command=self.pause_type_instead_clicked)
+            self._refresh_pause_recorder()
 
     def step_cooldown(self, delta):
         """The stepper's +/-: 0.5 s per click, clamped to the design's 0-60 s."""
@@ -3625,6 +3823,7 @@ class StatusWindow:
             if self.pause_hotkey_message == self._pause_hotkey_shown_error:
                 self._render_pause_hotkey_message("", MUTED)
             self._pause_hotkey_shown_error = None
+        self._refresh_pause_recorder()
 
     def _pause_hotkey_entry_focused(self):
         """Is the keyboard focus in the row's entry (typing must not be reset)?"""

@@ -270,3 +270,17 @@ def test_the_cue_has_no_click_at_its_edges_and_a_mid_peak():
 
     peak = max(abs(value) for value in samples) / full_scale
     assert 0.4 <= peak <= 0.8, f"the cue peaks at {peak:.2f} of full scale"
+
+
+def test_click_wav_is_byte_identical_after_the_tone_refactor():
+    """The v2-07 fired-command cue keeps its exact bytes (measured 2026-12-07).
+
+    `tone_wav()` must be a pure extraction: the same 4844 bytes / 2400 frames
+    and the same sha256 as before the refactor. This test passes pre-fix too;
+    it guards the refactor, not the feature.
+    """
+    import hashlib
+
+    sounds = app_helpers.tray_module("sounds")
+    assert hashlib.sha256(sounds.click_wav()).hexdigest() == (
+        "361fa8f2bab04f348d91f9d6e774f12350049d54d04749c8aa1034a3d6bf7ca0")
