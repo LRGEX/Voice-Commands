@@ -73,6 +73,37 @@ def no_real_hotkey(monkeypatch):
     assert touched == [], f"real RegisterHotKey used: {touched}"
 
 
+@pytest.fixture(autouse=True)
+def no_real_action(monkeypatch):
+    """A test may never fire a real media key, typed text, process or browser.
+
+    Every action test injects its own seams (or patches one of the module
+    seams itself); this is the safety net for the one that forgets: the real
+    `actions._win32_send_input`, `_start_process` and `_open_default_browser`
+    refuse and the teardown fails the test loudly. The import is guarded so a
+    tree without actions.py (the fail-before run, where this conftest is copied
+    but the new module is not) still loads. `touched` and the original callables
+    are yielded for the guard's own canary test; a normal test never uses them.
+    """
+    guard = {"touched": [], "originals": {}}
+    try:
+        import actions
+    except ImportError:                    # nothing to guard yet
+        yield guard
+        return
+
+    def forbidden(*args, **kwargs):
+        guard["touched"].append((args, kwargs))
+        raise AssertionError(
+            "tests must inject an action seam (no real key/media/launch/browser)")
+
+    for name in ("_win32_send_input", "_start_process", "_open_default_browser"):
+        guard["originals"][name] = getattr(actions, name)
+        monkeypatch.setattr(actions, name, forbidden)
+    yield guard
+    assert guard["touched"] == [], f"real action used: {guard['touched']}"
+
+
 TCL_INIT_ATTEMPTS = 5
 TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_init
 

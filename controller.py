@@ -30,6 +30,7 @@ import queue
 import threading
 import time
 
+import actions
 import autostart
 import global_hotkey
 import settings
@@ -43,6 +44,7 @@ LISTENER_THREAD = "vcv-listener"
 DISPATCH_THREAD = "vcv-dispatch"
 MODEL_THREAD = "vcv-model"
 SOUND_THREAD = "vcv-sound"     # the click: blocking SND_MEMORY, never the listener
+ACTION_TEST_THREAD = "vcv-action-test"   # the Test button's one action, never Tk
 HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
@@ -67,7 +69,11 @@ def _command_rows(commands):
     return tuple({"phrase": command.phrase, "hotkey": command.hotkey,
                   "min_confidence": command.min_confidence,
                   "cooldown_sec": command.cooldown_sec,
-                  "apps": tuple(command.apps)}
+                  "apps": tuple(command.apps),
+                  "action_type": command.action_type,
+                  "action_value": command.action_value,
+                  "action_args": command.action_args,
+                  "action_label": actions.action_summary(command)}
                  for command in commands)
 
 
@@ -90,11 +96,14 @@ class AppController:
     autostart_key_path / autostart_value_name: the Run key to read and write.
     The real one by default; the tests pass their own key, so a test never
     touches the real HKCU Run key.
+    action_runner: (command) -> None for the commands' Test button (v3-15);
+    None runs actions.execute(command) with the real seams, so the tests inject
+    a recorder and never fire a real action (tests/conftest.py guards the rest).
     """
 
     def __init__(self, settings_path=None, listener_factory=None, model=None,
                  autostart_key_path=None, autostart_value_name=None,
-                 hotkey_factory=None):
+                 hotkey_factory=None, action_runner=None):
         self.settings_path = settings_path
         self._factory = listener_factory
         self.events = queue.Queue()
@@ -165,6 +174,10 @@ class AppController:
         # that play failed on, read and cleared by the window's render. A plain
         # attribute under no lock: the window shows the latest one and moves on.
         self.sound_test_error = None
+        # The commands' Test button (v3-15): its runner, and the last failure
+        # text its vcv-action-test thread wrote (read and cleared by the cards).
+        self._action_runner = action_runner
+        self.action_test_error = None
         # The global pause/resume hotkey (v3-12): its OWN lock, never taken
         # while holding _toggle_lock or _run_lock -- stopping the registration
         # joins the `vcv-hotkey` thread, which reaches this controller through
@@ -839,14 +852,20 @@ class AppController:
             self.state = STATE_LISTENING
             self.message = None
         elif kind == "triggered":
+            action_type = event.get("action_type", actions.ACTION_HOTKEY)
+            action_label = event.get("action_label", "")
             # The Activity tab's Last-trigger card needs when and which hotkey;
             # the tooltip keeps reading phrase + confidence only (L38).
             self.last_trigger = {"phrase": event["phrase"],
                                  "hotkey": event.get("hotkey"),
                                  "confidence": event["confidence"],
-                                 "time": time.time()}
+                                 "time": time.time(),
+                                 "action_type": action_type,
+                                 "action_label": action_label}
             self._remember(event["phrase"], event.get("hotkey"),
-                           event["confidence"], "fired")
+                           event["confidence"], "fired",
+                           action_type=action_type,
+                           action_label=action_label)
             if self.sound_on_trigger:
                 # A FIRED command only (an ignored one never reaches here) and
                 # its own daemon thread: `play_click()` is a blocking
@@ -868,7 +887,10 @@ class AppController:
             if event.get("reason") != "wrong-app":
                 self._remember(event["phrase"], event.get("hotkey"),
                                event.get("confidence"),
-                               f'ignored: {event.get("reason")}')
+                               f'ignored: {event.get("reason")}',
+                               action_type=event.get("action_type",
+                                                     actions.ACTION_HOTKEY),
+                               action_label=event.get("action_label", ""))
         elif kind == "error":
             self.state = STATE_ERROR
             self.message = event["message"]
@@ -929,10 +951,37 @@ class AppController:
         threading.Thread(target=self._play_click, name=SOUND_THREAD,
                          kwargs={"report": True}, daemon=True).start()
 
-    def _remember(self, phrase, hotkey, confidence, outcome):
+    def test_command(self, command):
+        """Run one command's action once (the cards' Test button, v3-15).
+
+        On its own `vcv-action-test` daemon thread, so a slow launch or browser
+        never blocks Tk and no run is restarted; a failure goes to
+        `action_test_error` (the card explains it) and notifies the window. It
+        never touches `history` or `last_trigger`: a Test is not a trigger.
+        """
+        if self._closed:
+            return
+        self.action_test_error = None
+        runner = self._action_runner
+        if runner is None:
+            runner = lambda command: actions.execute(command)
+        threading.Thread(target=self._run_test_action, args=(runner, command),
+                         name=ACTION_TEST_THREAD, daemon=True).start()
+
+    def _run_test_action(self, runner, command):
+        """On `vcv-action-test`: the action, its failure kept off the UI path."""
+        try:
+            runner(command)
+        except Exception as exc:              # noqa: BLE001 - never on Tk's thread
+            self.action_test_error = f"action: {exc}"
+            self._notify()
+
+    def _remember(self, phrase, hotkey, confidence, outcome, action_type="hotkey",
+                  action_label=""):
         """One bounded history row, under the lock snapshot() reads with."""
         entry = {"time": time.time(), "phrase": phrase, "hotkey": hotkey,
-                 "confidence": confidence, "outcome": outcome}
+                 "confidence": confidence, "outcome": outcome,
+                 "action_type": action_type, "action_label": action_label}
         with self._run_lock:
             self.history.append(entry)
 

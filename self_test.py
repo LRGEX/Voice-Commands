@@ -61,7 +61,7 @@ def _check_imports():
     import importlib
 
     names = ("listener", "settings", "controller", "tray", "window",
-             "foreground_app", "global_hotkey",
+             "foreground_app", "global_hotkey", "actions",
              "instance_lock", "autostart", "keyboard", "quit_request",
              "version", "icons", "ui_theme", "sounds")
     for name in names:
