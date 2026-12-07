@@ -78,6 +78,7 @@
 - I47 2026-12-07 user: "relase is not on every batch of items its only on my say" + "add a reminder from tje archtic you if i forgot to release on a very long set of features or fixes" — recorded in Standing rules.
 - I48 2026-12-07 user: "run them all on full auto i will come back to a batch finished and stop only for blockers per rules" + "auto install approved" — full auto for v3.1 (`v3-10` → `v3-13`) + silent local install & self-test (never launch exe from agy due to exebox hidden desktop); stop at `v3.1.CP` (no auto-release).
 - I49 2026-12-07 user, checkpoint `v3.1.CP`: "everthing works" — v3.1 (per-command app filter + global pause/resume hotkey) accepted by the user.
+- I50 2026-12-07 user: "fold it pause hotke record into 3.2" — Pause hotkey click-to-record (Settings → General, reusing `widgets.hotkey_from_event` with "Type it instead" fallback) folded into the `v3.2` proposal (not yet planned/locked).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -158,7 +159,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Choose next roadmap (unapproved proposals): `v3.2` non-hotkey actions (launch program, type text, media keys) · `v3.3` per-command enable/disable toggle + import/export.
+1. Choose next roadmap (unapproved proposals): `v3.2` pause hotkey recorder (I50) + non-hotkey actions (launch program, type text, media keys) · `v3.3` per-command enable/disable toggle + import/export.
 2. Release `v2.3.0` only when the user says "release" (`I47`; currently 4 accepted items ahead of `v2.2.0`).
 
 ## Metrics
