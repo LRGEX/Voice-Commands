@@ -275,3 +275,21 @@ def release_stuck(controller):
     for listener in getattr(controller, "stuck_listeners", []):
         listener.release.set()
     controller.stop_listener()
+
+
+def close_controller(controller):
+    """Tear a test's AppController down without the 0.25 s dispatcher idle.
+
+    `AppController.exit()` joins the dispatcher, which waits out POLL_TIMEOUT
+    (controller.py:41) in `events.get(timeout=POLL_TIMEOUT)` unless an event
+    wakes it: measured 0.250-0.263 s per idle exit. Stop the run FIRST (a level
+    event consumed by a still-listening run would be followed by another idle),
+    then queue one `{"type": "level"}` event (its branch neither notifies nor
+    repaints, and `listening` is already False so `level` is not changed), then
+    exit: measured 0.000 s.
+
+    Teardown only. A test whose SUBJECT is exit() keeps calling it directly.
+    """
+    controller.stop_listener()
+    controller.events.put({"type": "level", "rms": None})
+    controller.exit()

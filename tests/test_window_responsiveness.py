@@ -50,15 +50,16 @@ write_settings = app_helpers.write_settings
 
 
 @pytest.fixture(scope="session")
-def shared_root():
-    return app_helpers.tk_root()
+def shared_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
 def controller(tmp_path, model):
     made = app_helpers.make_controller(tmp_path / "settings.json", model)
     yield made
-    made.exit()
+    app_helpers.close_controller(made)
 
 
 @pytest.fixture
@@ -315,7 +316,7 @@ def test_every_tab_wheel_step_is_os_like(tmp_path, model, windows):
         assert measured == 3
     finally:
         window.close()
-        controller.exit()
+        app_helpers.close_controller(controller)
         ctk.set_appearance_mode("dark")
 
 
@@ -835,7 +836,7 @@ def test_a_theme_change_saves_the_file_and_starts_no_listener(tmp_path, model,
         # window shows RESTART_MESSAGE: the apply's own result must be clean too.
         assert window.apply_message == "", window.apply_message
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
         ctk.set_appearance_mode("dark")
 
 
@@ -879,7 +880,7 @@ def test_a_retry_after_a_failed_restart_still_starts_the_run(tmp_path, model,
     finally:
         controller_module.JOIN_TIMEOUT = real_join_timeout
         app_helpers.release_stuck(controller)
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the 100 ms drain neither re-enters nor re-arms twice -------------------

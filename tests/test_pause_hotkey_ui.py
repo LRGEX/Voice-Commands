@@ -106,9 +106,9 @@ def require_row(window):
 
 
 @pytest.fixture(scope="session")
-def settings_root():
-    """ONE withdrawn CTk root for this module."""
-    return app_helpers.tk_root()
+def settings_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -140,7 +140,7 @@ def test_a_window_apply_preserves_the_saved_pause_hotkey_ITEM13_REG(
         assert controller.snapshot()["pause_hotkey"] == "ctrl+alt+p"
         assert made[0].registered is True
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the row ------------------------------------------------------------
@@ -161,7 +161,7 @@ def test_the_row_shows_the_saved_hotkey_and_its_wording(tmp_path, model, windows
         assert window.pause_hotkey_clear_button.cget("text") == "Clear"
         assert window.pause_hotkey_message_label.cget("text") == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_saving_a_valid_hotkey_persists_it_without_restarting_the_listener(
@@ -189,7 +189,7 @@ def test_saving_a_valid_hotkey_persists_it_without_restarting_the_listener(
         assert made[0].registered is True
         assert len(starts) == 1, "a pause-hotkey-only save restarted the listener"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_clear_persists_and_unregisters(tmp_path, model, windows):
@@ -212,7 +212,7 @@ def test_clear_persists_and_unregisters(tmp_path, model, windows):
         assert made[0].stop_calls >= 1
         assert window.pause_hotkey_var.get() == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_invalid_input_shows_the_parser_error_and_saves_nothing(
@@ -238,7 +238,7 @@ def test_invalid_input_shows_the_parser_error_and_saves_nothing(
             assert path.read_bytes() == before
             assert controller.editor_state()["pause_hotkey"] == "ctrl+alt+p"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_refused_registration_is_surfaced_on_the_row(tmp_path, model, windows):
@@ -256,4 +256,4 @@ def test_a_refused_registration_is_surfaced_on_the_row(tmp_path, model, windows)
         assert "could not register pause hotkey" in text
         assert window.pause_hotkey_message_label.cget("text_color") == ui_theme.BAD
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

@@ -69,9 +69,9 @@ def wait_for_status(controller, status, timeout=HISTORY_WAIT):
 
 
 @pytest.fixture(scope="session")
-def editor_root():
-    """ONE withdrawn CTk root for this module (a fresh Tcl interpreter per test flakes)."""
-    return app_helpers.tk_root()
+def editor_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_add_a_second_command_through_the_form_EDITOR_REG(tmp_path, model, windo
         assert "Ctrl + F1" in rows[1]
         assert window.form_open is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- edit -----------------------------------------------------------------
@@ -162,7 +162,7 @@ def test_edit_changes_the_hotkey_that_a_phrase_fires(tmp_path, model, windows):
         assert app_helpers.wait_until(lambda: sender.calls == ["ctrl+f2"],
                                       timeout=HISTORY_WAIT), sender.calls
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- delete ---------------------------------------------------------------
@@ -207,7 +207,7 @@ def test_delete_removes_a_command_and_the_last_row_cannot_be_deleted(tmp_path, m
         assert window.pending_delete is None
         assert [entry["phrase"] for entry in written(path)["commands"]] == [PHRASE]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- live validation ------------------------------------------------------
@@ -263,7 +263,7 @@ def test_each_bad_field_is_shown_under_it_and_disables_save(tmp_path, model, win
         # a valid form is not saved by looking at it
         assert len(written(path)["commands"]) == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- a broken settings file ----------------------------------------------
@@ -294,7 +294,7 @@ def test_a_broken_settings_file_is_shown_and_never_saved_over(tmp_path, model, w
         assert path.read_bytes() == before        # not one byte changed
         assert controller.settings_errors
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the model cannot be loaded ------------------------------------------
@@ -319,7 +319,7 @@ def test_save_stays_disabled_while_the_model_cannot_be_loaded(tmp_path, windows)
         assert window.form_save_button.cget("state") == "disabled"
         assert written(path)["commands"] == ONE_COMMAND
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- restart safety -------------------------------------------------------
@@ -355,7 +355,7 @@ def test_ten_fast_saves_never_leave_two_listeners(tmp_path, model, windows):
         assert wait_for_status(controller, "listening (1 command)")
         assert window.status_text == controller.status_text
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_save_whose_stop_is_refused_reports_it_and_starts_nothing(tmp_path, model,
@@ -398,7 +398,7 @@ def test_a_save_whose_stop_is_refused_reports_it_and_starts_nothing(tmp_path, mo
     finally:
         controller_module.JOIN_TIMEOUT = real_join_timeout
         app_helpers.release_stuck(controller)
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- paused ---------------------------------------------------------------
@@ -433,7 +433,7 @@ def test_a_save_while_paused_keeps_paused_and_the_status_tab_follows(tmp_path, m
         assert wait_for_status(controller, "listening (2 commands)")
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_disk_error_on_save_changes_nothing_and_shows_in_the_tab(tmp_path, model,
@@ -461,7 +461,7 @@ def test_a_disk_error_on_save_changes_nothing_and_shows_in_the_tab(tmp_path, mod
         assert controller.listening is False
         assert written(path)["commands"] == ONE_COMMAND
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the thread rule (L22) ------------------------------------------------
@@ -485,7 +485,7 @@ def test_the_apply_never_touches_tk_from_the_worker_thread(tmp_path, model, wind
         assert editor_helpers.unguarded_root_calls() == []
 
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- lazy loading (gate 1) ------------------------------------------------
@@ -575,7 +575,7 @@ def test_the_commands_tab_never_waits_for_a_model_load_in_flight(tmp_path, model
             "All words known to the speech model"
     finally:
         release.set()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_model_poll_adds_no_second_timer(tmp_path, model, windows,
@@ -598,7 +598,7 @@ def test_the_model_poll_adds_no_second_timer(tmp_path, model, windows,
         assert window._poll_job is None
         assert controller.model is None and controller.model_error is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
     slow = SlowModel(model)
     monkeypatch.setattr(controller_module, "Model", slow)
@@ -619,7 +619,7 @@ def test_the_model_poll_adds_no_second_timer(tmp_path, model, windows,
         window.check_model()
         assert window._poll_job is None          # the load is over, nothing polls
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 class FlakyModel:
@@ -670,7 +670,7 @@ def test_a_failed_model_load_is_retried_without_a_restart(tmp_path, model, windo
             "All words known to the speech model"
         assert window.form_save_button.cget("state") == "normal"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_repaint_finalizes_tk_fonts_on_the_main_thread(tmp_path, model, windows,
@@ -719,7 +719,7 @@ def test_a_repaint_finalizes_tk_fonts_on_the_main_thread(tmp_path, model, window
         probe.join(10.0)
         assert "vcv-gc-probe" not in finalized, finalized
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_building_the_window_does_not_read_or_create_the_settings_file(tmp_path, model,
@@ -738,4 +738,4 @@ def test_building_the_window_does_not_read_or_create_the_settings_file(tmp_path,
         assert controller.settings is not None
         assert [command.phrase for command in controller.settings.commands] == [PHRASE]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

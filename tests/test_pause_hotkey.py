@@ -174,12 +174,12 @@ def test_pause_hotkey_loads_registers_and_toggles_ITEM12_REG(tmp_path, model):
         assert made[0].stop_calls == 0, "the resume replaced the hotkey"
         assert made[0].registered is True
 
-        controller.exit()
+        app_helpers.close_controller(controller)
         assert made[0].registered is False, "exit() did not unregister"
         assert made[0].stop_calls == 1
         assert controller.snapshot()["pause_hotkey"] == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- parse_pause_hotkey -----------------------------------------------------
@@ -333,7 +333,7 @@ def test_changing_only_pause_hotkey_swaps_the_registration(tmp_path, model):
         assert made[1].registered is True
         assert controller.snapshot()["pause_hotkey"] == "f9"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
     assert made[1].registered is False, "exit() left the hotkey registered"
     assert made[1].stop_calls == 1
 
@@ -364,7 +364,7 @@ def test_clearing_pause_hotkey_unregisters_without_error(tmp_path, model):
         assert json.loads(path.read_text(encoding="utf-8"))[
             "pause_hotkey"] == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_refused_registration_is_reported_not_raised(tmp_path, model):
@@ -393,7 +393,7 @@ def test_a_refused_registration_is_reported_not_raised(tmp_path, model):
         assert len(made) == 2, "a refused registration is retried on a start"
         assert made[1].registered is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_ensure_settings_ready_registers_the_hotkey_without_a_listener(tmp_path):
@@ -423,7 +423,7 @@ def test_ensure_settings_ready_registers_the_hotkey_without_a_listener(tmp_path)
         controller.ensure_settings_ready()   # loaded once: no second hotkey
         assert len(made) == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
     assert made[0].registered is False, "exit() left the hotkey registered"
 
 

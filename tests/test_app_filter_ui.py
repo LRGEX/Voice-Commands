@@ -34,9 +34,9 @@ def written(path):
 
 
 @pytest.fixture(scope="session")
-def apps_root():
-    """ONE withdrawn CTk root for this module (a fresh Tcl interpreter per test flakes)."""
-    return app_helpers.tk_root()
+def apps_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -125,7 +125,7 @@ def test_edit_and_save_keeps_apps_APPFILTER_UI_REG(tmp_path, model, windows):
             pytest.fail("the app-filter form is not built yet", pytrace=False)
         assert window.apps_var.get() == "Wow.exe"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the card badge --------------------------------------------------------
@@ -154,7 +154,7 @@ def test_the_command_card_shows_the_app_filter_label(tmp_path, model, windows):
                                 badge._apply_widget_scaling(10))
         assert int(row["phrase"].grid_info()["row"]) == 0
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_command_without_apps_has_no_app_filter_label(tmp_path, model, windows):
@@ -170,7 +170,7 @@ def test_a_command_without_apps_has_no_app_filter_label(tmp_path, model, windows
         assert badge_texts(row["card"]) == []
         assert row["warn"] is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_app_filter_label_and_the_skip_line_share_the_card(tmp_path, model,
@@ -199,7 +199,7 @@ def test_the_app_filter_label_and_the_skip_line_share_the_card(tmp_path, model,
         assert "Skipped" in row["warn"].cget("text")
         assert badge_texts(row["card"]) == ["Only in: Wow.exe"]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- live validation + save + restart --------------------------------------
@@ -251,7 +251,7 @@ def test_apps_live_validation_blocks_bad_input_and_saves_the_good(tmp_path, mode
         assert starts[1].commands[0].apps == ("Wow.exe",)
         assert len(app_helpers.listener_threads()) == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the running-app picker ------------------------------------------------
@@ -300,7 +300,7 @@ def test_the_running_app_picker_appends_and_deduplicates(tmp_path, model, window
         assert window.apps_var.get() == "discord.exe, Wow.exe"
         assert window.app_picker_notice_label.cget("text") == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_an_empty_running_app_list_shows_a_notice_and_never_raises(tmp_path, model,
@@ -338,7 +338,7 @@ def test_an_empty_running_app_list_shows_a_notice_and_never_raises(tmp_path, mod
         assert window.app_picker_notice_label.cget("text") == ""
         assert window.app_picker_frame.grid_info() == {}
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the recorder arms: the field cannot take a key ------------------------
@@ -365,4 +365,4 @@ def test_the_apps_field_disables_while_the_recorder_is_armed(tmp_path, model,
         assert window.apps_entry.cget("state") == "normal"
         assert window.pick_app_button.cget("state") == "normal"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

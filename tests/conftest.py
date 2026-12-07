@@ -391,3 +391,18 @@ def discard_the_temp_window_icon():
         icons.discard_window_icon()
     except Exception:                       # noqa: BLE001 - cleanup is best effort
         pass
+
+
+@pytest.fixture(scope="session")
+def shared_root():
+    """The ONE CTk root the whole session shares (v3-18).
+
+    Each test module used to build its own session root (18 Tcl interpreters
+    for the run); they now alias this one. The three recorder modules keep
+    their own MODULE-scoped mapped 1x1 root (L27/L56): a mapped root breaks the
+    withdrawn-root assumption the window tests rely on. Imported inside the
+    fixture so a tree without customtkinter still loads.
+    """
+    import customtkinter
+
+    return customtkinter.CTk()

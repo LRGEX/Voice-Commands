@@ -76,9 +76,9 @@ def open_settings_tab(window):
 
 
 @pytest.fixture(scope="session")
-def settings_root():
-    """ONE withdrawn CTk root for this module (a fresh interpreter per test flakes)."""
-    return app_helpers.tk_root()
+def settings_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -116,7 +116,7 @@ def test_the_three_cards_carry_the_design_titles_and_subtitles(tmp_path, model,
                              "pause_hotkey": "Toggle listening from anywhere "
                                              "(empty = off)"}
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_about_card_shows_the_version_and_the_real_model(tmp_path, model,
@@ -149,7 +149,7 @@ def test_the_about_card_shows_the_version_and_the_real_model(tmp_path, model,
         window.open_settings_folder_clicked()
         assert opened == [os.path.dirname(str(path))]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_path_ellipsis_is_measured_in_pixels(tmp_path, model, windows):
@@ -172,7 +172,7 @@ def test_the_path_ellipsis_is_measured_in_pixels(tmp_path, model, windows):
         assert font.measure(shown) <= window_module.ABOUT_PATH_WIDTH
         assert long_text.startswith(shown[:-1])
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- General: sound on trigger ------------------------------------------
@@ -203,7 +203,7 @@ def test_the_sound_switch_follows_the_file_and_saves_through_the_one_apply(
         assert written(path)["sound_on_trigger"] is True
         assert controller.sound_on_trigger is True
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_sound_pick_over_a_broken_file_is_put_back_and_explained(
@@ -227,7 +227,7 @@ def test_a_sound_pick_over_a_broken_file_is_put_back_and_explained(
             window_module.SOUND_BROKEN_SETTINGS)
         assert path.read_text(encoding="utf-8") == "{not json"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the Test button (v2-07) --------------------------------------------
@@ -261,7 +261,7 @@ def test_the_sound_test_button_plays_the_cue_once_off_the_tk_thread(
         assert player.threads == ["vcv-sound"]
         assert threading.main_thread().name not in player.threads
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_failed_sound_test_explains_itself_in_the_sound_notice(
@@ -286,7 +286,7 @@ def test_a_failed_sound_test_explains_itself_in_the_sound_notice(
         assert window.sound_notice_label.cget("text") == "sound: no sound device"
         assert controller.sound_test_error is None       # shown, then cleared
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_sound_test_button_never_blocks_the_tk_thread(tmp_path, model,
@@ -320,7 +320,7 @@ def test_the_sound_test_button_never_blocks_the_tk_thread(tmp_path, model,
         assert player.finished.wait(5.0), "the released cue never finished"
     finally:
         release.set()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the meter -----------------------------------------------------------
@@ -367,7 +367,7 @@ def test_the_settings_meter_polls_only_while_its_tab_is_visible(tmp_path, model,
         assert len(calls) == 1
         assert abs(window.level_bar.get() - 0.6) < 1e-6
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- opening the tab costs no model load and no registry read -----------
@@ -411,5 +411,5 @@ def test_opening_settings_loads_the_file_without_the_model_or_the_run_key(
         assert touched == []
         assert appdata_reads == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
         window.close()

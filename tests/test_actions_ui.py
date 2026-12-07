@@ -38,9 +38,9 @@ def written(path):
 
 
 @pytest.fixture(scope="session")
-def actions_root():
-    """ONE withdrawn CTk root for this module (a fresh Tcl interpreter per test flakes)."""
-    return app_helpers.tk_root()
+def actions_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -122,7 +122,7 @@ def test_V3_16_ACTION_REG_editing_a_media_command_keeps_its_action(
         assert on_disk["action_value"] == "play_pause"
         assert on_disk["hotkey"] == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the selector swaps the input panels ---------------------------------
@@ -164,7 +164,7 @@ def test_the_selector_swaps_the_input_panel_and_disarms_the_recorder(
         assert window.recorder_field.grid_info() != {}
         assert window.hotkey_entry.grid_info() == {}
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_saving_each_non_hotkey_type_persists_to_settings_json(
@@ -211,7 +211,7 @@ def test_saving_each_non_hotkey_type_persists_to_settings_json(
             ("url", "https://example.com/page", "", ""),
         ]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- live validation and the Browse seam ---------------------------------
@@ -244,7 +244,7 @@ def test_invalid_actions_explain_themselves_and_disable_save(
             window.action_problem_label.cget("text")
         assert window.form_save_button.cget("state") == "disabled"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_browse_uses_the_injected_seam_and_never_opens_a_dialog(
@@ -277,7 +277,7 @@ def test_browse_uses_the_injected_seam_and_never_opens_a_dialog(
         window.action_browse_button.invoke()
         assert window.action_value_var.get() == str(chosen)
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the cards and their Test button -------------------------------------
@@ -312,7 +312,7 @@ def test_a_non_hotkey_card_shows_its_action_label_and_a_test_button(
         assert controller._listener is run
         assert len(app_helpers.listener_threads()) == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_failed_test_names_itself_and_clears_on_the_next_test(
@@ -346,7 +346,7 @@ def test_a_failed_test_names_itself_and_clears_on_the_next_test(
         assert window.editor_notice_label.cget("text") == ""
         assert failures == [True]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the Activity tab shows a non-hotkey action cleanly ------------------
@@ -373,4 +373,4 @@ def test_the_activity_tab_renders_a_non_hotkey_action_label(
         assert window.recent_rows[0]["chip"].canvas.itemcget(
             "chip_text", "text") == "Play / Pause"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

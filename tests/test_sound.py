@@ -103,7 +103,7 @@ def test_V2_04_SOUND_REG_a_fired_wav_calls_the_player_once(tmp_path, model):
             "the fired command played no click")
         time.sleep(0.2)                        # room for a second, wrong, click
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
     assert player.calls == ["vcv-sound"]
     assert controller.sound_on_trigger is True
@@ -121,7 +121,7 @@ def test_the_switch_off_plays_nothing(tmp_path, model):
         time.sleep(0.3)
         assert player.calls == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_cooldown_repeat_plays_nothing_extra(tmp_path, model):
@@ -139,7 +139,7 @@ def test_a_cooldown_repeat_plays_nothing_extra(tmp_path, model):
         time.sleep(0.3)
         assert player.calls == ["vcv-sound"]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_an_ignored_event_plays_nothing(tmp_path, model):
@@ -158,7 +158,7 @@ def test_an_ignored_event_plays_nothing(tmp_path, model):
         assert controller.history[0]["outcome"].startswith("ignored")
         assert player.calls == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_blocked_player_does_not_delay_the_next_recognition(tmp_path, model):
@@ -191,7 +191,7 @@ def test_a_blocked_player_does_not_delay_the_next_recognition(tmp_path, model):
         assert player.calls == ["vcv-sound"]
     finally:
         release.set()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_player_error_is_logged_once_and_never_breaks_the_dispatch(
@@ -218,7 +218,7 @@ def test_a_player_error_is_logged_once_and_never_breaks_the_dispatch(
                         if line.startswith("sound: ")]
         assert len(sound_errors) == 1, controller.errors
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the WAV itself ------------------------------------------------------
