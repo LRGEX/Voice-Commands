@@ -174,6 +174,20 @@ RECORDER_ARMED = "Press the keys\u2026 (Esc to cancel)"
 RECORDER_HINT = "That key cannot be recorded. Try another one, or type it instead."
 PAUSE_RECORDER_IDLE = "Click to record"
 PAUSE_RECORDER_ARMED = "Press keys\u2026"
+# The live held-modifier preview of an armed recorder ("●  Ctrl + …").
+MODIFIER_ORDER = ("ctrl", "alt", "shift", "win")
+
+
+def _ordered_modifiers(modifiers):
+    """The known modifier names in the design's order, deduplicated."""
+    held = {str(name).lower() for name in modifiers or ()}
+    return [name for name in MODIFIER_ORDER if name in held]
+
+
+def _modifier_preview_text(modifiers, hint=""):
+    """The armed field's label while modifiers are held down."""
+    names = [widgets.pretty_key(name) for name in _ordered_modifiers(modifiers)]
+    return "\u25cf  " + " + ".join(names) + " + \u2026" + hint
 TYPE_INSTEAD = "Type it instead"
 RECORD_INSTEAD = "Record it instead"
 CLEAR_HOTKEY = "Clear"
@@ -421,7 +435,7 @@ class StatusWindow:
 
     def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS,
                  open_settings=None, list_running_apps=None,
-                 browse_executable=None):
+                 browse_executable=None, read_modifiers=None):
         self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self._assert_main_thread()
         self.controller = controller
@@ -442,6 +456,11 @@ class StatusWindow:
         # `tkinter.filedialog.askopenfilename` in the click handler (L67), so a
         # test injects its own and no test can open an OS dialog.
         self._browse_executable = browse_executable
+        # v3-17: the Win32 modifier state the recorders read. Resolved in the
+        # body (L67) so a test injects a deterministic set and no test touches
+        # the real OS key state.
+        self._read_modifiers = (widgets.win32_pressed_modifiers
+                                if read_modifiers is None else read_modifiers)
         self.requests = queue.Queue()   # written from any thread, read by drain()
         # The Activity tab (v2-02): the banners on show, the Recent rows (built
         # once, then UPDATED in place), and the last trigger the card shows.
@@ -500,6 +519,8 @@ class StatusWindow:
         self._loading_form = False      # populating the form, not the user
         self._syncing_confidence = False
         self._recorder_binding = None
+        self._recorder_release_binding = None
+        self._recorder_held_modifiers = ()
         self._recorder_hint = ""
         # The Microphone section (v1-01b): the names last read, the label ->
         # saved value map, and whether a refresh is in flight.
@@ -552,7 +573,10 @@ class StatusWindow:
         self.pause_recording = False
         self.pause_hotkey_mode = "record"
         self._pause_recorder_binding = None
-        self._pause_recorder_key = None   # (hotkey, mode, armed) last drawn
+        self._pause_recorder_release_binding = None
+        self._pause_recorder_held_modifiers = ()
+        self._pause_focus_job = None      # the FocusOut after_idle re-check
+        self._pause_recorder_key = None   # (hotkey, mode, armed, held) last drawn
         self.pause_hotkey_message = ""
         self.pause_hotkey_message_color = None
         self._pause_hotkey_shown = None     # the saved value last displayed
@@ -2579,22 +2603,32 @@ class StatusWindow:
         self._unbind_recorder()
         self._recorder_binding = self.root.bind(
             "<KeyPress>", self._on_recorder_key, add="+")
+        # v3-17: consume the release too. Windows' F10/Alt system-menu
+        # activation is a KeyRelease default action; swallowing both while armed
+        # keeps focus on the recorder until the real key arrives.
+        self._recorder_release_binding = self.root.bind(
+            "<KeyRelease>", self._on_recorder_release, add="+")
 
     def _unbind_recorder(self):
-        """Remove the window's KeyPress binding; safe on every exit path."""
+        """Remove the window's key bindings; safe on every exit path."""
         self._assert_main_thread()
-        if self._recorder_binding is None:
-            return
-        try:
-            self.root.unbind("<KeyPress>", self._recorder_binding)
-        except tkinter.TclError:
-            pass
-        self._recorder_binding = None
+        for sequence, attr in (("<KeyPress>", "_recorder_binding"),
+                               ("<KeyRelease>", "_recorder_release_binding")):
+            binding = getattr(self, attr)
+            if binding is None:
+                continue
+            try:
+                self.root.unbind(sequence, binding)
+            except tkinter.TclError:
+                pass
+            setattr(self, attr, None)
 
     def _stop_recording(self):
-        if not self.recording and self._recorder_binding is None:
+        if (not self.recording and self._recorder_binding is None
+                and self._recorder_release_binding is None):
             return
         self.recording = False
+        self._recorder_held_modifiers = ()
         self._unbind_recorder()
         self._set_form_fields_enabled(True)
         self._refresh_recorder_ui()
@@ -2607,14 +2641,20 @@ class StatusWindow:
         if event.keysym == "Escape":
             self._stop_recording()
             return "break"
-        if widgets.is_modifier_key(event.keysym):
+        keycode = getattr(event, "keycode", 0)
+        if widgets.is_modifier_key(event.keysym, keycode):
+            # Live feedback: show the modifiers we can see are held, so the
+            # user knows Ctrl/Alt/Shift/Win was detected before the main key.
+            self._recorder_held_modifiers = tuple(self._read_modifiers())
+            self._refresh_recorder_ui()
             return "break"               # still waiting for the real key
         try:
             state = int(event.state)
         except (TypeError, ValueError):
             state = 0
-        hotkey = widgets.hotkey_from_event(event.keysym,
-                                           getattr(event, "char", ""), state)
+        hotkey = widgets.hotkey_from_event(
+            event.keysym, getattr(event, "char", ""), state,
+            keycode=keycode, pressed_modifiers=self._read_modifiers())
         if hotkey is None or not self._valid_hotkey(hotkey):
             self._recorder_hint = RECORDER_HINT
             if self.recorder_hint_label is not None:
@@ -2622,6 +2662,17 @@ class StatusWindow:
             return "break"
         self.hotkey_var.set(hotkey)
         self._stop_recording()
+        return "break"
+
+    def _on_recorder_release(self, event):
+        """Swallow the release while armed and refresh the held-modifier text."""
+        self._assert_main_thread()
+        if not self.recording:
+            return None
+        if widgets.is_modifier_key(event.keysym,
+                                   getattr(event, "keycode", 0)):
+            self._recorder_held_modifiers = tuple(self._read_modifiers())
+            self._refresh_recorder_ui()
         return "break"
 
     @staticmethod
@@ -2642,8 +2693,13 @@ class StatusWindow:
         hotkey = self.hotkey_var.get().strip()
         self.recorder_body.grid_columnconfigure(0, weight=1)
         if self.recording:
+            if self._recorder_held_modifiers:
+                text = _modifier_preview_text(
+                    self._recorder_held_modifiers, "  (Esc to cancel)")
+            else:
+                text = "\u25cf  " + RECORDER_ARMED
             created = ctk.CTkLabel(
-                self.recorder_body, text="\u25cf  " + RECORDER_ARMED,
+                self.recorder_body, text=text,
                 anchor="w", font=ui_theme.font(12), text_color=ui_theme.BAD)
             created.grid(row=0, column=0, sticky="w")
             self.recorder_placeholder = None
@@ -2724,30 +2780,86 @@ class StatusWindow:
         self._unbind_pause_recorder()
         self._pause_recorder_binding = self.root.bind(
             "<KeyPress>", self._on_pause_recorder_key, add="+")
+        # v3-17: swallow the release too (see _bind_recorder).
+        self._pause_recorder_release_binding = self.root.bind(
+            "<KeyRelease>", self._on_pause_recorder_release, add="+")
 
     def _unbind_pause_recorder(self):
-        """Remove the window's KeyPress binding; safe on every exit path."""
+        """Remove the window's key bindings; safe on every exit path."""
         self._assert_main_thread()
-        if self._pause_recorder_binding is None:
+        for sequence, attr in (("<KeyPress>", "_pause_recorder_binding"),
+                               ("<KeyRelease>",
+                                "_pause_recorder_release_binding")):
+            binding = getattr(self, attr)
+            if binding is None:
+                continue
+            try:
+                self.root.unbind(sequence, binding)
+            except tkinter.TclError:
+                pass
+            setattr(self, attr, None)
+
+    def _cancel_pause_focus_job(self):
+        """Cancel a pending FocusOut re-check (it runs on a disarmed recorder)."""
+        self._assert_main_thread()
+        if self._pause_focus_job is None:
             return
         try:
-            self.root.unbind("<KeyPress>", self._pause_recorder_binding)
+            self.root.after_cancel(self._pause_focus_job)
         except tkinter.TclError:
             pass
-        self._pause_recorder_binding = None
+        self._pause_focus_job = None
 
     def _stop_pause_recording(self):
-        if not self.pause_recording and self._pause_recorder_binding is None:
+        if (not self.pause_recording and self._pause_recorder_binding is None
+                and self._pause_recorder_release_binding is None):
             return
         self.pause_recording = False
+        self._pause_recorder_held_modifiers = ()
+        self._cancel_pause_focus_job()
         self._unbind_pause_recorder()
         self._refresh_pause_recorder()
 
     def _on_pause_recorder_focus_out(self, event=None):
-        """Clicking away cancels recording without touching the saved hotkey."""
+        """Clicking away cancels recording without touching the saved hotkey.
+
+        Tk sends <FocusOut> to the frame when the focus moves to one of its
+        CHILDREN (measured), and Alt/F10 takes it for Windows' menu while a
+        modifier is still down. Both would disarm the recorder before the main
+        key arrives, so the decision waits for the idle pass and re-checks the
+        real focus and the modifier state.
+        """
         self._assert_main_thread()
-        if self.pause_recording:
-            self._stop_pause_recording()
+        if not self.pause_recording:
+            return
+        self._cancel_pause_focus_job()
+        try:
+            self._pause_focus_job = self.root.after_idle(
+                self._recheck_pause_recorder_focus)
+        except tkinter.TclError:
+            pass
+
+    def _recheck_pause_recorder_focus(self):
+        """The idle FocusOut decision; safe if the widgets went away."""
+        self._pause_focus_job = None
+        self._assert_main_thread()
+        if not self.pause_recording:
+            return
+        field = self.pause_recorder_field
+        try:
+            if (field is None or not field.winfo_exists()
+                    or not self.root.winfo_exists()):
+                return
+            focused = self.root.focus_get()
+        except (KeyError, tkinter.TclError):
+            return
+        if focused is not None:
+            path = str(focused)
+            if path == str(field) or path.startswith(str(field) + "."):
+                return
+        if self._read_modifiers():
+            return                    # Alt/F10 combo entry is still in progress
+        self._stop_pause_recording()
 
     def _on_pause_recorder_key(self, event):
         """The armed pause recorder's one key: Esc/Tab cancels, else a combo."""
@@ -2757,14 +2869,18 @@ class StatusWindow:
         if event.keysym in ("Escape", "Tab", "ISO_Left_Tab"):
             self._stop_pause_recording()
             return "break"
-        if widgets.is_modifier_key(event.keysym):
+        keycode = getattr(event, "keycode", 0)
+        if widgets.is_modifier_key(event.keysym, keycode):
+            self._pause_recorder_held_modifiers = tuple(self._read_modifiers())
+            self._refresh_pause_recorder()
             return "break"               # still waiting for the real key
         try:
             state = int(event.state)
         except (TypeError, ValueError):
             state = 0
-        hotkey = widgets.hotkey_from_event(event.keysym,
-                                           getattr(event, "char", ""), state)
+        hotkey = widgets.hotkey_from_event(
+            event.keysym, getattr(event, "char", ""), state,
+            keycode=keycode, pressed_modifiers=self._read_modifiers())
         if hotkey is None:
             return self._refuse_pause_recording(RECORDER_HINT)
         problem = settings.validate_pause_hotkey(hotkey)
@@ -2772,6 +2888,17 @@ class StatusWindow:
             return self._refuse_pause_recording(problem)
         self._stop_pause_recording()
         self._save_pause_hotkey(hotkey)
+        return "break"
+
+    def _on_pause_recorder_release(self, event):
+        """Swallow the release while armed and refresh the held-modifier text."""
+        self._assert_main_thread()
+        if not self.pause_recording:
+            return None
+        if widgets.is_modifier_key(event.keysym,
+                                   getattr(event, "keycode", 0)):
+            self._pause_recorder_held_modifiers = tuple(self._read_modifiers())
+            self._refresh_pause_recorder()
         return "break"
 
     def _refuse_pause_recording(self, message):
@@ -2788,15 +2915,18 @@ class StatusWindow:
                 or not self.pause_recorder_body.winfo_exists()):
             return
         hotkey = self.pause_hotkey_var.get().strip()
-        key = (hotkey, self.pause_hotkey_mode, self.pause_recording)
+        held = tuple(self._pause_recorder_held_modifiers)
+        key = (hotkey, self.pause_hotkey_mode, self.pause_recording, held)
         if key == self._pause_recorder_key:
             return
         self._pause_recorder_key = key
         self._clear(self.pause_recorder_body)
         self.pause_recorder_body.grid_columnconfigure(0, weight=1)
         if self.pause_recording:
+            text = (_modifier_preview_text(held) if held
+                    else "\u25cf  " + PAUSE_RECORDER_ARMED)
             created = ctk.CTkLabel(
-                self.pause_recorder_body, text="\u25cf  " + PAUSE_RECORDER_ARMED,
+                self.pause_recorder_body, text=text,
                 anchor="w", font=ui_theme.font(11), text_color=ui_theme.BAD)
             created.grid(row=0, column=0, sticky="w")
             self.pause_recorder_placeholder = None

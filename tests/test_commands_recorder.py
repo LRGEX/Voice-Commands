@@ -238,17 +238,22 @@ def test_escape_cancels_and_keeps_the_old_hotkey(recorder):
 
 
 def test_a_key_tk_cannot_name_keeps_the_value_and_shows_a_hint(recorder):
-    """Pause has no printable char and no `keyboard` name: nothing changes."""
+    """Execute has no printable char and no `keyboard` name; Pause now does."""
     window, root = recorder
     editor_helpers.require_recorder(window)
     window.hotkey_var.set("alt+m")
 
     arm(window)
-    press(root, "Pause")
+    press(root, "Execute")
 
     assert window.hotkey_var.get() == "alt+m"
     assert window.recorder_hint_label.cget("text") == \
         "That key cannot be recorded. Try another one, or type it instead."
+
+    # v3-17: Pause is a named Win32 VK now, so it records instead of hinting.
+    press(root, "Pause")
+    assert window.hotkey_var.get() == "pause"
+    assert window.recording is False
     no_hook_installed()
 
 

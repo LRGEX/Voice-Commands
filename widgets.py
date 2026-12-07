@@ -149,7 +149,31 @@ NAMED_KEYSYMS = {"space": "space", "Return": "enter", "KP_Enter": "enter",
                  "Up": "up", "Down": "down", "Home": "home", "End": "end",
                  "Prior": "page up", "Next": "page down",
                  "Insert": "insert", "Delete": "delete",
-                 "BackSpace": "backspace"}
+                 "BackSpace": "backspace", "Pause": "pause",
+                 "Scroll_Lock": "scroll lock"}
+
+# Win32 Virtual-Key codes. Tk on Windows puts the Win32 VK in `event.keycode`,
+# which is layout-independent (a real Tk 8.6 `event_generate` round trip:
+# A=0x41, 0=0x30, minus=0xBD, F13=0x7C, Pause=0x13, Scroll_Lock=0x91,
+# Control_L=0x11, Win_L=0x5B).
+# https://learn.microsoft.com/en-us/windows/win32/inputdev/virtual-key-codes
+VK_NAMES = {
+    0x08: "backspace", 0x09: "tab", 0x0D: "enter", 0x13: "pause",
+    0x20: "space", 0x21: "page up", 0x22: "page down", 0x23: "end",
+    0x24: "home", 0x25: "left", 0x26: "up", 0x27: "right",
+    0x28: "down", 0x2D: "insert", 0x2E: "delete", 0x91: "scroll lock",
+    # The explicit US-layout OEM table (MapVirtualKeyW(0xDF, MAPVK_VK_TO_CHAR)
+    # is 0, so the API alone cannot name every OEM key; measured).
+    0xBA: ";", 0xBB: "=", 0xBC: "comma", 0xBD: "-", 0xBE: ".",
+    0xBF: "/", 0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]",
+    0xDE: "'", 0xE2: "\\",
+}
+for _vk in range(0x41, 0x5B):
+    VK_NAMES[_vk] = chr(_vk).lower()
+for _vk in range(0x30, 0x3A):
+    VK_NAMES[_vk] = chr(_vk)
+for _vk in range(0x70, 0x88):
+    VK_NAMES[_vk] = "f" + str(_vk - 0x6F)
 
 # A press of one of these changes no value: the recorder keeps waiting.
 MODIFIER_KEYSYMS = frozenset({
@@ -157,10 +181,28 @@ MODIFIER_KEYSYMS = frozenset({
     "Super_L", "Super_R", "Win_L", "Win_R", "Meta_L", "Meta_R",
     "Caps_Lock", "Num_Lock", "ISO_Level3_Shift"})
 
+# Win32 modifier VKs: Shift (0x10, left 0xA0, right 0xA1), Ctrl (0x11, 0xA2,
+# 0xA3), Alt (0x12, 0xA4, 0xA5) and Win (left 0x5B, right 0x5C).
+MODIFIER_VKS = frozenset({0x10, 0xA0, 0xA1, 0x11, 0xA2, 0xA3,
+                          0x12, 0xA4, 0xA5, 0x5B, 0x5C})
 
-def is_modifier_key(keysym):
+
+def _vk_int(keycode):
+    """`event.keycode` as an int, or 0 when Tk did not provide one."""
+    try:
+        return int(keycode)
+    except (TypeError, ValueError):
+        return 0
+
+
+def vk_key_name(keycode):
+    """The `keyboard` name for a Win32 virtual-key code, or None."""
+    return VK_NAMES.get(_vk_int(keycode))
+
+
+def is_modifier_key(keysym, keycode=0):
     """Is this KeyPress only a modifier (so the recorder keeps waiting)?"""
-    return keysym in MODIFIER_KEYSYMS
+    return _vk_int(keycode) in MODIFIER_VKS or keysym in MODIFIER_KEYSYMS
 
 
 def key_name(keysym, char):
@@ -181,28 +223,68 @@ def key_name(keysym, char):
         return keysym.lower() if keysym.isalpha() else keysym
     lower = keysym.lower()
     if len(lower) > 1 and lower[0] == "f" and lower[1:].isdigit():
-        if 1 <= int(lower[1:]) <= 12:
+        if 1 <= int(lower[1:]) <= 24:
             return lower
     return None
 
 
-def hotkey_from_event(keysym, char, state):
+def win32_pressed_modifiers():
+    """The modifiers currently down, from Win32 `GetKeyState`, never raises.
+
+    `GetKeyState` reflects the keyboard state of the message being handled, so
+    it is read on the Tk (window-owning) thread only.
+    https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getkeystate
+    """
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.GetKeyState.argtypes = [ctypes.c_int]
+        user32.GetKeyState.restype = ctypes.c_short
+        pressed = []
+        for name, vks in (("ctrl", (0x11, 0xA2, 0xA3)),
+                          ("alt", (0x12, 0xA4, 0xA5)),
+                          ("shift", (0x10, 0xA0, 0xA1)),
+                          ("win", (0x5B, 0x5C))):
+            if any(user32.GetKeyState(vk) & 0x8000 for vk in vks):
+                pressed.append(name)
+        return tuple(pressed)
+    except Exception:                      # noqa: BLE001 - never break recording
+        return ()
+
+
+def hotkey_from_event(keysym, char, state, keycode=0, pressed_modifiers=None):
     """A `keyboard` hotkey string for one Tk KeyPress, or None.
 
-    The design's modifier order (ctrl, alt, shift) then the one key. None means
-    "this press names no key": Esc and a modifier-only press are handled by the
-    caller, any other None is a key Tk cannot name.
+    The Win32 VK (`keycode`) names the key first, because it is independent of
+    the active keyboard layout; the Tk text is the fallback for a synthetic
+    event without one. The design's modifier order (ctrl, alt, shift, win) then
+    the one key; `pressed_modifiers` adds what `state` cannot carry (Win, and a
+    modifier Tk has already released). None means "this press names no key":
+    Esc and a modifier-only press are handled by the caller, any other None is
+    a key neither source can name.
     """
-    key = key_name(keysym, char)
+    key = vk_key_name(keycode) if _vk_int(keycode) > 0 else None
+    if key is None:
+        key = key_name(keysym, char)
     if key is None:
         return None
-    parts = []
-    if state & MOD_CTRL:
-        parts.append("ctrl")
-    if state & MOD_ALT:
-        parts.append("alt")
-    if state & MOD_SHIFT:
-        parts.append("shift")
+    try:
+        bits = int(state)
+    except (TypeError, ValueError):
+        bits = 0
+    held = set()
+    if bits & MOD_CTRL:
+        held.add("ctrl")
+    if bits & MOD_ALT:
+        held.add("alt")
+    if bits & MOD_SHIFT:
+        held.add("shift")
+    for name in pressed_modifiers or ():
+        name = str(name).lower()
+        if name in ("ctrl", "alt", "shift", "win"):
+            held.add(name)
+    parts = [name for name in ("ctrl", "alt", "shift", "win") if name in held]
     parts.append(key)
     return "+".join(parts)
 
