@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **v3.2 full auto in progress** (`v3-14`, `v3-15-actions-core-r` accepted; `v3-16-actions-ui` written and starting next → `v3-17-hotkey-recorder-fix` [I53] → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`, F138 `GATE-EFFORT: high` verified live).
+- 2026-12-07: **v3.2 full auto in progress** (`v3-14`, `v3-15-r`, `v3-16` accepted; `v3-17-hotkey-recorder-fix` [final v3.2 item, I53] written and starting next → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -171,9 +171,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto + auto-install (`I51`/`I52`/`I53`): run `v3-16-actions-ui` (Tier 2, `GATE-EFFORT: high`) → `v3-17-hotkey-recorder-fix` (Tier 1) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
-2. `test hygiene due: suite 395 s > 390 s` (469 tests after `v3-15`): ask user at `v3.2.CP` whether to raise `testHygiene.maxSuiteSec` to `490` or run a hygiene item.
-3. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases). Release only on the user's explicit `"release"`.
+1. Full auto + auto-install (`I51`/`I52`/`I53`): run `v3-17-hotkey-recorder-fix` (Tier 1, final v3.2 item) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
+2. After `v3.2.CP`: discuss/plan `v3.3` proposals (1. per-command enable/disable, 2. import/export, 3. headset auto-reconnect, 4. phrase aliases, 5. per-command "Fire again after silence" checkbox + silence delay). Release only on the user's explicit `"release"`.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -216,3 +215,4 @@
 - 2026-12-07 · v3-14-pause-hotkey-recorder · 437 pass + 2 slow skipped (runner 407 s; test hygiene due > 390 s) · 34 min wall · gates agy `gemini-4-neon-medium` G1 48 s (51.9k tok) + G2 39 s (44.8k tok) · DeepSeek $0.066 (3 runs, 81 calls; first-pass, 0 audit rounds).
 - 2026-12-07 · v3-15-actions-core · ESCALATED at fail-before (`REGRESSION-CMD` builder typo `-t` instead of `-k`; all 469 tests passed at `710bac70`; F138 `agy` `gemini-4-neon-high` G1 worked on first try in 141 s) · 19 min wall · re-run `v3-15-actions-core-r`.
 - 2026-12-07 · v3-15-actions-core-r · 469 pass + 2 slow skipped (runner 395 s) · 38 min wall · gates agy `gemini-4-neon-high` G1 34 s (42.2k tok) + G2 44 s (61.9k tok) · DeepSeek $0.098 both runs (5 runs, 106 calls; first-pass on re-run, 0 audit rounds).
+- 2026-12-07 · v3-16-actions-ui · 477 pass + 2 slow skipped (runner 354 s) · 41 min wall · gates agy `gemini-4-neon-high` G1 151 s (114.0k tok) + G2 137 s (125.7k tok) · DeepSeek ~$0.116 (first-pass, 0 audit rounds).
