@@ -1,12 +1,12 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3.1 full auto (I48) in progress: `v3-10-app-filter-core` accepted (first-pass, MiMo `$0.172`, `agy` Neon gates). `v3-11-app-filter-ui` written and starting next. Released 2.2.0 (`main` = `f58ad4a`).
+- 2026-12-07: v3.1 full auto (I48) in progress: `v3-10` + `v3-11` accepted (3/3 first-pass on MiMo `$0.301` / `$12.00` + `agy` Neon gates). `.forge/runner.local.json` removed (back to `gemini-4-neon-medium`). `v3-12-pause-hotkey-core` written and starting next. Released 2.2.0 (`main` = `f58ad4a`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
 - Gates (since 2026-12-07, I43): `gate.mode: agy`, `gate.model: gemini-4-neon-medium` (F132; Architect adds `GATE-EFFORT: high` per item for Tier 2 or `risk: high` items when needed; fallback `gate.mode: claude` = Opus one-shots). The Architect writes items, handles ASK_USER, escalations, spot checks.
-- Roles (since 2026-12-07, MiMo PILOT, I39/I40): `xiaomi/mimo-v2.6-flash` (Xiaomi API, not OpenRouter; $12.00 credit — running spend $0.219, $11.78 remaining; 2/2 first-pass), thinking unchanged. Fallback: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`). Per-role thinking via runner F114 config `thinking`: investigator HIGH / builder MEDIUM / auditor MEDIUM (user I29, 2026-12-06; probe `--thinking medium` 10 s, `high` 7 s, both OK). GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token).
+- Roles (since 2026-12-07, MiMo PILOT, I39/I40): `xiaomi/mimo-v2.6-flash` (Xiaomi API, not OpenRouter; $12.00 credit — running spend $0.301, $11.70 remaining; 3/3 first-pass), thinking unchanged. Fallback: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`). Per-role thinking via runner F114 config `thinking`: investigator HIGH / builder MEDIUM / auditor MEDIUM (user I29, 2026-12-06; probe `--thinking medium` 10 s, `high` 7 s, both OK). GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token).
 - Measured 2026-12-04 (DeepSeek, medium task, no level suffix): 65 s wall, 56 s reasoning, 11.9k tokens, ~184 tok/s, $0.006. Intermittent stalls seen on the Morph host (2 calls hung >120 s, not reproduced).
 - Recognition logic (grammar trick, confidence cutoff, cooldown) is frozen except as the locked roadmap changes it (v0.3 multi-command, user I4). v0.1 moves it AS-IS. New UI code goes in new files.
 - Autostart: HKCU Run value `VoiceCommands` → `%LOCALAPPDATA%\Programs\VoiceCommands\VoiceCommands.exe` (since 2026-12-05 08:55). The Startup-folder VBS is gone. Roles never touch the real Run key or Startup folder (L42).
@@ -157,9 +157,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto (I48): run `v3-11-app-filter-ui` → `v3-12-pause-hotkey-core` → `v3-13-pause-hotkey-ui`.
+1. Full auto (I48): run `v3-12-pause-hotkey-core` → `v3-13-pause-hotkey-ui`.
 2. Auto-install (I48): build installer (`py -3 build_installer.py`), silent per-user install, verify `--self-test` on installed exe (do NOT launch exe from agy), stop at `v3.1.CP` (no auto-release).
-3. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
+3. Open elsewhere (no action here): forge inbox holds F132 `--model`/`--effort` conflict (logged 2026-12-07; Forge Architect fixing), role-usage proposal, and `forge rerun` inherited-PRE-FIX. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -196,3 +196,4 @@
 - 2026-12-07 · v3-05-new-logo(-r)(-r-r) · 336 pass + 2 slow skipped (runner 326 s) · ~3 h wall over 3 runs · gates $2.20 (list) · DeepSeek $0.548 (22 runs) · accepted in re-run 2, round 2 · Architect item errors: too big; wrong PRE-FIX on re-run 1.
 - 2026-12-07 · v3-06-logo-v · 336 pass + 2 slow skipped (runner 279 s) · 50 min wall · gates agy `gemini-4-neon-medium` G1 42 s (37.7k tok) + G2 19 s (26.4k tok) · MiMo $0.047 (3 runs, 62 calls; first-pass, 0 rounds; running MiMo spend $0.047 / $12.00 credit).
 - 2026-12-07 · v3-10-app-filter-core · 376 pass + 2 slow skipped (runner 257 s) · 2 h 30 min wall (1 builder continue at 60 min) · gates agy `gemini-4-neon-medium` G1 41 s (30.2k tok) + G2 34 s (45.6k tok) · MiMo $0.172 (4 runs, 184 calls; first-pass, 0 audit rounds; running MiMo spend $0.219 / $12.00 credit).
+- 2026-12-07 · v3-11-app-filter-ui · 384 pass + 2 slow skipped (runner 245 s) · 1 h 05 min wall (+12 min inv before F132 workaround) · gates agy `gemini-4-neon-high` G1 150 s (107.4k tok) + G2 113 s (86.7k tok) · MiMo $0.082 (3 runs, 96 calls; first-pass, 0 audit rounds; running MiMo spend $0.301 / $12.00 credit).
