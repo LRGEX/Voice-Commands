@@ -47,6 +47,32 @@ def no_real_appdata(monkeypatch):
     monkeypatch.setattr(settings, "default_path", forbidden)
 
 
+@pytest.fixture(autouse=True)
+def no_real_hotkey(monkeypatch):
+    """A test may never reach the real RegisterHotKey (v3-12, F117/L42).
+
+    Every hotkey test injects a fake backend or a hotkey_factory; this is the
+    safety net for the one that forgets: the default Win32 backend refuses to
+    register and the teardown fails the test loudly. The import is guarded so
+    a tree without global_hotkey.py (the fail-before run) still loads.
+    """
+    touched = []
+    try:
+        import global_hotkey
+    except Exception:                      # noqa: BLE001 - nothing to guard yet
+        yield
+        return
+
+    def forbidden(*args, **kwargs):
+        touched.append((args, kwargs))
+        raise AssertionError(
+            "tests must inject a hotkey backend or hotkey_factory")
+
+    monkeypatch.setattr(global_hotkey.Win32Backend, "register", forbidden)
+    yield
+    assert touched == [], f"real RegisterHotKey used: {touched}"
+
+
 TCL_INIT_ATTEMPTS = 5
 TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_init
 
