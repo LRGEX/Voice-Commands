@@ -1,0 +1,119 @@
+{
+  "state": "accepted",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-07T20:35:31.732Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-07T20:35:31.736Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-07T20:35:31.841Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator c59fad2fd14c598680bc4f78ac7791183167da18"
+    },
+    {
+      "ts": "2026-12-07T20:35:31.848Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-07T20:35:31.850Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 29b229d1b7c2d26e487e6b9e3472c8ee177be7efdc92078def6497c076a1e672"
+    },
+    {
+      "ts": "2026-12-07T20:40:11.928Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-07T20:42:45.790Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user 2026-12-07 I51 (locked): Commands tab inline editor has an Action Type selector (`Hotkey` / `Media key` / `Type text` / `Launch app` / `Open URL`) that swaps the input control per type (hotkey recorder, media dropdown, text entry, executable path + optional arguments + Browse button, URL entry), command cards and Activity Last Trigger / Recent display the action cleanly, and each command card has a \"Test\" button that runs `controller.test_command()`."
+    },
+    {
+      "ts": "2026-12-07T20:42:45.792Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-07T20:42:45.825Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder c59fad2fd14c598680bc4f78ac7791183167da18"
+    },
+    {
+      "ts": "2026-12-07T20:42:45.862Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-07T20:42:45.864Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 29b229d1b7c2d26e487e6b9e3472c8ee177be7efdc92078def6497c076a1e672"
+    },
+    {
+      "ts": "2026-12-07T20:57:29.799Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built c59fad2fd14c598680bc4f78ac7791183167da18..de24acd7c8f3829476a58bc2a4f172e55bbc1698 (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-07T20:57:30.026Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor de24acd7c8f3829476a58bc2a4f172e55bbc1698"
+    },
+    {
+      "ts": "2026-12-07T20:57:30.034Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-07T20:57:30.036Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 29b229d1b7c2d26e487e6b9e3472c8ee177be7efdc92078def6497c076a1e672"
+    },
+    {
+      "ts": "2026-12-07T21:13:59.987Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (06, 1 command)"
+    },
+    {
+      "ts": "2026-12-07T21:13:59.989Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-07T21:16:19.439Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 07]"
+    }
+  ]
+}
