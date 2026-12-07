@@ -1,0 +1,125 @@
+{
+  "state": "accepted",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-07T10:18:36.406Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-07T10:18:36.410Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-07T10:18:36.487Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator a0f1ffafde82eb77a488fb4b4484860c6b14726a"
+    },
+    {
+      "ts": "2026-12-07T10:18:36.495Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T10:18:36.497Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline b1cd505b9c2bbdc53b7fe7c455a1da22a440f8c42cbb052763c07f9cd5f9be6f"
+    },
+    {
+      "ts": "2026-12-07T10:30:07.283Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-07T10:30:10.648Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "gate1 did not run (agy ERROR: invalid model selection (--model \"gemini-4-neon-medium\" --effort \"high\"): --model gemini…)"
+    },
+    {
+      "ts": "2026-12-07T11:15:40.619Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user 2026-12-07 I46 (locked): Commands tab displays each command's optional foreground app filter and lets the user edit it (comma-separated exe names or pick from running apps; empty = any app)."
+    },
+    {
+      "ts": "2026-12-07T11:15:40.621Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-07T11:15:40.666Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder a0f1ffafde82eb77a488fb4b4484860c6b14726a"
+    },
+    {
+      "ts": "2026-12-07T11:15:40.703Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T11:15:40.706Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline b1cd505b9c2bbdc53b7fe7c455a1da22a440f8c42cbb052763c07f9cd5f9be6f"
+    },
+    {
+      "ts": "2026-12-07T12:02:40.885Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built a0f1ffafde82eb77a488fb4b4484860c6b14726a..4098f16f8c8caf9d768a60f8f4923ef86401dfb8 (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-07T12:02:41.050Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 4098f16f8c8caf9d768a60f8f4923ef86401dfb8"
+    },
+    {
+      "ts": "2026-12-07T12:02:41.056Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T12:02:41.063Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline b1cd505b9c2bbdc53b7fe7c455a1da22a440f8c42cbb052763c07f9cd5f9be6f"
+    },
+    {
+      "ts": "2026-12-07T12:16:28.587Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (06, 1 command)"
+    },
+    {
+      "ts": "2026-12-07T12:16:28.589Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-07T12:18:24.499Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 07]"
+    }
+  ]
+}
