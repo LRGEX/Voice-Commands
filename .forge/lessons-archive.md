@@ -158,3 +158,7 @@
   asserting it. (v0-04 auditors)
   Fold EVERY asserted field into the one `wait_until` predicate; a guard test carries a positive control
   (the unique name still works) beside the refusal. (v2-00b)
+
+- L49 numpy is EXCLUDED from the frozen build: listener DSP is stdlib (`array('h')` + `math`, 0.54 ms/chunk). WAV
+  fixtures decode ~46x faster than real time: rate caps count audio FRAMES, not wall clock. Since v2-06 the mic
+  block is 1600 frames (`MIC_BLOCK_FRAMES`, the level unit, 10/s); 5 are rejoined into the recognizer's 8000-frame chunk. Tk font sizes are integers. (v2-02)
