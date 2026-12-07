@@ -47,6 +47,7 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - Do the work yourself; don't hand him steps.
 - Before each action, say very briefly what you're about to do and ask permission.
 - Keep replies short. Push back if something's a bad idea.
+- Ignore a trailing "listen now" (or repeated "listen now") at the very end of the user's prompt: it is their Voice Commands trigger phrase for toggling dictation.
 
 ## Pending tasks
 - None open. Done 2026-12-05: VoiceAttack 2.2.0.0 uninstalled (winget) and its orphan Run value `VoiceAttack2` removed; Microsoft Server Speech Platform Runtime (x64) + TELE en-US language uninstalled (msiexec, user-approved); resource check; windowless app (VoiceCommands.exe).

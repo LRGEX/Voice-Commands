@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **PAUSED** (user updating terminals, I52). `v3-14-pause-hotkey-recorder` accepted first-pass (`34m18s`, DeepSeek `$0.066`, `agy` Neon gates). Ready on `"continue"` to resume `v3.2` full auto + auto-install (`v3-15-actions-core` → `v3-16-actions-ui` → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`).
+- 2026-12-07: **v3.2 full auto resumed** (`v3-14` accepted; `v3-15-actions-core` written and starting next → `v3-16-actions-ui` → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`, F138 effort rewrite live).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -169,11 +169,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (USER PAUSE 2026-12-07, I52):
-0. **USER PAUSE:** Start NO item until the user says `"continue"` (user updating terminals).
-1. `test hygiene due: suite 407 s > 390 s` (437 tests after `v3-14`): ask user on resume whether to raise `testHygiene.maxSuiteSec` to `490` (407 + 20%) or run a test-hygiene item.
-2. On `"continue"`: resume `v3.2` full auto + auto-install (`I51`/`I52`): write & run `v3-15-actions-core` (Tier 1, `risk: high`, `GATE-EFFORT: high`) → `v3-16-actions-ui` (Tier 2, `GATE-EFFORT: high`) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
-3. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases). Release only on the user's explicit `"release"` (currently 5 accepted items ahead of `v2.2.0`).
+1. Full auto + auto-install (`I51`/`I52`): run `v3-15-actions-core` (Tier 1, `risk: high`, `GATE-EFFORT: high`) → `v3-16-actions-ui` (Tier 2, `GATE-EFFORT: high`) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
+2. `test hygiene due: suite 407 s > 390 s` (437 tests after `v3-14`): ask user at `v3.2.CP` whether to raise `testHygiene.maxSuiteSec` to `490` or run a hygiene item.
+3. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases). Release only on the user's explicit `"release"`.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
