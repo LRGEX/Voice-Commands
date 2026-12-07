@@ -322,6 +322,20 @@ SOUND_SAVE_RUNNING = ("the sound setting was not saved: a save is already "
                       "running, so flip it again in a moment")
 SOUND_NOT_LOADED = ("the sound setting was not saved: the settings are still "
                     "loading, so flip it again in a moment")
+# The global pause/resume hotkey row (v3-13): the same apply-path guards, and a
+# refused registration is explained on the row (nothing else reads it).
+PAUSE_TITLE = "Pause hotkey"
+PAUSE_SUBTITLE = "Toggle listening from anywhere (empty = off)"
+PAUSE_SAVE = "Save"
+PAUSE_CLEAR = "Clear"
+PAUSE_NOT_SAVED = "the pause hotkey was not saved"
+PAUSE_BROKEN_SETTINGS = ("the pause hotkey was not saved: settings.json could "
+                         "not be loaded, so nothing may be written over it")
+PAUSE_SAVE_RUNNING = ("the pause hotkey was not saved: a save is already "
+                       "running, so try it again in a moment")
+PAUSE_NOT_LOADED = ("the pause hotkey was not saved: the settings are still "
+                    "loading, so try it again in a moment")
+PAUSE_NOT_ACTIVE = "the pause hotkey could not be registered"
 
 # ---- the Activity tab (v2-02, design #p-activity) --------------------------
 LISTENING_STOPPED = "Listening stopped."
@@ -474,6 +488,19 @@ class StatusWindow:
         self.settings_titles = []       # the three card labels (MICROPHONE...)
         self.setting_rows = {}          # "autostart"/"sound"/"appearance" rows
         self._sound_requested = None    # the value the last switch click asked for
+        # The v3-13 pause hotkey row: the typed value, its message and the
+        # saved value last shown (a save/clear goes through the ONE apply path).
+        self.pause_hotkey_var = None
+        self.pause_hotkey_entry = None
+        self.pause_hotkey_save_button = None
+        self.pause_hotkey_clear_button = None
+        self.pause_hotkey_message_label = None
+        self.pause_hotkey_message = ""
+        self.pause_hotkey_message_color = None
+        self._pause_hotkey_shown = None     # the saved value last displayed
+        self._pause_hotkey_requested = None # the value the last save asked for
+        self._pause_hotkey_input_error = False   # an invalid typed value is shown
+        self._pause_hotkey_shown_error = None    # the registration line shown
         self.settings_level_bar = None
         self.settings_level_db_label = None
         self.about_version_label = None
@@ -1133,7 +1160,42 @@ class StatusWindow:
             general, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.theme_notice_label.grid(row=8, column=0, columnspan=2, sticky="ew",
-                                     padx=14, pady=(0, 12))
+                                     padx=14, pady=(0, 4))
+
+        # Pause / resume hotkey (v3-13): typing + Save/Clear, validated by the
+        # REAL settings rule, saved through the SAME serialised apply path.
+        self._setting_rule(general, 9)
+        pause_row = self._setting_row(general, 10, PAUSE_TITLE, PAUSE_SUBTITLE,
+                                      key="pause_hotkey")
+        self.pause_hotkey_var = tkinter.StringVar(master=self.root)
+        self.pause_hotkey_entry = ctk.CTkEntry(
+            pause_row, textvariable=self.pause_hotkey_var, width=110, height=28,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.pause_hotkey_entry.grid(row=0, column=1, rowspan=2, sticky="e",
+                                     padx=(12, 0))
+        self.pause_hotkey_save_button = ctk.CTkButton(
+            pause_row, text=PAUSE_SAVE, width=52, height=28,
+            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self._on_pause_hotkey_save)
+        self.pause_hotkey_save_button.grid(row=0, column=2, rowspan=2,
+                                           sticky="e", padx=(8, 0))
+        self.pause_hotkey_clear_button = ctk.CTkButton(
+            pause_row, text=PAUSE_CLEAR, width=44, height=28,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self._on_pause_hotkey_clear)
+        self.pause_hotkey_clear_button.grid(row=0, column=3, rowspan=2,
+                                            sticky="e", padx=(4, 0))
+        self.pause_hotkey_message_label = ctk.CTkLabel(
+            general, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.pause_hotkey_message_label.grid(row=11, column=0, columnspan=2,
+                                             sticky="ew", padx=14,
+                                             pady=(0, 12))
 
         # ---- About -------------------------------------------------------
         about = self._settings_card(scroller, 2, "ABOUT", columns=3)
@@ -1379,6 +1441,7 @@ class StatusWindow:
         self._assert_main_thread()
         state = self.controller.editor_state()
         self._render_sound(state)
+        self._render_pause_hotkey(state)
         self._render_about(state)
 
     def _render_editor(self, state):
@@ -2324,7 +2387,8 @@ class StatusWindow:
                                                      else mic_device),
                                          model_path=state["model_path"],
                                          theme=state["theme"],
-                                         sound_on_trigger=state["sound_on_trigger"])
+                                         sound_on_trigger=state["sound_on_trigger"],
+                                         pause_hotkey=state["pause_hotkey"])
         self.apply_running = True
         self._apply_closes_form = closes_form
         # Only `mic_apply_clicked` passes a choice (`_KEEP_MIC` is module private),
@@ -3472,6 +3536,117 @@ class StatusWindow:
             return
         self.sound_message = message
         self.sound_notice_label.configure(text=message)
+
+    # ---- pause / resume hotkey (v3-13) -------------------------------------
+    def _on_pause_hotkey_save(self):
+        """The row's Save: the typed value, validated then saved via _start_apply."""
+        self._assert_main_thread()
+        self._save_pause_hotkey(self.pause_hotkey_var.get().strip())
+
+    def _on_pause_hotkey_clear(self):
+        """The row's Clear: save "" (off); the entry shows it even while focused."""
+        self._assert_main_thread()
+        self._save_pause_hotkey("")
+
+    def _save_pause_hotkey(self, wanted):
+        """Validate and save one pause hotkey through the ONE apply path.
+
+        Invalid text never reaches the file: the REAL settings rule's own
+        sentence is shown in ui_theme.BAD. The same guards as the sound switch
+        (broken file, a save already running, settings still loading) keep the
+        serialised writes and never write over a broken file.
+        """
+        self._assert_main_thread()
+        problem = settings.validate_pause_hotkey(wanted)
+        if problem is not None:
+            self._pause_hotkey_input_error = True
+            self._render_pause_hotkey_message(problem, ui_theme.BAD)
+            return
+        self.controller.ensure_settings_ready()   # the commands a save must keep
+        state = self.controller.editor_state()
+        if state["errors"]:
+            reason = PAUSE_BROKEN_SETTINGS
+        elif self.apply_running:
+            reason = PAUSE_SAVE_RUNNING
+        elif not state["commands"]:
+            reason = PAUSE_NOT_LOADED
+        else:
+            reason = None
+        if reason is not None:
+            self._pause_hotkey_input_error = False
+            self._render_pause_hotkey_message(reason, ui_theme.BAD)
+            return
+        self._pause_hotkey_input_error = False
+        self._pause_hotkey_requested = wanted
+        self.pause_hotkey_var.set(wanted)   # Clear shows it even while focused
+        self._render_pause_hotkey_message("", MUTED)
+        self._start_apply(list(state["commands"]),
+                          dict(state, pause_hotkey=wanted),
+                          closes_form=False)
+
+    def _render_pause_hotkey(self, state):
+        """The entry follows the saved value; a lost save and a refusal explain.
+
+        Runs on every drain, so it reconfigures only on a change: the label
+        caches its text AND colour, and the entry is rewritten only when the
+        saved value changed and the user is not typing in it. A typed value's
+        validation error is never replaced by the registration state before the
+        next save/clear/saved-value change.
+        """
+        self._assert_main_thread()
+        if self.pause_hotkey_message_label is None:
+            return
+        if self.apply_running:
+            return                     # the worker still owns this value
+        saved = state["pause_hotkey"]
+        if self._pause_hotkey_requested is not None:
+            requested, self._pause_hotkey_requested = \
+                self._pause_hotkey_requested, None
+            self._pause_hotkey_input_error = False
+            if requested != saved:
+                self._render_pause_hotkey_message(PAUSE_NOT_SAVED, ui_theme.BAD)
+            else:
+                self._render_pause_hotkey_message("", MUTED)
+        if saved != self._pause_hotkey_shown:
+            self._pause_hotkey_shown = saved
+            self._pause_hotkey_input_error = False
+            self._pause_hotkey_shown_error = None
+            if not self._pause_hotkey_entry_focused():
+                self.pause_hotkey_var.set(saved)
+        if self._pause_hotkey_input_error:
+            return                     # keep the parser's message on screen
+        snapshot = self.controller.snapshot()
+        if saved and snapshot["pause_hotkey"] != saved:
+            line = next((error for error in snapshot["errors"]
+                         if "pause hotkey" in error), PAUSE_NOT_ACTIVE)
+            self._pause_hotkey_shown_error = line
+            self._render_pause_hotkey_message(line, ui_theme.BAD)
+        elif self._pause_hotkey_shown_error is not None:
+            if self.pause_hotkey_message == self._pause_hotkey_shown_error:
+                self._render_pause_hotkey_message("", MUTED)
+            self._pause_hotkey_shown_error = None
+
+    def _pause_hotkey_entry_focused(self):
+        """Is the keyboard focus in the row's entry (typing must not be reset)?"""
+        self._assert_main_thread()
+        if self.pause_hotkey_entry is None:
+            return False
+        try:
+            focused = self.root.focus_get()
+        except (KeyError, tkinter.TclError):
+            return False
+        inner = getattr(self.pause_hotkey_entry, "_entry", None)
+        return focused is not None and focused in (self.pause_hotkey_entry, inner)
+
+    def _render_pause_hotkey_message(self, message, color):
+        """Configure the row's message only when its text or colour changed."""
+        self._assert_main_thread()
+        if (message == self.pause_hotkey_message
+                and color == self.pause_hotkey_message_color):
+            return
+        self.pause_hotkey_message = message
+        self.pause_hotkey_message_color = color
+        self.pause_hotkey_message_label.configure(text=message, text_color=color)
 
     # ---- about (v2-04) ----------------------------------------------------
     def _render_about(self, state):

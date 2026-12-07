@@ -24,6 +24,9 @@ ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
 SETTINGS_API = ("mic_menu", "mic_refresh_button", "settings_level_bar",
                 "settings_level_db_label", "sound_switch", "sound_notice_label",
                 "sound_test_button",
+                "pause_hotkey_entry", "pause_hotkey_var",
+                "pause_hotkey_save_button", "pause_hotkey_clear_button",
+                "pause_hotkey_message_label",
                 "about_version_label", "about_model_label", "about_path_label",
                 "open_settings_button", "settings_file", "settings_titles",
                 "setting_rows", "theme_selector", "autostart_switch")
@@ -105,10 +108,13 @@ def test_the_three_cards_carry_the_design_titles_and_subtitles(tmp_path, model,
                      for key, row in window.setting_rows.items()}
         assert titles == {"autostart": "Start with Windows",
                           "sound": "Sound on trigger",
-                          "appearance": "Appearance"}
+                          "appearance": "Appearance",
+                          "pause_hotkey": "Pause hotkey"}
         assert subtitles == {"autostart": "Runs in the tray after you sign in",
                              "sound": "A short click when a command fires",
-                             "appearance": ""}
+                             "appearance": "",
+                             "pause_hotkey": "Toggle listening from anywhere "
+                                             "(empty = off)"}
     finally:
         controller.exit()
 
