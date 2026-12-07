@@ -544,10 +544,10 @@ def test_geometry_restore_round_trips(controller, windows):
     original = root.wm_geometry()
     try:
         map_hidden(window)       # Tk reports a requested size only once mapped
-        root.wm_geometry("600x825+32000+32000")
+        root.wm_geometry("600x700+32000+32000")
         root.update_idletasks()
         saved = root.wm_geometry()
-        assert saved.split("+")[0] == "600x825", saved
+        assert saved.split("+")[0] == "600x700", saved
         root.wm_geometry("100x100+32000+32000")
         root.update_idletasks()
         root.wm_geometry(saved)
