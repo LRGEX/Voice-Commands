@@ -139,12 +139,14 @@ def assert_widget_shows_mark(window):
 
 # ---- the mark itself ------------------------------------------------------
 
-def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path):
-    """REGRESSION: V3_05_TRAY_REG -- the tray ON image is the cut-out bars mark.
+def test_V3_06_TRAY_REG_the_tray_listening_image_is_the_v_mark(tmp_path):
+    """REGRESSION: V3_06_TRAY_REG -- every STATIC mark is the V (user I41/I42).
 
-    Pre-fix the tray image is the old badge with an opaque dark pill in the
-    centre, so the cut-out assertion fails (alpha 255, not 0) on the PRE-EXISTING
-    `tray.IMAGES` / `icons.mark` code path.
+    Pre-fix `tray.IMAGES["listening"]` and `icons.write_ico` draw the ON bars
+    (`mark(..., on=True)`), so the arm probes fail by assertion on the
+    PRE-EXISTING `tray.IMAGES` / `icons.write_ico` code path: both arms read
+    body (alpha 255), not a cut-out. Colour carries the state; the bars stay
+    only in the header animation.
     """
     icons = app_helpers.tray_module("icons")
     tray = app_helpers.tray_module("tray")
@@ -155,44 +157,62 @@ def test_V3_05_TRAY_REG_the_tray_listening_image_is_the_green_bars_mark(tmp_path
     assert listening.size == paused.size == error.size == (64, 64)
     assert listening.mode == "RGBA"
 
-    # ON: the middle bar is CUT OUT of the square, the body is the state colour.
-    assert listening.getpixel(unit_point(64, 60, 60))[3] == 0
-    assert_body(listening.getpixel(unit_point(64, 16, 60)), MARK_ON)
-    # paused: the V leaves the centre solid; the dot (60, 88) is cut out and
-    # BOTH arms (46, 59) / (74, 59) are transparent cut-outs too.
-    assert_body(paused.getpixel(unit_point(64, 60, 60)), MARK_OFF)
-    for x in (46, 74):
-        assert paused.getpixel(unit_point(64, x, 59))[3] < 8, x
-    assert paused.getpixel(unit_point(64, 60, 88))[3] == 0
-    # error keeps the app's red meaning, as a V
-    assert_body(error.getpixel(unit_point(64, 60, 60)), MARK_ERROR)
-    for x in (46, 74):
-        assert error.getpixel(unit_point(64, x, 59))[3] < 8, x
-    assert error.getpixel(unit_point(64, 60, 88))[3] == 0
+    # All three states draw the SAME V: both arms and the dot are cut out of
+    # the square, the outer-bar slot (36, 60) and the centre (60, 60) stay
+    # body, and the body colour is the state's (green / grey / red).
+    for image, colour in ((listening, MARK_ON), (paused, MARK_OFF),
+                          (error, MARK_ERROR)):
+        for x in (46, 74):                       # BOTH V arms, y=59
+            assert image.getpixel(unit_point(64, x, 59))[3] < 8, (colour, x)
+        assert image.getpixel(unit_point(64, 60, 88))[3] == 0, colour   # the dot
+        # Where a bars mark cuts: the body must cover it (alpha is the
+        # discriminator there -- LANCZOS rings the RGB off the arm edge,
+        # measured +8 at (36, 60), so the colour pin sits at (31, 60)).
+        assert image.getpixel(unit_point(64, 36, 60))[3] >= 245, colour  # left bar
+        assert_body(image.getpixel(unit_point(64, 31, 60)), colour)     # left bar
+        assert_body(image.getpixel(unit_point(64, 60, 60)), colour)     # centre
 
-    # The .ico is the ON mark at every ICO_SIZES size.
+    # The .ico (exe / Start-menu / window icon): the V, green body.
     path = icons.write_ico(tmp_path / "voice-commands.ico")
     with Image.open(path) as handle:
         assert handle.ico.sizes() == {(size, size) for size in icons.ICO_SIZES}
+        large = handle.ico.getimage((256, 256))
+        for x in (46, 74):
+            assert large.getpixel(unit_point(256, x, 59))[3] < 8, (256, x)
+        assert large.getpixel(unit_point(256, 60, 88))[3] == 0          # the dot
+        assert_body(large.getpixel(unit_point(256, 36, 60)), MARK_ON)  # left bar
+        assert_body(large.getpixel(unit_point(256, 60, 60)), MARK_ON)   # centre
+        assert_body(large.getpixel(unit_point(256, 16, 60)), MARK_ON)   # body
+        # 24 px: LANCZOS ringing (measured) relaxes the arm cut to < 32, and
+        # 24 px is narrower than the dot, so only arms + one far body pixel.
+        small = handle.ico.getimage((24, 24))
+        for x in (46, 74):
+            assert small.getpixel(unit_point(24, x, 59))[3] < 32, (24, x)
+        assert_body(small.getpixel(unit_point(24, 16, 60)), MARK_ON)
 
 
 def test_the_mark_reads_the_same_at_24_and_256_px():
-    """The cut-outs survive LANCZOS: probe stroke centres and modal body pixels."""
+    """The V cut-outs survive LANCZOS: stroke centres and modal body pixels.
+
+    v3-06: every static mark is the V in its colour (the bars live only in
+    the header animation), so the green and the grey mark read the same shape.
+    """
     icons = app_helpers.tray_module("icons")
     for size in (24, 256):
-        on = icons.mark(size, icons.ON_COLOUR, on=True)
-        off = icons.mark(size, icons.OFF_COLOUR, on=False)
-        assert on.getpixel((0, 0))[3] == 0                 # transparent corner
-        assert on.getpixel(unit_point(size, 60, 60))[3] == 0   # middle bar cut
-        assert_body(on.getpixel(unit_point(size, 16, 60)), MARK_ON)
-        assert off.getpixel((0, 0))[3] == 0
-        assert_body(off.getpixel(unit_point(size, 16, 60)), MARK_OFF)
+        green = icons.mark(size, icons.ON_COLOUR)
+        grey = icons.mark(size, icons.OFF_COLOUR)
+        assert green.getpixel((0, 0))[3] == 0                 # transparent corner
+        assert_body(green.getpixel(unit_point(size, 16, 60)), MARK_ON)
+        assert grey.getpixel((0, 0))[3] == 0
+        assert_body(grey.getpixel(unit_point(size, 16, 60)), MARK_OFF)
         # both V arms are cut out, not only the dot: a dot-only OFF mark fails.
         for x in (46, 74):
-            assert off.getpixel(unit_point(size, x, 59))[3] < 8, (size, x)
+            assert green.getpixel(unit_point(size, x, 59))[3] < 8, (size, x)
+            assert grey.getpixel(unit_point(size, x, 59))[3] < 8, (size, x)
         if size == 256:
             # 24 px is narrower than the dot; 256 keeps the exact cut-out.
-            assert off.getpixel(unit_point(size, 60, 88))[3] == 0
+            assert green.getpixel(unit_point(size, 60, 88))[3] == 0
+            assert grey.getpixel(unit_point(size, 60, 88))[3] == 0
 
 
 # ---- the header animation -------------------------------------------------

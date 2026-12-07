@@ -50,7 +50,7 @@ SUPERSAMPLE = 4                   # 4x mask, LANCZOS downscale: clean round caps
 
 OFF_COLOUR = "#8a9099"            # a mic off / paused: grey
 ON_COLOUR = "#3ddc84"             # listening: green
-OK = ON_COLOUR                    # the .exe / window icon uses the ON (ok) mark
+OK = ON_COLOUR                    # the .exe / window icon: the OK green
 ICO_SIZES = (16, 24, 32, 48, 64, 256)
 
 # ((x1, y1), (x2, y2)) per stroke, in viewBox units.
@@ -139,15 +139,18 @@ def draw_mark(canvas, mark_size, colour, strokes, halo=None,
     return image.resize((canvas, canvas), Image.LANCZOS)
 
 
-def mark(size, colour, on=False):
-    """The mark at `size` px in `colour`: ON bars or the OFF "V", RGBA."""
-    strokes = ON_STROKES if on else OFF_STROKES
-    return draw_mark(size, size, colour, strokes)
+def mark(size, colour):
+    """The OFF "V" mark at `size` px in `colour`, RGBA.
+
+    Every STATIC mark is the V (user I41/I42); the bars exist only in the
+    header animation, which draws them via `draw_mark` + `ON_STROKES`.
+    """
+    return draw_mark(size, size, colour, OFF_STROKES)
 
 
 def write_ico(path, colour=OK, sizes=ICO_SIZES):
     """Write the multi-size .ico (drawn at 256 px so every size is kept)."""
-    image = mark(max(sizes), colour, on=True)
+    image = mark(max(sizes), colour)
     image.save(os.fspath(path), format="ICO", sizes=[(size, size) for size in sizes])
     return os.fspath(path)
 

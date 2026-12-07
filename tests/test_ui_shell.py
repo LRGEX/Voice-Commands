@@ -447,7 +447,7 @@ def test_a_theme_pick_that_cannot_be_saved_is_put_back_and_reported(tmp_path, mo
 # ---- the logo -------------------------------------------------------------
 
 def test_the_logo_draws_the_mark_e_and_the_ico_holds_six_sizes(tmp_path):
-    """icons.mark: RGBA, transparent corners, the V/bars cut-outs, six .ico sizes."""
+    """icons.mark: RGBA, transparent corners, the V cut-outs, six .ico sizes."""
     icons = app_helpers.tray_module("icons")
     tray = app_helpers.tray_module("tray")
 
@@ -461,11 +461,20 @@ def test_the_logo_draws_the_mark_e_and_the_ico_holds_six_sizes(tmp_path):
     for x in (25, 39):                                        # BOTH V arms
         assert off.getpixel((x, 31))[3] < 8, x
 
-    # A tuple colour works too (the tray passes RGBA tuples).
-    on = icons.mark(256, (61, 220, 132, 255), on=True)
-    assert on.size == (256, 256)
-    assert on.getpixel((128, 128))[3] == 0                    # middle bar: cut out
-    assert on.getpixel((round(16 * 256 / 120), 128)) == (61, 220, 132, 255)
+    # A tuple colour works too (the tray passes RGBA tuples): every static
+    # mark is the V (v3-06), never the bars.
+    green = icons.mark(256, (61, 220, 132, 255))
+    assert green.size == (256, 256)
+    for x in (46, 74):                                # BOTH V arms cut out
+        assert green.getpixel((round(x * 256 / 120),
+                               round(59 * 256 / 120)))[3] < 8, x
+    assert green.getpixel((128, 188))[3] == 0              # the dot: cut out
+    for x in (36, 60):                                # bar slot / centre: body
+        pixel = green.getpixel((round(x * 256 / 120), 128))
+        assert pixel[3] >= 245 and all(
+            abs(pixel[index] - (61, 220, 132)[index]) <= 3 for index in range(3)), \
+            (x, pixel)
+    assert green.getpixel((round(16 * 256 / 120), 128)) == (61, 220, 132, 255)
 
     # Pillow drops sizes larger than the source, so the .ico is drawn at 256.
     path = icons.write_ico(tmp_path / "voice-commands.ico")
