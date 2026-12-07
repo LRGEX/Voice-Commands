@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3.1 full auto (I48) in progress: `v3-10`, `v3-11`, `v3-12` accepted (4/4 first-pass on MiMo `$0.501`/`$12.00`, then switched back to DeepSeek per I39/I40 after 3× 1750 s auditor timeouts on `v3-12`). Runner synced to `640cea61` (F138 agy effort slug fix live). `v3-13-pause-hotkey-ui` written and starting next. Released 2.2.0 (`main` = `f58ad4a`).
+- 2026-12-07: **v3.1 batch complete** (`v3-10`..`v3-13` all accepted first-pass; spot check `v3-13` clean). Installing silently (I48) for `v3.1.CP` user in-game check. Released 2.2.0 (`main` = `f58ad4a`). Roles back on DeepSeek (`v3-13`: `$0.051`, 35 min); gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -25,7 +25,7 @@
 - pi (role model) cost policy (I29 + I38; Opus is out of scope here): thinking investigator HIGH / builder MEDIUM / auditor MEDIUM — measured $0.22 → $0.12 per item, approvals unchanged (3/3 first pass). Do NOT cut further: builder low / investigator medium save ~$0.01-0.02 per item but risk fix rounds; DeepSeek v4.1 flash is already among the cheapest models. The one lever that matters: AVOID fix rounds and escalations (v3-01 alone $0.79 ≈ 7 normal items) — write exact measurable acceptance rules (state every edge: v3-03/v3-04 knob gaps), keep items small, fit any measure plan inside the 1750 s role limit (v3-02). Set `risk: high` (2nd auditor) only for audio-thread / concurrency / real-system-state items, not every UI item; `hard: true` rarely. Measure pi cost per item with `.forge/drafts/usage_per_item.py` until Forge records role usage itself (forge inbox 2026-12-06 "role-usage").
 - Research: .forge/research/2026-12-06-openrouter-spend.md (OpenRouter key-management API, per-key usage, usage.cost; basis of the forge inbox role-usage amendments).
 - Architect item rules (2026-12-07, from v3-01/v3-03/v3-04/v3-05): (1) A re-run whose open findings are missing TESTS on correct code gets NO PRE-FIX (fail-before against the base); check `forge rerun` did not copy the parent's PRE-FIX. (2) Split big UI items: an animation or other stateful UI behaviour is its own item (v3-05 took 3 runs ~$0.55 DeepSeek + ~$2.2 gates; v3-01 2 runs). (3) State every visible edge in UI acceptance rules (the knob gap needed v3-03 AND v3-04). (4) A rendered image/state needs a widget-level read-back pin (`cget("image")`), not only the cached object.
-- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -157,9 +157,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto (I48): run `v3-13-pause-hotkey-ui` (last item of v3.1, on DeepSeek + `agy` Neon medium).
-2. Auto-install (I48): build installer (`py -3 build_installer.py`), silent per-user install, verify `--self-test` on installed exe (do NOT launch exe from agy), stop at `v3.1.CP` (no auto-release).
-3. Open elsewhere (no action here): forge inbox holds role-usage proposal and `forge rerun` inherited-PRE-FIX. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43; F138 effort fix live).
+1. `v3.1.CP` user check: launch **Voice Commands** from the Start menu (never launched from `agy` due to `exebox`), test per-command app filter (`Only in apps` + `Pick running app` in Commands tab) and global pause/resume hotkey (`Pause hotkey` in Settings → General) in-game.
+2. Release only on the user's explicit "release" (`I47`; no auto-release).
+3. Next roadmap options after `v3.1.CP`: `v3.2` non-hotkey actions · `v3.3` per-command toggle + import/export.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -198,3 +198,4 @@
 - 2026-12-07 · v3-10-app-filter-core · 376 pass + 2 slow skipped (runner 257 s) · 2 h 30 min wall (1 builder continue at 60 min) · gates agy `gemini-4-neon-medium` G1 41 s (30.2k tok) + G2 34 s (45.6k tok) · MiMo $0.172 (4 runs, 184 calls; first-pass, 0 audit rounds; running MiMo spend $0.219 / $12.00 credit).
 - 2026-12-07 · v3-11-app-filter-ui · 384 pass + 2 slow skipped (runner 245 s) · 1 h 05 min wall (+12 min inv before F132 workaround) · gates agy `gemini-4-neon-high` G1 150 s (107.4k tok) + G2 113 s (86.7k tok) · MiMo $0.082 (3 runs, 96 calls; first-pass, 0 audit rounds; running MiMo spend $0.301 / $12.00 credit).
 - 2026-12-07 · v3-12-pause-hotkey-core · 420 pass + 2 slow skipped (runner 334 s) · 3 h 26 min wall (3× 1750 s auditor timeouts → I39/I40 stop rule back to DeepSeek) · gates agy `gemini-4-neon-medium` G1 63 s (50.4k tok) + G2 22 s (37.0k tok) · MiMo $0.200 (7 runs, 156 calls; first-pass, 0 audit rounds; final MiMo pilot spend $0.501 / $12.00 credit, $11.50 remaining).
+- 2026-12-07 · v3-13-pause-hotkey-ui · 426 pass + 2 slow skipped (runner 364 s) · 35 min wall · gates agy `gemini-4-neon-medium` G1 43 s (46.0k tok) + G2 31 s (31.1k tok) · DeepSeek $0.051 (3 runs, 80 calls; first-pass, 0 audit rounds) · spot-checked clean.
