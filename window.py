@@ -156,6 +156,13 @@ COOLDOWN_HELP = "seconds"
 COOLDOWN_EXTRA = "must be 60 seconds or less"
 COOLDOWN_MAX = 60.0
 COOLDOWN_STEP = 0.5
+# v3-11: the per-command foreground app filter (I46): a comma-separated list
+# of executable names, empty = any app.
+APPS_FIELD_LABEL = "Only in apps"
+PICK_APP_LABEL = "Pick running app"
+APPS_HELP = "Empty = any app (e.g. Wow.exe)"
+NO_RUNNING_APPS = "No running apps found"
+APPS_BADGE_PREFIX = "Only in: "
 # Tk has no CSS text-overflow: in the 480 px window a card line fits ~44
 # characters at FONT 14 bold, so the card ellipsizes past that (design .cmd
 # .phrase :146 ellipsizes ON OVERFLOW). The Recent tab keeps its own limit.
@@ -373,7 +380,7 @@ class StatusWindow:
     """The one window of the app, for one AppController."""
 
     def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS,
-                 open_settings=None):
+                 open_settings=None, list_running_apps=None):
         self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self._assert_main_thread()
         self.controller = controller
@@ -384,6 +391,12 @@ class StatusWindow:
         # injected opener keeps Explorer out of the tests (L27).
         self._open_settings = (os.startfile if open_settings is None
                                else open_settings)
+        # v3-11: the running-app list the inline picker shows; a test injects
+        # its own list, so no test walks the live desktop.
+        import foreground_app
+        self._list_running_apps = (foreground_app.running_app_names
+                                   if list_running_apps is None
+                                   else list_running_apps)
         self.requests = queue.Queue()   # written from any thread, read by drain()
         # The Activity tab (v2-02): the banners on show, the Recent rows (built
         # once, then UPDATED in place), and the last trigger the card shows.
@@ -410,6 +423,15 @@ class StatusWindow:
         self.recorder_placeholder = None
         self.recorder_hint_label = None
         self.recording = False
+        # v3-11: the app-filter field and its inline running-app picker. The
+        # widgets live in the editor card (built per open, reset on rebuild);
+        # the frame starts hidden and the buttons list starts empty.
+        self.apps_entry = None
+        self.pick_app_button = None
+        self.app_picker_frame = None
+        self.app_picker_buttons = []
+        self.apps_problem_label = None
+        self.app_picker_notice_label = None
         self.hotkey_mode = "record"     # "record" (keycaps) or "type" (entry)
         self.touched = {}               # field -> the user changed it
         self._stored_confidence = None  # the edited command's stored value
@@ -954,6 +976,7 @@ class StatusWindow:
         self.phrase_var = tkinter.StringVar(master=self.root)
         self.hotkey_var = tkinter.StringVar(master=self.root)
         self.cooldown_var = tkinter.StringVar(master=self.root)
+        self.apps_var = tkinter.StringVar(master=self.root)
         self.confidence_var = tkinter.DoubleVar(master=self.root)
         # The slider works in whole percent (design 50-100 %) and this variable
         # is its ONLY input: CTkSlider.set() writes the variable but never calls
@@ -966,6 +989,8 @@ class StatusWindow:
             "write", lambda *args: self._field_changed("hotkey"))
         self.cooldown_var.trace_add(
             "write", lambda *args: self._field_changed("cooldown_sec"))
+        self.apps_var.trace_add(
+            "write", lambda *args: self._field_changed("apps"))
         self.confidence_var.trace_add("write", self._confidence_changed)
         self.confidence_pct_var.trace_add("write", self._confidence_pct_changed)
 
@@ -1383,6 +1408,12 @@ class StatusWindow:
         self.recorder_body = None
         self.recorder_placeholder = None
         self.recorder_hint_label = None
+        self.apps_entry = None
+        self.pick_app_button = None
+        self.app_picker_frame = None
+        self.app_picker_buttons = []
+        self.apps_problem_label = None
+        self.app_picker_notice_label = None
         commands = state["commands"]
         broken = bool(state["errors"])
         last_one = len(commands) <= 1
@@ -1434,7 +1465,8 @@ class StatusWindow:
         phrase.grid(row=0, column=0, sticky="w", padx=(14, 6), pady=(10, 0))
         meta = ctk.CTkFrame(card, fg_color="transparent")
         meta.grid(row=1, column=0, sticky="w", padx=(14, 6),
-                  pady=(5, 10) if not skipped else (5, 2))
+                  pady=(5, 10) if not skipped and not command.apps
+                  else (5, 2))
         keys = widgets.keycaps(meta, command.hotkey)
         keys.grid(row=0, column=0)
         column = 1
@@ -1456,19 +1488,30 @@ class StatusWindow:
             else:
                 cooldown_label = label
         warn = None
+        apps_label = None
+        if command.apps:
+            # a subtle muted badge; no widget at all for apps=() (v3-11)
+            apps_label = ctk.CTkLabel(
+                card, text=APPS_BADGE_PREFIX + ", ".join(command.apps),
+                anchor="w", justify="left", wraplength=300,
+                font=ui_theme.font(11), text_color=ui_theme.MUTED)
+            apps_label.grid(row=2, column=0, sticky="w", padx=(14, 6),
+                            pady=(0, 2) if skipped else (0, 10))
         if skipped:
             warn = ctk.CTkLabel(card, text=skipped, anchor="w",
                                 justify="left", wraplength=300,
                                 font=ui_theme.font(11),
                                 text_color=ui_theme.WARN)
-            warn.grid(row=2, column=0, sticky="w", padx=(14, 6), pady=(0, 10))
+            warn.grid(row=3 if command.apps else 2, column=0, sticky="w",
+                      padx=(14, 6), pady=(0, 10))
         entry = {"index": index, "command": command, "card": card,
                  "phrase": phrase, "keys": keys, "warn": warn,
+                 "apps": apps_label,
                  "confidence": confidence_label,
                  "cooldown": cooldown_label,
                  "confirm": None, "confirm_delete": None, "confirm_keep": None}
         actions = ctk.CTkFrame(card, fg_color="transparent")
-        actions.grid(row=0, column=1, rowspan=3, sticky="ne", padx=8, pady=8)
+        actions.grid(row=0, column=1, rowspan=4, sticky="ne", padx=8, pady=8)
         if self.pending_delete == index and not broken and not last_one:
             entry["confirm"] = ctk.CTkLabel(actions, text="Delete?",
                                             font=ui_theme.font(11),
@@ -1643,8 +1686,47 @@ class StatusWindow:
         self.cooldown_plus_button.grid(row=0, column=2)
         self.cooldown_problem_label = self._form_message_label(card, 16)
 
+        # v3-11: the optional foreground app filter, between Cooldown and the
+        # buttons: a comma-separated entry plus an inline running-app picker
+        # (never a native popup menu: that posts a visible OS menu).
+        apps_head = ctk.CTkFrame(card, fg_color="transparent")
+        apps_head.grid(row=17, column=0, sticky="ew", padx=14, pady=(10, 0))
+        apps_head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(apps_head, text=APPS_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0,
+                                                     sticky="w")
+        self.pick_app_button = ctk.CTkButton(
+            apps_head, text=PICK_APP_LABEL, width=112, height=22,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            font=ui_theme.font(11), command=self.pick_app_clicked)
+        self.pick_app_button.grid(row=0, column=1, sticky="e")
+        self.apps_entry = ctk.CTkEntry(
+            card, textvariable=self.apps_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.apps_entry.grid(row=18, column=0, sticky="ew", padx=14,
+                             pady=(4, 0))
+        # The picker panel: one button per running app, hidden until asked for.
+        self.app_picker_frame = ctk.CTkFrame(
+            card, fg_color=ui_theme.SURFACE_2, corner_radius=ui_theme.RADIUS_S,
+            border_width=1, border_color=ui_theme.BORDER)
+        self.app_picker_frame.grid(row=19, column=0, sticky="ew", padx=14,
+                                   pady=(4, 0))
+        self.app_picker_frame.grid_columnconfigure(0, weight=1)
+        self.app_picker_frame.grid_remove()
+        self.app_picker_buttons = []
+        self.app_picker_notice_label = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(11), text_color=ui_theme.MUTED)
+        self.app_picker_notice_label.grid(row=20, column=0, sticky="ew",
+                                          padx=14, pady=(4, 0))
+        self.app_picker_notice_label.grid_remove()
+        self.apps_problem_label = self._form_message_label(card, 21)
+
         buttons = ctk.CTkFrame(card, fg_color="transparent")
-        buttons.grid(row=17, column=0, sticky="w", padx=14, pady=(10, 12))
+        buttons.grid(row=22, column=0, sticky="w", padx=14, pady=(10, 12))
         self.form_cancel_button = ctk.CTkButton(
             buttons, text="Cancel", width=80, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -1661,7 +1743,7 @@ class StatusWindow:
         self.form_message_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
             text_color=WARNING)
-        self.form_message_label.grid(row=18, column=0, sticky="ew", padx=14,
+        self.form_message_label.grid(row=23, column=0, sticky="ew", padx=14,
                                      pady=(0, 10))
         if self.hotkey_mode == "type":
             self.recorder_field.grid_remove()
@@ -1697,7 +1779,18 @@ class StatusWindow:
         return settings.Command(phrase=self.phrase_var.get(),
                                 hotkey=self.hotkey_var.get(),
                                 min_confidence=self.confidence_var.get(),
-                                cooldown_sec=cooldown)
+                                cooldown_sec=cooldown,
+                                apps=self._parsed_apps())
+
+    def _parsed_apps(self):
+        """The apps field as a tuple: split on commas, strip, drop empties.
+
+        Invalid and duplicate tokens are KEPT: settings.validate_command /
+        settings.validate_apps must see each one and name it (gate 1 note 4).
+        """
+        self._assert_main_thread()
+        text = self.apps_var.get()
+        return tuple(part.strip() for part in text.split(",") if part.strip())
 
     def _vocabulary_problem(self, phrase):
         """The editor's model check: the SAME rule Listener._known_commands uses."""
@@ -1752,7 +1845,7 @@ class StatusWindow:
         command = self._form_command()
         problems = settings.validate_command(command, others)
         by_field = {"phrase": [], "hotkey": [], "min_confidence": [],
-                    "cooldown_sec": []}
+                    "cooldown_sec": [], "apps": []}
         for problem in problems:
             for name in by_field:
                 prefix = name + ": "
@@ -1786,6 +1879,9 @@ class StatusWindow:
         self._set_field_message(
             self.confidence_problem_label, confidence_problem, "min_confidence",
             help_text=CONFIDENCE_HELP)
+        self._set_field_message(
+            self.apps_problem_label, " ".join(by_field["apps"]), "apps",
+            help_text=APPS_HELP)
         value = self.confidence_var.get()
         self.confidence_value_label.configure(text=f"{round(value * 100)}%")
         note = self._stored_confidence_note(command)
@@ -1865,6 +1961,12 @@ class StatusWindow:
         self._stored_confidence = None
         self.hotkey_mode = "record"
         self._recorder_hint = ""
+        # v3-11: the picker goes back to its closed, quiet state
+        self.app_picker_buttons = []
+        if (self.app_picker_frame is not None
+                and self.app_picker_frame.winfo_exists()):
+            self.app_picker_frame.grid_remove()
+        self._set_picker_notice("")
 
     def add_command_clicked(self):
         """The Add command button: an empty editor card at the top of the list."""
@@ -1879,6 +1981,7 @@ class StatusWindow:
             self.hotkey_var.set("")
             self.confidence_var.set(0.9)
             self.cooldown_var.set("3")
+            self.apps_var.set("")
         finally:
             self._loading_form = False
         self.touched = {}
@@ -1906,6 +2009,7 @@ class StatusWindow:
             self.confidence_var.set(min(1.0, max(0.5,
                                                 command.min_confidence)))
             self.cooldown_var.set(f"{command.cooldown_sec:g}")
+            self.apps_var.set(", ".join(command.apps))
         finally:
             self._loading_form = False
         self.touched = {}
@@ -2015,7 +2119,8 @@ class StatusWindow:
         """Stop/allow typing in the form's text fields while the recorder is armed."""
         state = "normal" if enabled else "disabled"
         for widget in (self.phrase_entry, self.hotkey_entry,
-                       self.cooldown_entry):
+                       self.cooldown_entry, self.apps_entry,
+                       self.pick_app_button):
             if widget is not None and widget.winfo_exists():
                 widget.configure(state=state)
 
@@ -2143,6 +2248,65 @@ class StatusWindow:
             return
         value = round(min(COOLDOWN_MAX, max(0.0, value + delta)), 1)
         self.cooldown_var.set(f"{value:g}")
+
+    def _set_picker_notice(self, text):
+        """The picker's muted line: gridded only while it says something."""
+        label = self.app_picker_notice_label
+        if label is None or not label.winfo_exists():
+            return
+        label.configure(text=text)
+        if text:
+            label.grid()
+        else:
+            label.grid_remove()
+
+    def pick_app_clicked(self):
+        """The Pick running app button: an inline list of the running apps.
+
+        Never a native popup menu (tkinter.Menu.tk_popup posts a visible OS
+        menu and grabs the pointer); the choices are CTkButtons inside the
+        editor card. The names come from `self._list_running_apps`, the
+        injectable seam, so a test never walks the live desktop.
+        """
+        self._assert_main_thread()
+        if (not self.form_open or self.app_picker_frame is None
+                or not self.app_picker_frame.winfo_exists()):
+            return
+        self._clear(self.app_picker_frame)
+        self.app_picker_buttons = []
+        self._set_picker_notice("")
+        try:
+            names = list(self._list_running_apps() or [])
+        except Exception:               # noqa: BLE001 - a broken probe: none
+            names = []
+        names = [name for name in names if isinstance(name, str) and name]
+        if not names:
+            self.app_picker_frame.grid_remove()
+            self._set_picker_notice(NO_RUNNING_APPS)
+            return
+        for row, name in enumerate(names):
+            button = ctk.CTkButton(
+                self.app_picker_frame, text=name, height=26,
+                corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+                hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+                font=ui_theme.font(11),
+                command=lambda chosen=name: self.pick_app(chosen))
+            button.grid(row=row, column=0, sticky="ew", padx=6, pady=2)
+            self.app_picker_buttons.append(button)
+        self.app_picker_frame.grid()
+
+    def pick_app(self, name):
+        """Append one running app to the field; duplicates skip (case-insensitive)."""
+        self._assert_main_thread()
+        if not self.form_open or self.apps_var is None:
+            return
+        current = list(self._parsed_apps())
+        if name.lower() not in {token.lower() for token in current}:
+            self.apps_var.set(", ".join(current + [name]))
+        self._set_picker_notice("")
+        if (self.app_picker_frame is not None
+                and self.app_picker_frame.winfo_exists()):
+            self.app_picker_frame.grid_remove()
 
     def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True):
         """Save + restart on a worker thread: stopping a run may take 2 s.
