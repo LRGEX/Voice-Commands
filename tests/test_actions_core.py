@@ -493,7 +493,7 @@ def test_snapshot_and_history_carry_the_action(tmp_path, model):
         entry = controller.snapshot()["history"][-1]
         assert (entry["action_type"], entry["action_label"]) == ("hotkey", "")
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_test_command_runs_off_thread_without_a_trigger(tmp_path):
@@ -518,7 +518,7 @@ def test_test_command_runs_off_thread_without_a_trigger(tmp_path):
         assert controller.last_trigger is None
         assert controller.action_test_error is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_test_command_reports_a_failure(tmp_path):
@@ -536,4 +536,4 @@ def test_test_command_reports_a_failure(tmp_path):
         assert app_helpers.wait_until(lambda: controller.action_test_error)
         assert "no browser here" in controller.action_test_error
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

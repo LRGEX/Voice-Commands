@@ -70,15 +70,16 @@ def level_events(model, chunks):
 # ---- fixtures (the same shape as tests/test_window.py) --------------------
 
 @pytest.fixture(scope="session")
-def shared_root():
-    return app_helpers.tk_root()
+def shared_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
 def controller(tmp_path, model):
     made = app_helpers.make_controller(tmp_path / "settings.json", model)
     yield made
-    made.exit()
+    app_helpers.close_controller(made)
 
 
 @pytest.fixture
@@ -244,7 +245,7 @@ def test_the_controller_keeps_only_the_latest_level_and_never_notifies(tmp_path,
         assert controller.stop_listener() is True
         assert controller.level is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_an_error_event_clears_the_level(tmp_path, model):
@@ -261,7 +262,7 @@ def test_an_error_event_clears_the_level(tmp_path, model):
         assert app_helpers.wait_until(lambda: controller.state == "error")
         assert controller.level is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_clear_history_empties_only_the_history(tmp_path, model):
@@ -280,7 +281,7 @@ def test_clear_history_empties_only_the_history(tmp_path, model):
         assert controller.last_trigger["phrase"] == PHRASE
         assert controller.state == "listening"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the window's level meter --------------------------------------------
@@ -309,7 +310,7 @@ def test_a_level_event_repaints_nothing(tmp_path, model, windows):
 
         assert renders == [], "a level event repainted the whole window"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_meter_shows_db_and_turns_warn_above_the_threshold(tmp_path, model,
@@ -341,7 +342,7 @@ def test_the_meter_shows_db_and_turns_warn_above_the_threshold(tmp_path, model,
         assert window.level_db_label.cget("text") == window_module.LEVEL_OFF
         assert window.level_bar.get() == 0
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_only_a_visible_activity_tab_polls_the_level(tmp_path, model, windows):
@@ -368,7 +369,7 @@ def test_only_a_visible_activity_tab_polls_the_level(tmp_path, model, windows):
         window.drain()
         assert abs(window.level_bar.get() - 0.4) < 1e-6
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- banners --------------------------------------------------------------
@@ -395,7 +396,7 @@ def test_the_error_banner_offers_try_again_and_it_restarts(tmp_path, model, wind
         assert app_helpers.wait_until(lambda: controller.listening, timeout=10)
         assert drained(window, lambda: window.banner_texts == [])
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_microphone_warning_banner_dismisses_and_returns_on_a_restart(
@@ -427,7 +428,7 @@ def test_the_microphone_warning_banner_dismisses_and_returns_on_a_restart(
         assert snapshot["mic_warning"] is None
         assert snapshot["mic_warning_dismissed"] is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_one_banner_per_skipped_phrase_names_the_unknown_word(tmp_path, model,
@@ -447,7 +448,7 @@ def test_one_banner_per_skipped_phrase_names_the_unknown_word(tmp_path, model,
         assert "zorbnic" in text and "zorbnic clip that" in text
         assert "no command left" in controller.message
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_microphone_card_names_the_device_actually_in_use(tmp_path, model,
@@ -484,7 +485,7 @@ def test_the_microphone_card_names_the_device_actually_in_use(tmp_path, model,
         assert window.header_subtitle.cget("text") == (
             "1 command \u00b7 Windows default mic")
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the Last-trigger card ----------------------------------------------
@@ -532,7 +533,7 @@ def test_a_fired_wav_fills_the_last_trigger_card(tmp_path, model, windows):
         assert window.last_conf_caption.cget("text") == "confidence"
         assert window.last_conf_caption.cget("font").cget("size") == ui_theme.FONT_LABEL
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 @pytest.mark.parametrize("seconds, text", [(2, "just now"), (9, "9 s ago"),

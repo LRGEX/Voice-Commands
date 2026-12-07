@@ -287,9 +287,9 @@ def test_a_saved_name_round_trips_through_the_file(tmp_path):
 # ---- the picker in the window --------------------------------------------
 
 @pytest.fixture(scope="session")
-def mic_root():
-    """ONE withdrawn CTk root for this module (a fresh interpreter per test flakes)."""
-    return app_helpers.tk_root()
+def mic_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -320,7 +320,7 @@ def test_the_picker_lists_the_default_and_every_input_name_once(tmp_path, model,
         assert len(values) == len(set(values))
         assert window.mic_menu.get() == MIC_DEFAULT      # the saved null
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_picker_preselects_the_saved_name(tmp_path, model, windows):
@@ -339,7 +339,7 @@ def test_the_picker_preselects_the_saved_name(tmp_path, model, windows):
         assert window.mic_menu.get() == name
         assert name in window.mic_menu.cget("values")
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_missing_saved_name_shows_not_connected_and_apply_keeps_it(tmp_path, model,
@@ -377,7 +377,7 @@ def test_a_missing_saved_name_shows_not_connected_and_apply_keeps_it(tmp_path, m
         assert written(path)["mic_device"] == saved
         assert window.mic_message == ""                      # a clean apply
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_legacy_index_is_shown_as_a_label_and_apply_keeps_it(tmp_path, model,
@@ -403,7 +403,7 @@ def test_a_legacy_index_is_shown_as_a_label_and_apply_keeps_it(tmp_path, model,
 
         assert written(path)["mic_device"] == 4
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_apply_while_listening_restarts_one_listener_with_that_microphone(tmp_path,
@@ -437,7 +437,7 @@ def test_apply_while_listening_restarts_one_listener_with_that_microphone(tmp_pa
         assert config.mic_device == name
         assert seen_device(config) == index                 # resolved at start
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_missing_microphone_warns_and_the_run_uses_the_default(monkeypatch):
@@ -483,7 +483,7 @@ def test_a_phraseless_warning_reaches_the_status_tab_and_the_tooltip(tmp_path,
         assert controller.snapshot()["warnings"][1] == (
             "discord clip that: ignoring this command")
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, windows,
@@ -543,7 +543,7 @@ def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, wind
         assert controller.listening is True
         assert len(app_helpers.listener_threads()) == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the host API and PortAudio's fixed device list -----------------------
@@ -639,7 +639,7 @@ def test_refresh_stops_the_stream_before_it_reinitializes_portaudio(
         assert controller.listening is True
         assert len(app_helpers.listener_threads()) == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_refresh_terminates_and_reinitializes_portaudio_once(
@@ -675,7 +675,7 @@ def test_refresh_terminates_and_reinitializes_portaudio_once(
         assert counts == {"terminate": 1, "initialize": 1}
         assert window.mic_message == "microphones refreshed"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_refresh_while_paused_never_starts_the_listener(tmp_path, model, windows):
@@ -696,7 +696,7 @@ def test_refresh_while_paused_never_starts_the_listener(tmp_path, model, windows
         assert app_helpers.listener_threads() == []
         assert window.mic_names == input_device_names()
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
@@ -727,7 +727,7 @@ def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
         assert written(path)["mic_device"] == name
         assert window.mic_message == ""        # the old notice is stale
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_microphone_apply_keeps_an_open_command_draft(tmp_path, model, windows):
@@ -754,7 +754,7 @@ def test_a_microphone_apply_keeps_an_open_command_draft(tmp_path, model, windows
         assert window.hotkey_var.get() == "ctrl+shift+k"
         assert written(path)["commands"] == ONE_COMMAND
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the console wrapper, the other consumer of a warning ----------------
@@ -816,7 +816,7 @@ def test_a_pick_of_the_device_in_use_starts_no_apply(tmp_path, model, windows):
         assert path.read_text(encoding="utf-8") == before
         assert window.apply_message == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_pick_while_paused_saves_the_file_and_keeps_it_paused(tmp_path, model,
@@ -842,7 +842,7 @@ def test_a_pick_while_paused_saves_the_file_and_keeps_it_paused(tmp_path, model,
         assert controller.snapshot()["state"] == "paused"
         assert app_helpers.listener_threads() == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_MICERR_REG_failed_mic_save_shows_its_error_on_the_settings_tab(
@@ -886,7 +886,7 @@ def test_MICERR_REG_failed_mic_save_shows_its_error_on_the_settings_tab(
         assert controller.snapshot()["state"] == "paused"
         assert app_helpers.listener_threads() == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_failed_mic_save_while_listening_does_not_restart_the_run(
@@ -930,4 +930,4 @@ def test_a_failed_mic_save_while_listening_does_not_restart_the_run(
         assert len(threads) == 1
         assert threads[0] is running               # never restarted
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

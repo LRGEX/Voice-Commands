@@ -91,9 +91,9 @@ def select_tab(window, index):
 
 
 @pytest.fixture(scope="session")
-def shared_root():
-    """ONE CTk root for this module: never mapped, destroyed with the session."""
-    return app_helpers.tk_root()
+def shared_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -162,7 +162,7 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
                        and window.header_title.cget("text") == "Listening")
         assert window.status_text == controller.status_text
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
     # an error state: the bad title/subtitle, the red V, the switch DISABLED
     bad_path = write_settings(tmp_path / "bad.json", BAD_COMMAND)
@@ -210,7 +210,7 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
         finally:
             tray.stop()
     finally:
-        error_controller.exit()
+        app_helpers.close_controller(error_controller)
 
 
 # ---- the segmented tabs ---------------------------------------------------
@@ -266,7 +266,7 @@ def test_the_segmented_tabs_swap_the_panels_and_count_the_commands(tmp_path, mod
         assert window.current_tab == window_module.COMMANDS_TAB
         assert window.commands_tab.grid_info() != {}
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the design tokens on the real widget tree ----------------------------
@@ -290,7 +290,7 @@ def test_the_segmented_control_starts_on_the_activity_segment(tmp_path, model,
         assert window.tabs.get() == window_module.ACTIVITY_TAB
         assert window.activity_tab.grid_info() != {}
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
@@ -328,7 +328,7 @@ def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
         assert window.theme_selector.cget("corner_radius") == tokens.RADIUS_S
         assert window.add_button.cget("hover_color") == tokens.ACCENT_2
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the theme ------------------------------------------------------------
@@ -361,7 +361,7 @@ def test_the_theme_is_dark_by_default_and_light_is_applied_and_saved(tmp_path, m
         assert editor_helpers.save_form(window, controller) == ""
         assert json.loads(path.read_text(encoding="utf-8"))["theme"] == "light"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_saved_light_theme_is_applied_when_the_settings_load(tmp_path, model,
@@ -383,7 +383,7 @@ def test_a_saved_light_theme_is_applied_when_the_settings_load(tmp_path, model,
         assert window.theme_selector.get() == "Light"
         assert customtkinter.get_appearance_mode() == "Light"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_old_settings_load_as_dark_and_an_invalid_theme_as_dark_plus_one_error(
@@ -441,7 +441,7 @@ def test_a_theme_pick_that_cannot_be_saved_is_put_back_and_reported(tmp_path, mo
         assert path.read_text(encoding="utf-8") == "{ this is not json"
         assert window.apply_running is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the logo -------------------------------------------------------------

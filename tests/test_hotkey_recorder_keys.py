@@ -116,7 +116,7 @@ def make_window(recorder_root, tmp_path, model):
             window._stop_pause_recording()
             window._stop_recording()
             app_helpers.discard_window(window, recorder_root)
-            controller.exit()
+            app_helpers.close_controller(controller)
 
 
 def body_texts(body):

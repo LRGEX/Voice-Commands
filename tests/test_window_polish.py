@@ -32,15 +32,16 @@ write_settings = app_helpers.write_settings
 
 
 @pytest.fixture(scope="session")
-def shared_root():
-    return app_helpers.tk_root()
+def shared_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
 def controller(tmp_path, model):
     made = app_helpers.make_controller(tmp_path / "settings.json", model)
     yield made
-    made.exit()
+    app_helpers.close_controller(made)
 
 
 @pytest.fixture

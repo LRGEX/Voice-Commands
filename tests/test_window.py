@@ -50,13 +50,13 @@ write_settings = app_helpers.write_settings
 def controller(tmp_path, model):
     made = app_helpers.make_controller(tmp_path / "settings.json", model)
     yield made
-    made.exit()
+    app_helpers.close_controller(made)
 
 
 @pytest.fixture(scope="session")
-def shared_root():
-    """ONE CTk root for the session: a fresh Tcl interpreter per test flaked."""
-    return app_helpers.tk_root()
+def shared_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -116,7 +116,7 @@ def test_window_lists_every_command_from_settings(tmp_path, model, windows):
         assert "90% min" in rows[0] and "3 s cooldown" in rows[0]
         assert all(row.strip() for row in rows)
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_window_says_so_before_any_command_is_loaded(controller, windows):
@@ -158,7 +158,7 @@ def test_an_unchanged_recent_list_is_not_rebuilt(tmp_path, model, windows):
 
         assert [id(row["frame"]) for row in window.recent_rows] == first
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_an_idle_drain_reads_no_state(controller, windows):
@@ -206,7 +206,7 @@ def test_a_trigger_shows_the_newest_recent_row_as_fired(tmp_path, model, windows
         assert chip.itemcget("chip_text", "fill") == ui_theme.OK[mode]
         assert row["phrase"].cget("fg") == ui_theme.TEXT[mode]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_cooldown_repeat_shows_as_an_ignored_row(tmp_path, model, windows):
@@ -237,7 +237,7 @@ def test_a_cooldown_repeat_shows_as_an_ignored_row(tmp_path, model, windows):
         assert (rows[1]["chip"].canvas.itemcget("chip_text", "text")
                 == "Pressed Alt+C")
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_only_the_last_twenty_history_entries_are_shown(controller, windows):
@@ -269,7 +269,7 @@ def test_the_banners_are_hidden_until_there_is_something_to_say(tmp_path, model,
         window.drain()
         assert window.banner_texts == []
     finally:
-        empty.exit()
+        app_helpers.close_controller(empty)
 
     unknown = write_settings(tmp_path / "unknown.json", [
         {"phrase": "zorbnic clip that", "hotkey": "alt+c",
@@ -287,7 +287,7 @@ def test_the_banners_are_hidden_until_there_is_something_to_say(tmp_path, model,
         assert any("no command left" in text for text in texts), texts
         assert any(text.startswith("Listening stopped.") for text in texts), texts
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- state agreement and the thread rule (L19) ----------------------------
@@ -310,7 +310,7 @@ def test_status_agrees_after_a_listener_ends_on_its_own(tmp_path, model, windows
         assert "paused (listener ended)" in window.status_text
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_status_agrees_after_an_error(tmp_path, model, windows):
@@ -334,7 +334,7 @@ def test_status_agrees_after_an_error(tmp_path, model, windows):
         assert window.mark_colour == (239, 93, 93, 255)
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_switch_click_returns_at_once_and_follows_the_state(controller, windows,
@@ -388,7 +388,7 @@ def test_the_switch_click_returns_at_once_and_follows_the_state(controller, wind
         assert tray.icon.title == controller.tooltip[:tray_module.TITLE_MAX]
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_switch_follows_a_refused_start(tmp_path, model, windows, monkeypatch):
@@ -434,7 +434,7 @@ def test_the_switch_follows_a_refused_start(tmp_path, model, windows, monkeypatc
     finally:
         controller_module.JOIN_TIMEOUT = real_join_timeout
         app_helpers.release_stuck(controller)
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_worker_thread_requests_only_queue(tmp_path, model, windows):
@@ -483,7 +483,7 @@ def test_worker_thread_requests_only_queue(tmp_path, model, windows):
         assert window.listening_switch.get() == 1
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- close hides, exit ends everything ------------------------------------
@@ -517,7 +517,7 @@ def test_the_close_button_hides_the_window_and_keeps_listening(controller, windo
         window.root.wm_geometry(saved_geometry)
         window.root.attributes("-alpha", 0.0)
         window.root.withdraw()
-    controller.exit()
+    app_helpers.close_controller(controller)
 
 
 def test_the_exit_request_ends_every_thread_and_destroys_the_root(controller, windows):
@@ -574,7 +574,7 @@ def test_the_switch_reason_names_another_copy(autostart_test_key, tmp_path, mode
         assert "points at another copy" in text
         assert other in text
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_failed_write_shows_why_next_to_the_switch(autostart_test_key, tmp_path,
@@ -608,7 +608,7 @@ def test_a_failed_write_shows_why_next_to_the_switch(autostart_test_key, tmp_pat
         assert "access denied" in window.autostart_reason_label.cget("text")
         assert window.autostart_switch.get() == 0, "the switch follows the registry"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the App section: Start with Windows ----------------------------------
@@ -689,7 +689,7 @@ def test_the_autostart_switch_follows_the_registry_both_ways(
         assert app_helpers.wait_until(off, timeout=5), "the switch never followed"
         assert controller.snapshot()["autostart_message"] is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_tray_side_toggle_shows_in_the_window_switch(
@@ -730,7 +730,7 @@ def test_a_tray_side_toggle_shows_in_the_window_switch(
                                     key_path=autostart_test_key) is True
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_autostart_switch_is_disabled_from_source(controller, windows):

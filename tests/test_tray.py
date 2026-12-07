@@ -19,7 +19,7 @@ IMAGES = tray_module.IMAGES
 def controller(tmp_path, model):
     made = app_helpers.make_controller(tmp_path / "settings.json", model)
     yield made
-    made.exit()
+    app_helpers.close_controller(made)
 
 
 @pytest.fixture
@@ -173,7 +173,7 @@ def test_tray_follows_a_listener_that_ends_on_its_own(tmp_path, model):
     finally:
         if tray is not None:
             tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_stop_without_run_is_safe(controller):

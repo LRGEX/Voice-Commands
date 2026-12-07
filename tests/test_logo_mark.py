@@ -36,8 +36,9 @@ def assert_body(pixel, colour, tolerance=3):
 
 
 @pytest.fixture(scope="session")
-def shared_root():
-    return app_helpers.tk_root()
+def shared_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -58,7 +59,7 @@ def animating(monkeypatch, tmp_path, model, windows):
     try:
         yield window, controller, window_module
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def widget_texts(widget):
@@ -673,7 +674,7 @@ def test_a_vanished_logo_does_not_break_the_about_card(tmp_path, model,
             assert window.about_logo_label is None
             assert window.about_developer_image is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- shipping the two PNGs ------------------------------------------------

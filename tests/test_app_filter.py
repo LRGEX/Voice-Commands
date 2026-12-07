@@ -394,7 +394,7 @@ def test_snapshot_commands_carry_the_apps_filter(tmp_path, model):
         assert [row["phrase"] for row in rows] == [PHRASE]
         assert rows[0]["apps"] == ("Wow.exe",)
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_wrong_app_event_stays_silent_in_recent_and_plays_no_click(
@@ -434,7 +434,7 @@ def test_a_wrong_app_event_stays_silent_in_recent_and_plays_no_click(
                 for entry in controller.snapshot()["history"]] == [
             "ignored: cooldown", "fired"]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_changing_only_apps_restarts_the_listener(tmp_path, model):
@@ -473,4 +473,4 @@ def test_changing_only_apps_restarts_the_listener(tmp_path, model):
         assert len(starts) == 2, "an apps-only change did not restart the listener"
         assert starts[1].commands[0].apps == ("Wow.exe",)
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

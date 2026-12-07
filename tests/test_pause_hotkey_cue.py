@@ -149,7 +149,7 @@ def test_V3_14_PAUSE_CUE_REG_the_hotkey_plays_a_falling_then_rising_cue(
                 f"resume played {player.calls!r}")
         assert player.threads == ["vcv-sound", "vcv-sound"]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_switch_off_plays_no_pause_or_resume_cue(tmp_path, model):
@@ -168,7 +168,7 @@ def test_the_switch_off_plays_no_pause_or_resume_cue(tmp_path, model):
         assert app_helpers.wait_until(lambda: controller.listening)
         assert player.calls == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_rising_and_falling_wavs_are_distinct_150_ms_cues():

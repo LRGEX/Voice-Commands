@@ -63,8 +63,9 @@ def wait_for_status(controller, status, timeout=HISTORY_WAIT):
 
 
 @pytest.fixture(scope="session")
-def cards_root():
-    return app_helpers.tk_root()
+def cards_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -101,7 +102,7 @@ def test_the_cards_show_the_phrase_keycaps_and_meta(tmp_path, model, windows):
         assert first["delete"].cget("state") == "normal"
         assert window.delete_reason_label.cget("text") == ""
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_an_unknown_word_gets_the_warn_outline_and_the_skip_line(tmp_path, model,
@@ -126,7 +127,7 @@ def test_an_unknown_word_gets_the_warn_outline_and_the_skip_line(tmp_path, model
         # the SAME phrase in the activity banner rule, one wording
         assert window_module.SKIPPED_PREFIX in card["warn"].cget("text")
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_last_command_cannot_be_deleted_and_the_reason_is_shown(tmp_path,
@@ -148,7 +149,7 @@ def test_the_last_command_cannot_be_deleted_and_the_reason_is_shown(tmp_path,
         assert window.pending_delete is None
         assert written(path)["commands"] == ONE_COMMAND
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_delete_asks_inline_keep_restores_and_delete_removes(tmp_path, model,
@@ -192,7 +193,7 @@ def test_delete_asks_inline_keep_restores_and_delete_removes(tmp_path, model,
         assert len(app_helpers.listener_threads()) == 1
         assert controller.command_count == 1
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_add_opens_the_editor_card_at_the_top_and_add_is_disabled(tmp_path, model,
@@ -227,7 +228,7 @@ def test_add_opens_the_editor_card_at_the_top_and_add_is_disabled(tmp_path, mode
         assert app_helpers.wait_until(lambda: sender.calls == ["ctrl+f2"],
                                       timeout=HISTORY_WAIT), sender.calls
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_edit_takes_the_cards_place_and_keeps_the_order(tmp_path, model, windows):
@@ -252,7 +253,7 @@ def test_edit_takes_the_cards_place_and_keeps_the_order(tmp_path, model, windows
         assert [row["command"].phrase for row in window.editor_rows] == [
             PHRASE, "the weather is nice today"]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_the_card_phrase_is_truncated_only_past_the_cards_width(tmp_path, model,
@@ -281,7 +282,7 @@ def test_the_card_phrase_is_truncated_only_past_the_cards_width(tmp_path, model,
         shown = window.editor_rows[2]["phrase"].cget("text")
         assert shown == "\u201c" + long_phrase[:limit - 1] + "\u2026\u201d"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the slider and the stepper -----------------------------------------
@@ -333,7 +334,7 @@ def test_the_slider_and_stepper_hold_the_designs_bounds(tmp_path, model, windows
         window.hotkey_var.set("alt+m")
         assert window.form_save_button.cget("state") == "normal"
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_stored_cooldown_above_the_cap_is_an_error_on_open(tmp_path, model,
@@ -369,7 +370,7 @@ def test_a_stored_cooldown_above_the_cap_is_an_error_on_open(tmp_path, model,
         assert window.form_save_button.cget("state") == "normal"
         assert written(path)["commands"][0]["cooldown_sec"] == 90
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_stored_confidence_below_half_is_raised_with_a_warning(tmp_path, model,
@@ -403,4 +404,4 @@ def test_a_stored_confidence_below_half_is_raised_with_a_warning(tmp_path, model
         assert app_helpers.wait_until(lambda: sender.calls == ["alt+c"],
                                       timeout=HISTORY_WAIT), sender.calls
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)

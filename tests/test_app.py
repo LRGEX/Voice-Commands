@@ -33,7 +33,7 @@ def test_toggle_10_cycles_ITEM04_REG_one_listener_thread(tmp_path, model):
             assert dead, f"cycle {cycle}: the listener thread outlived the pause"
             assert controller.listening is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
     assert app_helpers.listener_threads() == []
     assert app_helpers.dispatcher_threads() == []

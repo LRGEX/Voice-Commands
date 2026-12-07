@@ -101,9 +101,12 @@ def test_V2_04_SOUND_REG_a_fired_wav_calls_the_player_once(tmp_path, model):
                                       timeout=10)
         assert app_helpers.wait_until(lambda: bool(player.calls), timeout=5), (
             "the fired command played no click")
-        time.sleep(0.2)                        # room for a second, wrong, click
+        # The fixture WAV ends in EOF, so the run is over once it stops: a
+        # second, wrong, click would already have been queued by then.
+        assert app_helpers.wait_until(lambda: not controller.listening,
+                                      timeout=10)
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
     assert player.calls == ["vcv-sound"]
     assert controller.sound_on_trigger is True
@@ -118,10 +121,11 @@ def test_the_switch_off_plays_nothing(tmp_path, model):
         assert controller.start_listener() is True
         assert app_helpers.wait_until(lambda: controller.last_trigger is not None,
                                       timeout=10)
-        time.sleep(0.3)
+        assert app_helpers.wait_until(lambda: not controller.listening,
+                                      timeout=10)
         assert player.calls == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_cooldown_repeat_plays_nothing_extra(tmp_path, model):
@@ -136,10 +140,11 @@ def test_a_cooldown_repeat_plays_nothing_extra(tmp_path, model):
         outcomes = [entry["outcome"] for entry in controller.history]
         assert outcomes[0] == "fired"
         assert outcomes[1].startswith("ignored")
-        time.sleep(0.3)
+        assert app_helpers.wait_until(lambda: not controller.listening,
+                                      timeout=10)
         assert player.calls == ["vcv-sound"]
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_an_ignored_event_plays_nothing(tmp_path, model):
@@ -154,11 +159,12 @@ def test_an_ignored_event_plays_nothing(tmp_path, model):
                                "hotkey": "alt+c", "confidence": 0.4,
                                "reason": "low-confidence"})
         assert app_helpers.wait_until(lambda: len(controller.history) == 1)
-        time.sleep(0.2)
+        assert app_helpers.wait_until(lambda: not controller.listening,
+                                      timeout=10)
         assert controller.history[0]["outcome"].startswith("ignored")
         assert player.calls == []
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_blocked_player_does_not_delay_the_next_recognition(tmp_path, model):
@@ -191,7 +197,7 @@ def test_a_blocked_player_does_not_delay_the_next_recognition(tmp_path, model):
         assert player.calls == ["vcv-sound"]
     finally:
         release.set()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_player_error_is_logged_once_and_never_breaks_the_dispatch(
@@ -218,7 +224,7 @@ def test_a_player_error_is_logged_once_and_never_breaks_the_dispatch(
                         if line.startswith("sound: ")]
         assert len(sound_errors) == 1, controller.errors
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the WAV itself ------------------------------------------------------

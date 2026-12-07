@@ -277,8 +277,9 @@ def make_quiet_controller(settings_path, model):
 
 
 @pytest.fixture(scope="session")
-def meter_root():
-    return app_helpers.tk_root()
+def meter_root(shared_root):
+    """Alias of the ONE Tk root the whole session shares (tests/conftest.py)."""
+    return shared_root
 
 
 @pytest.fixture
@@ -289,7 +290,7 @@ def meter(tmp_path, model, meter_root):
         yield window, controller
     finally:
         app_helpers.discard_window(window, meter_root)
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 @pytest.mark.parametrize("render_name,bar_name", (

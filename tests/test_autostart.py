@@ -254,7 +254,7 @@ def test_the_tray_item_follows_the_registry_both_ways(autostart_test_key, tmp_pa
         assert autostart.read_value(autostart_test_key) is None
     finally:
         tray.stop()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_a_failed_write_says_why_and_clears_on_the_next_success(
@@ -283,7 +283,7 @@ def test_a_failed_write_says_why_and_clears_on_the_next_success(
         assert (ok, message) == (True, None)
         assert controller.snapshot()["autostart_problem"] is None
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the controller's one status line (N3) --------------------------------
@@ -313,7 +313,7 @@ def test_the_migration_line_survives_a_listener_restart(autostart_test_key, tmp_
         assert snapshot["autostart_message"] == message
     finally:
         controller.stop_listener()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 # ---- the conftest guard (N4) ---------------------------------------------

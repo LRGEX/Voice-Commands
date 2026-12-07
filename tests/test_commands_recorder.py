@@ -85,7 +85,7 @@ def recorder(recorder_root, tmp_path, model):
         yield window, recorder_root
     finally:
         app_helpers.discard_window(window, recorder_root)
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def arm(window):

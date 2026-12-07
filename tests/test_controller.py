@@ -23,7 +23,7 @@ NEVER = app_helpers.never_ending_audio
 def controller(tmp_path, model):
     made = app_helpers.make_controller(tmp_path / "settings.json", model)
     yield made
-    made.exit()
+    app_helpers.close_controller(made)
 
 
 def test_toggle_on_listens_and_toggle_off_pauses(controller):
@@ -60,7 +60,7 @@ def test_trigger_event_reaches_the_tooltip(tmp_path, model):
         assert controller.state == "listening"
         assert "last: discord clip that 1.00" in controller.tooltip
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_error_event_sets_the_error_state(tmp_path, model):
@@ -78,7 +78,7 @@ def test_error_event_sets_the_error_state(tmp_path, model):
         assert controller.tooltip.startswith("Voice Commands \u2014 error: ")
         assert controller.listening is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_listener_ending_alone_pauses_but_keeps_an_error(tmp_path, model):
@@ -99,7 +99,7 @@ def test_listener_ending_alone_pauses_but_keeps_an_error(tmp_path, model):
         assert controller.message == "listener ended"
         assert "paused (listener ended)" in controller.tooltip
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_unknown_word_warning_reaches_the_tooltip(tmp_path, model):
@@ -125,7 +125,7 @@ def test_unknown_word_warning_reaches_the_tooltip(tmp_path, model):
             and controller.command_count == 1)
         assert "zorbulon" in controller.tooltip
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_settings_error_is_shown_not_raised(tmp_path, model):
@@ -139,7 +139,7 @@ def test_settings_error_is_shown_not_raised(tmp_path, model):
         assert "settings.json" in controller.tooltip
         assert controller.errors[0] in controller.tooltip
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_subscriber_that_raises_is_recorded_and_the_dispatcher_lives(controller):
@@ -223,7 +223,7 @@ def test_a_run_that_ends_after_an_error_keeps_the_error(tmp_path):
         assert controller.status_text == "error: audio device lost"
         assert controller.listening is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 def test_stopping_a_run_that_reported_an_error_keeps_the_error(tmp_path):
@@ -251,7 +251,7 @@ def test_stopping_a_run_that_reported_an_error_keeps_the_error(tmp_path):
         assert controller.status_text == "error: audio device lost"
         assert controller.listening is False
     finally:
-        controller.exit()
+        app_helpers.close_controller(controller)
 
 
 class _StuckListener:
@@ -295,7 +295,7 @@ def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path, monkeypatc
     finally:
         controller_module.JOIN_TIMEOUT = real_join_timeout
         release.set()
-        controller.exit()
+        app_helpers.close_controller(controller)
 
     assert app_helpers.listener_threads() == []
     assert app_helpers.dispatcher_threads() == []
