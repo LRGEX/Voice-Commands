@@ -1,0 +1,1 @@
+{"ts":"2026-12-07T22:37:19.935Z","gate":1,"nn":"02","backend":"agy","effort":"default","tier":1,"risk":null,"hard":false,"model":"gemini-4-neon-medium","decision":"APPROVE","thinking_tokens":4490,"tokens":54523,"cost_usd":null,"input_tokens":48872,"output_tokens":5651,"cache_read_tokens":130104,"cache_creation_tokens":null,"duration_ms":61399,"num_turns":1}
