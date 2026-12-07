@@ -104,6 +104,23 @@ def no_real_action(monkeypatch):
     assert guard["touched"] == [], f"real action used: {guard['touched']}"
 
 
+@pytest.fixture(autouse=True)
+def no_real_filedialog(monkeypatch):
+    """A test may never open a real OS file dialog (v3-16, F117/L42).
+
+    The launch-action Browse button resolves `tkinter.filedialog.askopenfilename`
+    in its handler, and every test injects the `browse_executable` seam; this is
+    the safety net for the one that forgets (stdlib tkinter/filedialog.py,
+    https://docs.python.org/3/library/dialog.html#tkinter.filedialog.askopenfilename).
+    """
+    import tkinter.filedialog
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("tests must inject the browse_executable seam")
+
+    monkeypatch.setattr(tkinter.filedialog, "askopenfilename", forbidden)
+
+
 TCL_INIT_ATTEMPTS = 5
 TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_init
 
