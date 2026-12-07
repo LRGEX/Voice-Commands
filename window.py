@@ -96,6 +96,7 @@ import sys
 import threading
 import time
 import tkinter
+import tkinter.filedialog
 
 import customtkinter as ctk
 import keyboard
@@ -104,6 +105,7 @@ from customtkinter.windows.widgets.appearance_mode.appearance_mode_tracker impor
 from PIL import Image, ImageTk
 from customtkinter.windows.widgets.scaling.scaling_tracker import ScalingTracker
 
+import actions
 import autostart
 import icons
 import settings
@@ -175,6 +177,28 @@ PAUSE_RECORDER_ARMED = "Press keys\u2026"
 TYPE_INSTEAD = "Type it instead"
 RECORD_INSTEAD = "Record it instead"
 CLEAR_HOTKEY = "Clear"
+# v3-16: the editor's Action type selector, one human label per action type.
+ACTION_TYPE_LABELS = {
+    actions.ACTION_HOTKEY: "Hotkey",
+    actions.ACTION_MEDIA: "Media key",
+    actions.ACTION_TYPE: "Type text",
+    actions.ACTION_LAUNCH: "Launch app",
+    actions.ACTION_URL: "Open URL",
+}
+ACTION_TYPE_VALUES = {label: value
+                      for value, label in ACTION_TYPE_LABELS.items()}
+ACTION_TYPE_CHOICES = tuple(ACTION_TYPE_LABELS.values())
+MEDIA_VALUES = {label: value for value, label in actions.MEDIA_LABELS.items()}
+MEDIA_CHOICES = tuple(actions.MEDIA_LABELS.values())
+ACTION_TYPE_FIELD_LABEL = "Action type"
+BROWSE_EXECUTABLE = "Browse\u2026"
+ACTION_ARGS_FIELD_LABEL = "Arguments (optional)"
+ACTION_HELP = "What this command runs"
+MEDIA_FIELD_LABEL = "Media key"
+TEXT_FIELD_LABEL = "Text to type"
+PATH_FIELD_LABEL = "Executable"
+URL_FIELD_LABEL = "URL"
+TEST_BUTTON = "Test"
 STORED_CONFIDENCE = "Stored {stored}% raised to 50% on save"
 COMMANDS_FOOTER = ("Say the phrase exactly. Anything else, in any language, is "
                    "ignored.")
@@ -396,7 +420,8 @@ class StatusWindow:
     """The one window of the app, for one AppController."""
 
     def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS,
-                 open_settings=None, list_running_apps=None):
+                 open_settings=None, list_running_apps=None,
+                 browse_executable=None):
         self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self._assert_main_thread()
         self.controller = controller
@@ -413,6 +438,10 @@ class StatusWindow:
         self._list_running_apps = (foreground_app.running_app_names
                                    if list_running_apps is None
                                    else list_running_apps)
+        # v3-16: the launch Browse button's file dialog. Resolved to the real
+        # `tkinter.filedialog.askopenfilename` in the click handler (L67), so a
+        # test injects its own and no test can open an OS dialog.
+        self._browse_executable = browse_executable
         self.requests = queue.Queue()   # written from any thread, read by drain()
         # The Activity tab (v2-02): the banners on show, the Recent rows (built
         # once, then UPDATED in place), and the last trigger the card shows.
@@ -422,7 +451,7 @@ class StatusWindow:
         self._recent_appearance_callback = None
         self.recent_rows = []
         self.keys_frame = None
-        self._keys_hotkey = None
+        self._keys_hotkey = None        # (action_type, hotkey, action_label)
         self._last_trigger = None
         # The Commands tab (v1-01a): one dict per row, the inline form's state.
         self.tabs = None
@@ -448,6 +477,23 @@ class StatusWindow:
         self.app_picker_buttons = []
         self.apps_problem_label = None
         self.app_picker_notice_label = None
+        # v3-16: the Action type selector and its per-type panels (built per
+        # open, reset on rebuild) plus the controller's Test failure notice.
+        self.action_type_menu = None
+        self.action_type_var = None
+        self.hotkey_panel = None
+        self.action_panels = {}
+        self.media_key_menu = None
+        self.media_key_var = None
+        self.action_text_entry = None
+        self.action_path_entry = None
+        self.action_browse_button = None
+        self.action_args_entry = None
+        self.action_url_entry = None
+        self.action_value_var = None
+        self.action_args_var = None
+        self.action_problem_label = None
+        self.action_test_message = ""
         self.hotkey_mode = "record"     # "record" (keycaps) or "type" (entry)
         self.touched = {}               # field -> the user changed it
         self._stored_confidence = None  # the edited command's stored value
@@ -1020,6 +1066,14 @@ class StatusWindow:
         self.cooldown_var = tkinter.StringVar(master=self.root)
         self.apps_var = tkinter.StringVar(master=self.root)
         self.confidence_var = tkinter.DoubleVar(master=self.root)
+        # v3-16: the Action type selector and the per-type input values. The
+        # media menu's label IS the selection; `_form_command` maps it back.
+        self.action_type_var = tkinter.StringVar(
+            master=self.root, value=ACTION_TYPE_LABELS[actions.ACTION_HOTKEY])
+        self.media_key_var = tkinter.StringVar(
+            master=self.root, value=actions.MEDIA_LABELS["play_pause"])
+        self.action_value_var = tkinter.StringVar(master=self.root)
+        self.action_args_var = tkinter.StringVar(master=self.root)
         # The slider works in whole percent (design 50-100 %) and this variable
         # is its ONLY input: CTkSlider.set() writes the variable but never calls
         # command= (ctk_slider.py:372-402, L23), so the % label reads the trace.
@@ -1033,6 +1087,13 @@ class StatusWindow:
             "write", lambda *args: self._field_changed("cooldown_sec"))
         self.apps_var.trace_add(
             "write", lambda *args: self._field_changed("apps"))
+        self.action_type_var.trace_add("write", self._action_type_changed)
+        self.media_key_var.trace_add(
+            "write", lambda *args: self._field_changed("action_value"))
+        self.action_value_var.trace_add(
+            "write", lambda *args: self._field_changed("action_value"))
+        self.action_args_var.trace_add(
+            "write", lambda *args: self._field_changed("action_args"))
         self.confidence_var.trace_add("write", self._confidence_changed)
         self.confidence_pct_var.trace_add("write", self._confidence_pct_changed)
 
@@ -1493,6 +1554,7 @@ class StatusWindow:
         recreates the entry it is in.
         """
         self._assert_main_thread()
+        self._adopt_action_test_error()
         if state["errors"] and self.form_open:
             self._close_form()                 # never edit over a broken file
         model = self.controller.model
@@ -1516,6 +1578,17 @@ class StatusWindow:
         self.app_picker_buttons = []
         self.apps_problem_label = None
         self.app_picker_notice_label = None
+        # v3-16: the action selector's widgets die with the card.
+        self.action_type_menu = None
+        self.hotkey_panel = None
+        self.action_panels = {}
+        self.media_key_menu = None
+        self.action_text_entry = None
+        self.action_path_entry = None
+        self.action_browse_button = None
+        self.action_args_entry = None
+        self.action_url_entry = None
+        self.action_problem_label = None
         commands = state["commands"]
         broken = bool(state["errors"])
         last_one = len(commands) <= 1
@@ -1536,15 +1609,7 @@ class StatusWindow:
             else "normal")
         self.delete_reason_label.configure(
             text=DELETE_LAST_REASON if last_one and not broken else "")
-        lines = list(state["errors"])
-        if broken:
-            lines.append(SETTINGS_BROKEN)
-        elif self.apply_message:
-            lines.append(self.apply_message)
-        notice = "\n".join(lines)
-        if notice != self.editor_notice:
-            self.editor_notice = notice
-            self.editor_notice_label.configure(text=notice)
+        self._paint_editor_notice()
         if self.form_open:
             self._update_form()
 
@@ -1570,7 +1635,16 @@ class StatusWindow:
                   pady=(5, 10) if not skipped and not command.apps
                   else (5, 2))
         keys = widgets.keycaps(meta, command.hotkey)
-        keys.grid(row=0, column=0)
+        action_badge = None
+        if command.action_type == actions.ACTION_HOTKEY:
+            keys.grid(row=0, column=0)
+        else:
+            # v3-16: a non-hotkey action has no keycaps; a styled badge says
+            # what it does (the empty keycap frame stays for CARD_KEYS).
+            action_badge = ctk.CTkLabel(
+                meta, text=actions.action_summary(command), anchor="w",
+                font=ui_theme.font(11, "bold"), text_color=ui_theme.ACCENT)
+            action_badge.grid(row=0, column=0)
         column = 1
         confidence_label = None
         cooldown_label = None
@@ -1611,37 +1685,39 @@ class StatusWindow:
                  "apps": apps_label,
                  "confidence": confidence_label,
                  "cooldown": cooldown_label,
+                 "action": action_badge, "test_button": None,
                  "confirm": None, "confirm_delete": None, "confirm_keep": None}
-        actions = ctk.CTkFrame(card, fg_color="transparent")
-        actions.grid(row=0, column=1, rowspan=4, sticky="ne", padx=8, pady=8)
+        actions_row = ctk.CTkFrame(card, fg_color="transparent")
+        actions_row.grid(row=0, column=1, rowspan=4, sticky="ne", padx=8,
+                         pady=8)
         if self.pending_delete == index and not broken and not last_one:
-            entry["confirm"] = ctk.CTkLabel(actions, text="Delete?",
+            entry["confirm"] = ctk.CTkLabel(actions_row, text="Delete?",
                                             font=ui_theme.font(11),
                                             text_color=ui_theme.MUTED)
             entry["confirm"].grid(row=0, column=0, padx=(0, 4))
             entry["confirm_delete"] = ctk.CTkButton(
-                actions, text="Delete", width=58, height=24,
+                actions_row, text="Delete", width=58, height=24,
                 corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.BAD,
                 hover_color=ui_theme.BAD, text_color="#ffffff",
                 font=ui_theme.font(11, "bold"),
                 command=self.confirm_delete_clicked)
             entry["confirm_delete"].grid(row=0, column=1, padx=2)
             entry["confirm_keep"] = ctk.CTkButton(
-                actions, text="Keep", width=52, height=24,
+                actions_row, text="Keep", width=52, height=24,
                 corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
                 hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
                 font=ui_theme.font(11), command=self.cancel_delete_clicked)
             entry["confirm_keep"].grid(row=0, column=2, padx=2)
         else:
             entry["edit"] = ctk.CTkButton(
-                actions, text="\u270e", width=30, height=30,
+                actions_row, text="\u270e", width=30, height=30,
                 corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
                 hover_color=ui_theme.SURFACE_3, text_color=ui_theme.MUTED,
                 font=ui_theme.font(14),
                 command=lambda i=index: self.edit_command_clicked(i))
             entry["edit"].grid(row=0, column=0, padx=2)
             entry["delete"] = ctk.CTkButton(
-                actions, text="\U0001f5d1", width=30, height=30,
+                actions_row, text="\U0001f5d1", width=30, height=30,
                 corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
                 # design .icon-btn.del:hover is the bad token; CTk recolours the
                 # background on hover, not the text, so the tint carries it.
@@ -1649,6 +1725,15 @@ class StatusWindow:
                 font=ui_theme.font(13),
                 command=lambda i=index: self.delete_command_clicked(i))
             entry["delete"].grid(row=0, column=1, padx=2)
+            entry["test_button"] = ctk.CTkButton(
+                actions_row, text=TEST_BUTTON, width=48, height=30,
+                corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
+                hover_color=ui_theme.SURFACE_3, text_color=ui_theme.MUTED,
+                font=ui_theme.font(11),
+                command=lambda i=index: self.test_command_clicked(i))
+            entry["test_button"].grid(row=0, column=2, padx=(6, 2))
+            entry["test_button"].configure(
+                state="disabled" if broken else "normal")
             state = "disabled" if broken or last_one else "normal"
             entry["edit"].configure(state="disabled" if broken else "normal")
             entry["delete"].configure(state=state)
@@ -1684,8 +1769,29 @@ class StatusWindow:
                                pady=(4, 0))
         self.phrase_problem_label = self._form_message_label(card, 3)
 
-        hotkey_head = ctk.CTkFrame(card, fg_color="transparent")
-        hotkey_head.grid(row=4, column=0, sticky="ew", padx=14, pady=(10, 0))
+        # v3-16: the Action type selector. Its variable swaps the input panel
+        # with grid_remove()/grid() (L64): one panel per type, never a rebuild.
+        action_head = ctk.CTkFrame(card, fg_color="transparent")
+        action_head.grid(row=4, column=0, sticky="ew", padx=14, pady=(10, 0))
+        action_head.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(action_head, text=ACTION_TYPE_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w")
+        self.action_type_menu = ctk.CTkOptionMenu(
+            action_head, values=list(ACTION_TYPE_CHOICES), width=130, height=28,
+            variable=self.action_type_var,
+            fg_color=ui_theme.SURFACE_2, button_color=ui_theme.SURFACE_3,
+            button_hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            dropdown_fg_color=ui_theme.SURFACE_2,
+            dropdown_hover_color=ui_theme.SURFACE_3,
+            dropdown_text_color=ui_theme.TEXT, font=ui_theme.font(11))
+        self.action_type_menu.grid(row=0, column=1, sticky="e")
+
+        self.hotkey_panel = ctk.CTkFrame(card, fg_color="transparent")
+        self.hotkey_panel.grid(row=5, column=0, sticky="ew")
+        self.hotkey_panel.grid_columnconfigure(0, weight=1)
+        hotkey_head = ctk.CTkFrame(self.hotkey_panel, fg_color="transparent")
+        hotkey_head.grid(row=0, column=0, sticky="ew", padx=14, pady=(10, 0))
         hotkey_head.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(hotkey_head, text="Hotkey", anchor="w",
                      font=ui_theme.font(12),
@@ -1701,10 +1807,10 @@ class StatusWindow:
         # The recorder field is a frame with a click binding, not a text widget:
         # keys pressed while it is armed must never reach an entry.
         self.recorder_field = ctk.CTkFrame(
-            card, height=34, fg_color=ui_theme.SURFACE_2,
+            self.hotkey_panel, height=34, fg_color=ui_theme.SURFACE_2,
             corner_radius=ui_theme.RADIUS_S, border_width=1,
             border_color=ui_theme.BORDER)
-        self.recorder_field.grid(row=5, column=0, sticky="ew", padx=14,
+        self.recorder_field.grid(row=1, column=0, sticky="ew", padx=14,
                                  pady=(4, 0))
         self.recorder_field.grid_propagate(False)
         self.recorder_field.grid_columnconfigure(0, weight=1)
@@ -1714,26 +1820,114 @@ class StatusWindow:
         self._bind_recorder_clicks(self.recorder_field)
 
         self.hotkey_entry = ctk.CTkEntry(
-            card, textvariable=self.hotkey_var, height=34,
+            self.hotkey_panel, textvariable=self.hotkey_var, height=34,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
-        self.hotkey_entry.grid(row=6, column=0, sticky="ew", padx=14,
+        self.hotkey_entry.grid(row=2, column=0, sticky="ew", padx=14,
                                pady=(4, 0))
         self.recorder_hint_label = ctk.CTkLabel(
-            card, text="", anchor="w", justify="left", wraplength=380,
-            font=ui_theme.font(11), text_color=ui_theme.WARN)
-        self.recorder_hint_label.grid(row=7, column=0, sticky="ew", padx=14,
+            self.hotkey_panel, text="", anchor="w", justify="left",
+            wraplength=380, font=ui_theme.font(11), text_color=ui_theme.WARN)
+        self.recorder_hint_label.grid(row=3, column=0, sticky="ew", padx=14,
                                       pady=(4, 0))
-        self.hotkey_problem_label = self._form_message_label(card, 8)
+        self.hotkey_problem_label = self._form_message_label(self.hotkey_panel,
+                                                            4)
         self.type_instead_button = ctk.CTkButton(
-            card, text=TYPE_INSTEAD, width=90, height=18, fg_color="transparent",
-            hover_color=ui_theme.SURFACE_2, text_color=ui_theme.MUTED,
-            font=ui_theme.font(11), command=self.type_instead_clicked)
-        self.type_instead_button.grid(row=9, column=0, sticky="w", padx=14,
+            self.hotkey_panel, text=TYPE_INSTEAD, width=90, height=18,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.MUTED, font=ui_theme.font(11),
+            command=self.type_instead_clicked)
+        self.type_instead_button.grid(row=5, column=0, sticky="w", padx=14,
                                       pady=(2, 0))
 
+        # One panel per non-hotkey type; _paint_action_panel shows exactly one.
+        self.action_panels = {}
+        media_panel = ctk.CTkFrame(card, fg_color="transparent")
+        media_panel.grid(row=6, column=0, sticky="ew")
+        media_panel.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(media_panel, text=MEDIA_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w",
+                                                     padx=14, pady=(10, 0))
+        self.media_key_menu = ctk.CTkOptionMenu(
+            media_panel, values=list(MEDIA_CHOICES), width=160, height=30,
+            variable=self.media_key_var,
+            fg_color=ui_theme.SURFACE_2, button_color=ui_theme.SURFACE_3,
+            button_hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            dropdown_fg_color=ui_theme.SURFACE_2,
+            dropdown_hover_color=ui_theme.SURFACE_3,
+            dropdown_text_color=ui_theme.TEXT, font=ui_theme.font(11))
+        self.media_key_menu.grid(row=1, column=0, sticky="w", padx=14,
+                                 pady=(4, 0))
+        self.action_panels[actions.ACTION_MEDIA] = media_panel
+
+        type_panel = ctk.CTkFrame(card, fg_color="transparent")
+        type_panel.grid(row=7, column=0, sticky="ew")
+        type_panel.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(type_panel, text=TEXT_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w",
+                                                     padx=14, pady=(10, 0))
+        self.action_text_entry = ctk.CTkEntry(
+            type_panel, textvariable=self.action_value_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.action_text_entry.grid(row=1, column=0, sticky="ew", padx=14,
+                                    pady=(4, 0))
+        self.action_panels[actions.ACTION_TYPE] = type_panel
+
+        launch_panel = ctk.CTkFrame(card, fg_color="transparent")
+        launch_panel.grid(row=8, column=0, sticky="ew")
+        launch_panel.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(launch_panel, text=PATH_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w",
+                                                     padx=14, pady=(10, 0))
+        path_row = ctk.CTkFrame(launch_panel, fg_color="transparent")
+        path_row.grid(row=1, column=0, sticky="ew", padx=14, pady=(4, 0))
+        path_row.grid_columnconfigure(0, weight=1)
+        self.action_path_entry = ctk.CTkEntry(
+            path_row, textvariable=self.action_value_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.action_path_entry.grid(row=0, column=0, sticky="ew")
+        self.action_browse_button = ctk.CTkButton(
+            path_row, text=BROWSE_EXECUTABLE, width=84, height=30,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
+            hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
+            font=ui_theme.font(11), command=self.action_browse_clicked)
+        self.action_browse_button.grid(row=0, column=1, padx=(6, 0))
+        ctk.CTkLabel(launch_panel, text=ACTION_ARGS_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=2, column=0, sticky="w",
+                                                     padx=14, pady=(8, 0))
+        self.action_args_entry = ctk.CTkEntry(
+            launch_panel, textvariable=self.action_args_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.action_args_entry.grid(row=3, column=0, sticky="ew", padx=14,
+                                    pady=(4, 0))
+        self.action_panels[actions.ACTION_LAUNCH] = launch_panel
+
+        url_panel = ctk.CTkFrame(card, fg_color="transparent")
+        url_panel.grid(row=9, column=0, sticky="ew")
+        url_panel.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(url_panel, text=URL_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w",
+                                                     padx=14, pady=(10, 0))
+        self.action_url_entry = ctk.CTkEntry(
+            url_panel, textvariable=self.action_value_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.action_url_entry.grid(row=1, column=0, sticky="ew", padx=14,
+                                   pady=(4, 0))
+        self.action_panels[actions.ACTION_URL] = url_panel
+
+        self.action_problem_label = self._form_message_label(card, 10)
+
         confidence_head = ctk.CTkFrame(card, fg_color="transparent")
-        confidence_head.grid(row=10, column=0, sticky="ew", padx=14,
+        confidence_head.grid(row=11, column=0, sticky="ew", padx=14,
                              pady=(10, 0))
         confidence_head.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(confidence_head, text="Minimum confidence", anchor="w",
@@ -1750,22 +1944,22 @@ class StatusWindow:
             fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
             button_color=ui_theme.ACCENT,
             button_hover_color=ui_theme.ACCENT_2)
-        self.confidence_slider.grid(row=11, column=0, sticky="ew", padx=14,
+        self.confidence_slider.grid(row=12, column=0, sticky="ew", padx=14,
                                     pady=(4, 0))
-        self.confidence_problem_label = self._form_message_label(card, 12)
+        self.confidence_problem_label = self._form_message_label(card, 13)
         self.confidence_notice_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(11), text_color=ui_theme.WARN)
-        self.confidence_notice_label.grid(row=13, column=0, sticky="ew",
+        self.confidence_notice_label.grid(row=14, column=0, sticky="ew",
                                           padx=14, pady=(4, 0))
         self.confidence_notice_label.grid_remove()
 
         ctk.CTkLabel(card, text="Cooldown", anchor="w",
                      font=ui_theme.font(12),
                      text_color=ui_theme.MUTED).grid(
-            row=14, column=0, sticky="w", padx=14, pady=(10, 0))
+            row=15, column=0, sticky="w", padx=14, pady=(10, 0))
         stepper = ctk.CTkFrame(card, fg_color="transparent")
-        stepper.grid(row=15, column=0, sticky="w", padx=14, pady=(4, 0))
+        stepper.grid(row=16, column=0, sticky="w", padx=14, pady=(4, 0))
         self.cooldown_minus_button = ctk.CTkButton(
             stepper, text="\u2212", width=30, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -1786,13 +1980,13 @@ class StatusWindow:
             font=ui_theme.font(14),
             command=lambda: self.step_cooldown(COOLDOWN_STEP))
         self.cooldown_plus_button.grid(row=0, column=2)
-        self.cooldown_problem_label = self._form_message_label(card, 16)
+        self.cooldown_problem_label = self._form_message_label(card, 17)
 
         # v3-11: the optional foreground app filter, between Cooldown and the
         # buttons: a comma-separated entry plus an inline running-app picker
         # (never a native popup menu: that posts a visible OS menu).
         apps_head = ctk.CTkFrame(card, fg_color="transparent")
-        apps_head.grid(row=17, column=0, sticky="ew", padx=14, pady=(10, 0))
+        apps_head.grid(row=18, column=0, sticky="ew", padx=14, pady=(10, 0))
         apps_head.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(apps_head, text=APPS_FIELD_LABEL, anchor="w",
                      font=ui_theme.font(12),
@@ -1808,13 +2002,13 @@ class StatusWindow:
             card, textvariable=self.apps_var, height=34,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
-        self.apps_entry.grid(row=18, column=0, sticky="ew", padx=14,
+        self.apps_entry.grid(row=19, column=0, sticky="ew", padx=14,
                              pady=(4, 0))
         # The picker panel: one button per running app, hidden until asked for.
         self.app_picker_frame = ctk.CTkFrame(
             card, fg_color=ui_theme.SURFACE_2, corner_radius=ui_theme.RADIUS_S,
             border_width=1, border_color=ui_theme.BORDER)
-        self.app_picker_frame.grid(row=19, column=0, sticky="ew", padx=14,
+        self.app_picker_frame.grid(row=20, column=0, sticky="ew", padx=14,
                                    pady=(4, 0))
         self.app_picker_frame.grid_columnconfigure(0, weight=1)
         self.app_picker_frame.grid_remove()
@@ -1822,13 +2016,13 @@ class StatusWindow:
         self.app_picker_notice_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(11), text_color=ui_theme.MUTED)
-        self.app_picker_notice_label.grid(row=20, column=0, sticky="ew",
+        self.app_picker_notice_label.grid(row=21, column=0, sticky="ew",
                                           padx=14, pady=(4, 0))
         self.app_picker_notice_label.grid_remove()
-        self.apps_problem_label = self._form_message_label(card, 21)
+        self.apps_problem_label = self._form_message_label(card, 22)
 
         buttons = ctk.CTkFrame(card, fg_color="transparent")
-        buttons.grid(row=22, column=0, sticky="w", padx=14, pady=(10, 12))
+        buttons.grid(row=23, column=0, sticky="w", padx=14, pady=(10, 12))
         self.form_cancel_button = ctk.CTkButton(
             buttons, text="Cancel", width=80, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -1845,7 +2039,7 @@ class StatusWindow:
         self.form_message_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
             text_color=WARNING)
-        self.form_message_label.grid(row=23, column=0, sticky="ew", padx=14,
+        self.form_message_label.grid(row=24, column=0, sticky="ew", padx=14,
                                      pady=(0, 10))
         if self.hotkey_mode == "type":
             self.recorder_field.grid_remove()
@@ -1855,6 +2049,7 @@ class StatusWindow:
             self.hotkey_entry.grid_remove()
             self.type_instead_button.configure(text=TYPE_INSTEAD,
                                                command=self.type_instead_clicked)
+        self._paint_action_panel()
         self._refresh_recorder_ui()
 
     def _skipped_text(self, phrase):
@@ -1878,11 +2073,27 @@ class StatusWindow:
         else:
             if not math.isfinite(cooldown):
                 cooldown = text       # "nan"/"inf" is not a cooldown either
+        action_type = self._current_action_type()
+        if action_type == actions.ACTION_HOTKEY:
+            hotkey = self.hotkey_var.get()
+            action_value = ""
+            action_args = ""
+        elif action_type == actions.ACTION_MEDIA:
+            hotkey = ""
+            action_value = MEDIA_VALUES.get(self.media_key_var.get(), "")
+            action_args = ""
+        else:
+            hotkey = ""
+            action_value = self.action_value_var.get()
+            action_args = self.action_args_var.get()
         return settings.Command(phrase=self.phrase_var.get(),
-                                hotkey=self.hotkey_var.get(),
+                                hotkey=hotkey,
                                 min_confidence=self.confidence_var.get(),
                                 cooldown_sec=cooldown,
-                                apps=self._parsed_apps())
+                                apps=self._parsed_apps(),
+                                action_type=action_type,
+                                action_value=action_value,
+                                action_args=action_args)
 
     def _parsed_apps(self):
         """The apps field as a tuple: split on commas, strip, drop empties.
@@ -1893,6 +2104,100 @@ class StatusWindow:
         self._assert_main_thread()
         text = self.apps_var.get()
         return tuple(part.strip() for part in text.split(",") if part.strip())
+
+    # ---- the action type selector (v3-16) --------------------------------
+    def _current_action_type(self):
+        """The action type the selector shows (a missing value is a hotkey)."""
+        self._assert_main_thread()
+        return ACTION_TYPE_VALUES.get(self.action_type_var.get(),
+                                      actions.ACTION_HOTKEY)
+
+    def _action_type_changed(self, *args):
+        """The selector changed: swap the input panel and re-validate live."""
+        self._assert_main_thread()
+        if not self.form_open:
+            return
+        if not self._loading_form:
+            self.touched["action_type"] = True
+            self.touched["action_value"] = True
+            self.touched["action_args"] = True
+        if self._current_action_type() != actions.ACTION_HOTKEY:
+            # Leaving the recorder disarms it: a hidden field must never eat
+            # the next key press in this window.
+            self._stop_recording()
+        self._paint_action_panel()
+        self._update_form()
+
+    def _paint_action_panel(self):
+        """Show exactly one input panel for the selected action type (L64)."""
+        self._assert_main_thread()
+        panels = [self.hotkey_panel, *self.action_panels.values()]
+        for panel in panels:
+            if panel is not None and panel.winfo_exists():
+                panel.grid_remove()
+        wanted = self._current_action_type()
+        if wanted == actions.ACTION_HOTKEY:
+            panel = self.hotkey_panel
+        else:
+            panel = self.action_panels.get(wanted)
+        if panel is not None and panel.winfo_exists():
+            panel.grid()
+
+    def action_browse_clicked(self):
+        """The launch Browse button: the injected seam, else the OS file dialog.
+
+        The seam is resolved HERE (not in __init__), so a monkeypatch of
+        `tkinter.filedialog.askopenfilename` is intercepted too (L67). A
+        cancelled dialog ("" / None) leaves an existing path untouched.
+        """
+        self._assert_main_thread()
+        choose = self._browse_executable or tkinter.filedialog.askopenfilename
+        path = choose()
+        if path:
+            self.action_value_var.set(os.fspath(path))
+
+    def test_command_clicked(self, index):
+        """A card's Test button: run the action once, never restart the run."""
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if not 0 <= index < len(state["commands"]):
+            return
+        self.action_test_message = ""
+        self._paint_editor_notice()
+        self.controller.test_command(state["commands"][index])
+
+    def _adopt_action_test_error(self):
+        """Move the controller's Test failure into the editor notice (v3-16).
+
+        Read and cleared like `sound_test_error`: never part of the rebuild
+        key, so a failed Test does not destroy every card.
+        """
+        self._assert_main_thread()
+        failure = self.controller.action_test_error
+        if failure is None:
+            return
+        self.controller.action_test_error = None
+        self.action_test_message = failure
+        self._paint_editor_notice()
+
+    def _paint_editor_notice(self):
+        """The tab's notice line, updated in place (no card rebuild)."""
+        self._assert_main_thread()
+        label = self.editor_notice_label
+        if label is None or not label.winfo_exists():
+            return
+        state = self.controller.editor_state()
+        lines = list(state["errors"])
+        if state["errors"]:
+            lines.append(SETTINGS_BROKEN)
+        elif self.apply_message:
+            lines.append(self.apply_message)
+        if self.action_test_message:
+            lines.append(self.action_test_message)
+        notice = "\n".join(lines)
+        if notice != self.editor_notice:
+            self.editor_notice = notice
+            label.configure(text=notice)
 
     def _vocabulary_problem(self, phrase):
         """The editor's model check: the SAME rule Listener._known_commands uses."""
@@ -1947,7 +2252,8 @@ class StatusWindow:
         command = self._form_command()
         problems = settings.validate_command(command, others)
         by_field = {"phrase": [], "hotkey": [], "min_confidence": [],
-                    "cooldown_sec": [], "apps": []}
+                    "cooldown_sec": [], "apps": [],
+                    "action_type": [], "action_value": [], "action_args": []}
         for problem in problems:
             for name in by_field:
                 prefix = name + ": "
@@ -1966,6 +2272,24 @@ class StatusWindow:
             ok_text=PHRASE_KNOWN if command.phrase else "", help_text=PHRASE_HELP)
         self._set_field_message(
             self.hotkey_problem_label, " ".join(by_field["hotkey"]), "hotkey")
+        action_problem = " ".join(by_field["action_type"]
+                                  + by_field["action_value"]
+                                  + by_field["action_args"])
+        action_touched = (self.touched.get("action_type")
+                          or self.touched.get("action_value")
+                          or self.touched.get("action_args"))
+        if self._current_action_type() == actions.ACTION_HOTKEY:
+            self.action_problem_label.configure(text="",
+                                                text_color=ui_theme.FAINT)
+        elif action_problem and (action_touched
+                                 or self.editing_index is not None):
+            # A stored value the window cannot use is an error at once (a moved
+            # launch exe), never only after the field is touched (gate 1 note 3).
+            self.action_problem_label.configure(text=action_problem,
+                                                text_color=ui_theme.BAD)
+        else:
+            self._set_field_message(self.action_problem_label, action_problem,
+                                    "action_value", help_text=ACTION_HELP)
         cooldown_problem = " ".join(by_field["cooldown_sec"])
         if extra and not self.touched.get("cooldown_sec"):
             # Gate 1 note 2: a STORED value above the window's cap is an error
@@ -2049,6 +2373,7 @@ class StatusWindow:
         self._assert_main_thread()
         self.form_open = True
         self.apply_message = ""
+        self.action_test_message = ""
         self.recording = False
         self._unbind_recorder()
         self._paint_editor()
@@ -2084,6 +2409,10 @@ class StatusWindow:
             self.confidence_var.set(0.9)
             self.cooldown_var.set("3")
             self.apps_var.set("")
+            self.action_type_var.set(ACTION_TYPE_LABELS[actions.ACTION_HOTKEY])
+            self.media_key_var.set(actions.MEDIA_LABELS["play_pause"])
+            self.action_value_var.set("")
+            self.action_args_var.set("")
         finally:
             self._loading_form = False
         self.touched = {}
@@ -2112,6 +2441,19 @@ class StatusWindow:
                                                 command.min_confidence)))
             self.cooldown_var.set(f"{command.cooldown_sec:g}")
             self.apps_var.set(", ".join(command.apps))
+            action_type = command.action_type
+            self.action_type_var.set(ACTION_TYPE_LABELS.get(
+                action_type, ACTION_TYPE_LABELS[actions.ACTION_HOTKEY]))
+            if action_type == actions.ACTION_MEDIA:
+                self.media_key_var.set(actions.MEDIA_LABELS.get(
+                    command.action_value,
+                    actions.MEDIA_LABELS["play_pause"]))
+                self.action_value_var.set("")
+                self.action_args_var.set("")
+            else:
+                self.media_key_var.set(actions.MEDIA_LABELS["play_pause"])
+                self.action_value_var.set(command.action_value)
+                self.action_args_var.set(command.action_args)
         finally:
             self._loading_form = False
         self.touched = {}
@@ -2128,6 +2470,7 @@ class StatusWindow:
             return
         self.pending_delete = index
         self.apply_message = ""
+        self.action_test_message = ""
         self._paint_editor()
 
     def cancel_delete_clicked(self):
@@ -2155,6 +2498,7 @@ class StatusWindow:
         self._assert_main_thread()
         if not self.form_open or self.apply_running:
             return
+        self.action_test_message = ""
         state = self.controller.editor_state()
         if state["errors"]:
             return                         # never save over a broken file
@@ -2223,7 +2567,10 @@ class StatusWindow:
         state = "normal" if enabled else "disabled"
         for widget in (self.phrase_entry, self.hotkey_entry,
                        self.cooldown_entry, self.apps_entry,
-                       self.pick_app_button):
+                       self.pick_app_button, self.action_type_menu,
+                       self.media_key_menu, self.action_text_entry,
+                       self.action_path_entry, self.action_browse_button,
+                       self.action_args_entry, self.action_url_entry):
             if widget is not None and widget.winfo_exists():
                 widget.configure(state=state)
 
@@ -3259,7 +3606,9 @@ class StatusWindow:
         self._last_trigger = last
         key = None if last is None else (last.get("phrase"), last.get("hotkey"),
                                          last.get("confidence"),
-                                         last.get("time"))
+                                         last.get("time"),
+                                         last.get("action_type", "hotkey"),
+                                         last.get("action_label", ""))
         if key == self._rendered.get("last"):
             return
         self._rendered["last"] = key
@@ -3278,21 +3627,39 @@ class StatusWindow:
         moment = last.get("time")
         self.last_time_label.configure(
             text="" if moment is None else "pressed at " + self._clock(moment))
-        self._set_keycaps(last.get("hotkey"))
+        self._set_keycaps(last.get("hotkey"),
+                          last.get("action_type", "hotkey"),
+                          last.get("action_label", ""))
         self._render_age()
 
-    def _set_keycaps(self, hotkey):
-        """Draw the hotkey's keycaps once per hotkey (rebuilt only on a change)."""
+    def _set_keycaps(self, hotkey, action_type="hotkey", action_label=""):
+        """Draw the trigger once per hotkey/action (rebuilt only on a change).
+
+        A hotkey trigger keeps the keycaps; a non-hotkey one has no keycaps, so
+        its action label is shown instead (v3-16).
+        """
         self._assert_main_thread()
-        if hotkey == self._keys_hotkey:
+        cache_key = (action_type, hotkey, action_label)
+        if cache_key == self._keys_hotkey:
             return
-        self._keys_hotkey = hotkey
+        self._keys_hotkey = cache_key
         self._clear(self.keys_holder)
-        if hotkey:
-            self.keys_frame = widgets.keycaps(self.keys_holder, hotkey)
-            self.keys_frame.grid(row=0, column=0, sticky="w")
+        if action_type == actions.ACTION_HOTKEY:
+            if hotkey:
+                self.keys_frame = widgets.keycaps(self.keys_holder, hotkey)
+                self.keys_frame.grid(row=0, column=0, sticky="w")
+            else:
+                self.keys_frame = None
         else:
-            self.keys_frame = None
+            text = action_label or hotkey or ""
+            if text:
+                self.keys_frame = ctk.CTkLabel(
+                    self.keys_holder, text=text, anchor="w",
+                    font=ui_theme.font(ui_theme.FONT_SUB),
+                    text_color=ui_theme.ACCENT)
+                self.keys_frame.grid(row=0, column=0, sticky="w")
+            else:
+                self.keys_frame = None
 
     def _render_age(self):
         """The age hint; repainted only when its text changes (at most 1/s)."""
@@ -3404,7 +3771,9 @@ class StatusWindow:
         self._assert_main_thread()
         entries = list(history)[-HISTORY_ROWS:][::-1]        # newest first
         key = tuple((entry["time"], entry["phrase"], entry["confidence"],
-                     entry["outcome"], entry.get("hotkey")) for entry in entries)
+                     entry["outcome"], entry.get("hotkey"),
+                     entry.get("action_type", "hotkey"),
+                     entry.get("action_label", "")) for entry in entries)
         if key == self._rendered.get("recent"):
             return
         self._rendered["recent"] = key
@@ -3533,6 +3902,9 @@ class StatusWindow:
         """(token, chip text) for one history row (design .chip.*)."""
         outcome = str(entry["outcome"])
         if outcome == "fired":
+            if entry.get("action_type", "hotkey") != actions.ACTION_HOTKEY:
+                return "ok", (entry.get("action_label")
+                              or entry.get("hotkey") or "")
             keys = "+".join(widgets.hotkey_label(entry.get("hotkey") or ""))
             return "ok", ("Pressed " + keys).rstrip()
         if outcome.endswith("cooldown"):
