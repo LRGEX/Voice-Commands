@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: v3.0 complete and **released `v2.2.0`** (`main` = `f58ad4a`, GitHub Release `v2.2.0` with `VoiceCommandsSetup-2.2.0.exe`). Roles on MiMo pilot (1/1 first-pass, `$0.047` / `$12.00` credit); gates on `agy` (`gemini-4-neon-medium`). Ready for next roadmap choice.
+- 2026-12-07: v3.1 locked (I46: per-command foreground app filter + global Win32 RegisterHotKey pause/resume hotkey). `v3-10-app-filter-core` written, ready to run. Released 2.2.0 (`main` = `f58ad4a`). Roles on MiMo pilot ($0.047 / $12.00); gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
@@ -74,6 +74,7 @@
 - I43 2026-12-07 user: "i want gate mode to be agy" + "gates as neon" — verdict: accept; `gate.mode: agy`, `gate.model: gemini-4-neon-medium` in `.forge/runner.config.json` (use `GATE-EFFORT: high` per item for high-risk items).
 - I44 2026-12-07 user: "approved" — raise `testHygiene.maxSuiteSec` 320 → 390 (326 s + 20 %; two hygiene items already gave -7 % / -5 %).
 - I45 2026-12-07 user, checkpoint `v3.CP`: "works and logo is changed and as wanted" + "release" — v3.0 accepted; release `2.2.0` approved (`main` ff to `dev`, tag `v2.2.0` → `release.yml`).
+- I46 2026-12-07 user: "next is 3.1 lets plan it" + "approved" — **v3.1 locked**: per-command foreground app filter (`apps` exe list, empty = any app, silent on mismatch, no cooldown consumed) + global Win32 `RegisterHotKey` pause/resume hotkey (blank = off, anti-cheat safe, no global keyboard hook). Split into 4 items (`v3-10-app-filter-core`, `v3-11-app-filter-ui`, `v3-12-pause-hotkey-core`, `v3-13-pause-hotkey-ui`) + `v3.1.CP`.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -136,6 +137,15 @@
 | v3.6 | item | v3-06-logo-v | v3.5 | | static logo = V everywhere (tray green/grey/red, exe/Start-menu/window green); bars only in header animation (I41/I42). Tier 1. |
 | v3.CP | checkpoint | | v3.6 | done | USER: static V logo everywhere, window responsive; release 2.2.0 approved (I45). |
 
+### v3.1 — app filter + pause hotkey (user I46)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.10 | item | v3-10-app-filter-core | v3.CP | | Foreground exe helper (`ctypes`, injectable) + per-command `apps` in `settings.py` + `listener.py` gate (silent on mismatch, no cooldown used) + `controller.py` snapshot/diff. Tier 1. |
+| v3.11 | item | v3-11-app-filter-ui | v3.10 | | Commands tab: app filter badge on cards + editor `apps` field with running-app picker. Tier 2, `GATE-EFFORT: high`. |
+| v3.12 | item | v3-12-pause-hotkey-core | v3.11 | | Global pause/resume hotkey via Win32 `RegisterHotKey` (no hook, blank = off) in `settings.py` + `controller.py` / `app.py`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.13 | item | v3-13-pause-hotkey-ui | v3.12 | | Settings → General row to record or clear the pause hotkey (reuses existing hotkey recorder). Tier 1. |
+| v3.1.CP | checkpoint | | v3.13 | | USER: test app filter in WoW + pause/resume hotkey in-game; release `v2.3.0` only on the user's "release". |
+
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
@@ -145,8 +155,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Choose next roadmap version (unapproved proposals): `v3.1` app filter + pause hotkey · `v3.2` non-hotkey actions · `v3.3` per-command toggle + import/export.
-2. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
+1. Run `v3-10-app-filter-core` (written, Tier 1, MiMo pilot item 2 + `agy` Neon gates). After accept: report MiMo spend vs `$12.00` credit (`$11.95` remaining).
+2. Then `v3-11-app-filter-ui` → `v3-12-pause-hotkey-core` → `v3-13-pause-hotkey-ui` → `v3.1.CP` (local install + user in-game check) → release `v2.3.0` on user's "release".
+3. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
