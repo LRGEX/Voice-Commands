@@ -18,13 +18,13 @@ RUNTIME_PACKAGES = ["vosk", "sounddevice", "keyboard", "pystray", "pillow",
 IMPORT_TO_PACKAGE = {"PIL": "pillow"}
 PRODUCT_MODULES = ["app.py", "self_test.py", "tray.py", "window.py", "widgets.py",
                    "controller.py", "listener.py", "settings.py",
-                   "foreground_app.py",
+                   "foreground_app.py", "global_hotkey.py",
                    "instance_lock.py", "autostart.py", "quit_request.py",
                    "version.py", "icons.py", "ui_theme.py", "sounds.py"]
-LOCAL_MODULES = {"app", "autostart", "controller", "foreground_app", "icons",
-                 "instance_lock", "listener", "model_locator", "quit_request",
-                 "self_test", "settings", "sounds", "tray", "ui_theme",
-                 "version", "widgets", "window"}
+LOCAL_MODULES = {"app", "autostart", "controller", "foreground_app", "global_hotkey",
+                 "icons", "instance_lock", "listener", "model_locator",
+                 "quit_request", "self_test", "settings", "sounds", "tray",
+                 "ui_theme", "version", "widgets", "window"}
 
 
 def test_every_product_module_exists():

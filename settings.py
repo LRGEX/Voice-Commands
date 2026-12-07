@@ -25,6 +25,8 @@ import re
 
 import keyboard
 
+import global_hotkey
+
 # Command (one phrase -> one hotkey) and the default command live in
 # listener.py, which recognises them; they are re-exported here, where the
 # settings file is read and written.
@@ -40,6 +42,9 @@ DEFAULT_THEME = "dark"
 # A short click when a command fires (v2-04). Off by default, and an old file
 # without the key means off too.
 DEFAULT_SOUND_ON_TRIGGER = False
+# The one global pause/resume hotkey (v3-12): "" = off, anything else is a
+# global_hotkey.parse_pause_hotkey string (blank in the spec: no hotkey).
+DEFAULT_PAUSE_HOTKEY = ""
 SETTINGS_FOLDER = "VoiceCommands"
 SETTINGS_FILE = "settings.json"
 # lowercase letters, single spaces, apostrophes; anchored by fullmatch below.
@@ -57,6 +62,7 @@ class Settings:
     model_path: str = MODEL_PATH
     theme: str = DEFAULT_THEME
     sound_on_trigger: bool = DEFAULT_SOUND_ON_TRIGGER
+    pause_hotkey: str = DEFAULT_PAUSE_HOTKEY
 
 
 def default_path():
@@ -133,6 +139,25 @@ def _mic_problem(value):
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return None
     return "must be a device name, a device index or null"
+
+
+def validate_pause_hotkey(value):
+    """None when `value` is a usable pause hotkey ("" = off), else the reason.
+
+    The one rule the editor, load() and the controller share: an empty string
+    is the "no hotkey" state, and anything else must be a string the REAL
+    global_hotkey.parse_pause_hotkey accepts (it raises ValueError with the
+    reason, which becomes the field-sized problem here).
+    """
+    if not isinstance(value, str):
+        return "must be text"
+    if value == "":
+        return None
+    try:
+        global_hotkey.parse_pause_hotkey(value)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 def _duplicate_problem(phrase, phrases):
@@ -285,7 +310,10 @@ def load(path=None):
                         theme=data.get("theme", DEFAULT_THEME),
                         # an old file without the key loads as false (v2-04)
                         sound_on_trigger=data.get("sound_on_trigger",
-                                                  DEFAULT_SOUND_ON_TRIGGER))
+                                                  DEFAULT_SOUND_ON_TRIGGER),
+                        # an old file without the key loads as off (v3-12)
+                        pause_hotkey=data.get("pause_hotkey",
+                                              DEFAULT_PAUSE_HOTKEY))
     theme_problem = _theme_problem(settings.theme)
     if theme_problem is not None:
         errors.append(f"theme {theme_problem}")
@@ -301,6 +329,10 @@ def load(path=None):
     if not isinstance(settings.model_path, str) or not settings.model_path:
         errors.append("model_path must be a non-empty string, using the default")
         settings.model_path = MODEL_PATH
+    pause_problem = validate_pause_hotkey(settings.pause_hotkey)
+    if pause_problem is not None:
+        errors.append(f"pause_hotkey {pause_problem}, using the default")
+        settings.pause_hotkey = DEFAULT_PAUSE_HOTKEY
     return settings, errors
 
 
@@ -333,5 +365,6 @@ def _as_dict(settings):
         "model_path": settings.model_path,
         "theme": settings.theme,
         "sound_on_trigger": settings.sound_on_trigger,
+        "pause_hotkey": settings.pause_hotkey,
         "commands": [dataclasses.asdict(command) for command in settings.commands],
     }

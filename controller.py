@@ -13,6 +13,8 @@ detached and the listener lives here):
   vcv-model     the ONE Vosk model load (121 MB working set: load it once, share
                 it with every run and the commands editor, never on the Tk thread)
   vcv-apply     the window's worker: a saved settings file is applied (stop/start)
+  vcv-hotkey    the global pause hotkey (global_hotkey.py): RegisterHotKey,
+                a GetMessageW loop, unregister on stop
 
 An events queue is shared by every run (the Listener is handed the same queue
 each start), so turning the listener off and on never re-points a reader.
@@ -29,6 +31,7 @@ import threading
 import time
 
 import autostart
+import global_hotkey
 import settings
 import sounds
 from listener import (Listener, Model, input_device_names, reinitialize_audio,
@@ -82,13 +85,16 @@ class AppController:
     settings / settings_errors: the loaded settings, the commands editor's base.
     Both stay None / [] until ensure_editor_ready() runs or a start loads the
     file: building the controller must not touch settings.json.
+    hotkey_factory: (hotkey, on_trigger) -> GlobalHotkey, so the tests inject
+    a fake and NEVER register a real OS hotkey; None builds the real one.
     autostart_key_path / autostart_value_name: the Run key to read and write.
     The real one by default; the tests pass their own key, so a test never
     touches the real HKCU Run key.
     """
 
     def __init__(self, settings_path=None, listener_factory=None, model=None,
-                 autostart_key_path=None, autostart_value_name=None):
+                 autostart_key_path=None, autostart_value_name=None,
+                 hotkey_factory=None):
         self.settings_path = settings_path
         self._factory = listener_factory
         self.events = queue.Queue()
@@ -159,6 +165,16 @@ class AppController:
         # that play failed on, read and cleared by the window's render. A plain
         # attribute under no lock: the window shows the latest one and moves on.
         self.sound_test_error = None
+        # The global pause/resume hotkey (v3-12): its OWN lock, never taken
+        # while holding _toggle_lock or _run_lock -- stopping the registration
+        # joins the `vcv-hotkey` thread, which reaches this controller through
+        # toggle() and may be waiting for _toggle_lock (gate 1 note 2).
+        self._hotkey_lock = threading.Lock()
+        self._hotkey = None            # the running GlobalHotkey, or None
+        self._hotkey_key = None        # the pause_hotkey it was applied for
+        self._hotkey_error = None      # the active registration error line
+        self._hotkey_factory = (global_hotkey.GlobalHotkey
+                                if hotkey_factory is None else hotkey_factory)
         self._dispatcher = threading.Thread(target=self._dispatch,
                                             name=DISPATCH_THREAD, daemon=True)
         self._dispatcher.start()
@@ -266,6 +282,13 @@ class AppController:
         """
         with self._toggle_lock:
             started = self._start_locked()
+        # Outside _toggle_lock: applying the pause hotkey may join the
+        # `vcv-hotkey` thread, and that thread reaches this very method
+        # through toggle() (gate 1 note 2). Before _notify(), so a refused
+        # registration is part of what the subscribers see.
+        with self._run_lock:
+            config = self.settings
+        self._apply_hotkey(config)
         if not started and not self._closed:
             # A refusal changes the tooltip and no listener event will carry it
             # to the tray, so notify here (after the lock: a subscriber may
@@ -293,6 +316,10 @@ class AppController:
         else:
             errors = []
         self.errors = list(errors)
+        if self._hotkey_error:
+            # A registration problem recorded earlier survives this reset
+            # (gate 1 note 2): _apply_hotkey re-syncs it on every apply.
+            self.errors.append(self._hotkey_error)
         self.warnings = []
         self.last_trigger = None
         self.message = None
@@ -385,10 +412,88 @@ class AppController:
         """Stop the listener and the dispatcher; safe from any thread but their own."""
         current = threading.current_thread()
         self._closed = True
+        # The pause hotkey goes FIRST (gate 1 note 2): its thread may be
+        # inside toggle() -> start_listener(), and a trigger arriving while
+        # the controller is half-closed must find _closed already set.
+        self._stop_hotkey()
         self.stop_listener()
         self._done.set()
         if current is not self._dispatcher:
             self._dispatcher.join(timeout=JOIN_TIMEOUT)
+
+    # ---- the global pause/resume hotkey (v3-12) ---------------------------
+    def _apply_hotkey(self, config):
+        """Register, replace or remove the global pause hotkey for `config`.
+
+        Called ONLY outside _toggle_lock and _run_lock: it stops the old
+        registration and joins its `vcv-hotkey` thread, which may be blocked
+        in toggle() -> start_listener() waiting for _toggle_lock (gate 1
+        note 2). The requested hotkey already registered is a NO-OP, so a
+        trigger that resumes listening never tears down its own thread. A
+        refused registration is recorded in self.errors and never raised:
+        listening continues without the hotkey.
+        """
+        if config is None or self._closed:
+            return
+        wanted = config.pause_hotkey or ""
+        with self._hotkey_lock:
+            if self._closed:
+                return
+            previous = self._hotkey_error
+            current = self._hotkey_key or ""
+            if current == wanted and (wanted == "" or self._hotkey is not None):
+                # Already in the requested state (or already off): nothing to
+                # touch -- the trigger thread may be the caller here.
+                self._sync_hotkey_error(previous)
+                return
+            old = self._hotkey
+            self._hotkey = None
+            self._hotkey_key = wanted
+            self._hotkey_error = None
+            if old is not None:
+                try:
+                    old.stop()          # the join: never under the two locks
+                except Exception:       # noqa: BLE001 - a broken stop is data
+                    pass
+            if wanted:
+                try:
+                    hotkey = self._hotkey_factory(wanted, self.toggle)
+                    ok, detail = hotkey.start()
+                except Exception as exc:        # noqa: BLE001 - never raise
+                    ok, detail = False, str(exc)
+                if ok:
+                    self._hotkey = hotkey
+                else:
+                    self._hotkey_error = (
+                        str(detail) if detail else
+                        f"could not register pause hotkey {wanted!r}")
+            self._sync_hotkey_error(previous)
+
+    def _sync_hotkey_error(self, previous):
+        """Keep EXACTLY the current registration problem in self.errors.
+
+        Called under _hotkey_lock: drop the line recorded last time (a
+        successful retry or a changed hotkey makes it stale), then re-add
+        the active one -- _start_locked() resets self.errors on every start,
+        so this is what brings the line back instead of losing it.
+        """
+        if previous is not None:
+            self.errors = [line for line in self.errors if line != previous]
+        if (self._hotkey_error is not None
+                and self._hotkey_error not in self.errors):
+            self.errors.append(self._hotkey_error)
+
+    def _stop_hotkey(self):
+        """Stop and unregister the pause hotkey; idempotent, never raises."""
+        with self._hotkey_lock:
+            old = self._hotkey
+            self._hotkey = None
+            self._hotkey_key = None
+            self._hotkey_error = None
+        # The join happens OUTSIDE the lock: exit() may run while the hotkey
+        # thread waits for it inside toggle(); _closed stops any re-apply.
+        if old is not None:
+            old.stop()
 
     # ---- the shared model and the commands editor -----------------------
     @property
@@ -426,10 +531,14 @@ class AppController:
             if self.settings is not None:
                 return
         config, errors = settings.load(self.settings_path)
+        loaded = None
         with self._run_lock:
             if self.settings is None:          # another caller may have won
                 self.settings = config
                 self.settings_errors = list(errors)
+                loaded = config
+        # Outside _run_lock (the hotkey swap takes its own lock; gate 1 site).
+        self._apply_hotkey(loaded)
 
     @property
     def settings_file(self):
@@ -453,12 +562,16 @@ class AppController:
         errors and starts no model: the editor must not save over it.
         """
         with self._run_lock:
+            loaded = None
             if self.settings is None:
                 config, errors = settings.load(self.settings_path)
                 self.settings = config
                 self.settings_errors = list(errors)
+                loaded = config
             model_path = self.settings.model_path
             failed = bool(self.settings_errors)
+        # Outside _run_lock, only for THIS load's first read (gate 1 site).
+        self._apply_hotkey(loaded)
         if not failed:
             self._start_model_load(model_path)
 
@@ -483,11 +596,13 @@ class AppController:
             return {"commands": (), "errors": errors, "version": None,
                     "mic_device": None, "model_path": None,
                     "theme": settings.DEFAULT_THEME,
-                    "sound_on_trigger": settings.DEFAULT_SOUND_ON_TRIGGER}
+                    "sound_on_trigger": settings.DEFAULT_SOUND_ON_TRIGGER,
+                    "pause_hotkey": settings.DEFAULT_PAUSE_HOTKEY}
         return {"commands": tuple(config.commands), "errors": errors,
                 "version": config.version, "mic_device": config.mic_device,
                 "model_path": config.model_path, "theme": config.theme,
-                "sound_on_trigger": config.sound_on_trigger}
+                "sound_on_trigger": config.sound_on_trigger,
+                "pause_hotkey": config.pause_hotkey}
 
     def _start_model_load(self, model_path):
         """Start the ONE `vcv-model` load for `model_path`; returns at once.
@@ -618,6 +733,9 @@ class AppController:
                 # settings must start a run, not claim what does not listen.
                 if not self._start_locked(new_settings):
                     failed = True
+        # Outside _toggle_lock (it may join the hotkey thread), before
+        # _notify() so subscribers see the registration result (gate 1 site).
+        self._apply_hotkey(new_settings)
         self._notify()
         return (False, RESTART_MESSAGE) if failed else (True, None)
 
@@ -821,7 +939,13 @@ class AppController:
                     "autostart_available": self.autostart_available,
                     "autostart_reason": self.autostart_reason,
                     "autostart_problem": self.autostart_problem,
-                    "autostart_message": self.autostart_message}
+                    "autostart_message": self.autostart_message,
+                    # The REGISTERED hotkey (runtime state), not the saved
+                    # one: "" while it is off or a registration was refused
+                    # (the error line says so). editor_state() carries the
+                    # saved value for the v3-13 settings UI.
+                    "pause_hotkey": (self._hotkey.hotkey
+                                     if self._hotkey is not None else "")}
 
     def _notify(self):
         for callback in list(self._subscribers):
