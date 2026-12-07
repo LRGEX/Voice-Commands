@@ -156,7 +156,7 @@
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
 | v3.14 | item | v3-14-pause-hotkey-recorder | v3.1.CP | | Settings → General Pause hotkey click-to-record (`widgets.hotkey_from_event`, "Type it instead" fallback) + rising/falling pause/resume audio cue in `sounds.py`/`controller.py`. Tier 1. |
-| v3.15 | item | v3-15-actions-core | v3.14 | | New `actions.py` + `Command`/`settings.py`/`listener.py`/`controller.py` for `hotkey`, `media`, `type`, `launch` (`shell=False`), `url` (`http/https`) + `controller.test_command()`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.15 | item | v3-15-actions-core > v3-15-actions-core-r | v3.14 | | New `actions.py` + `Command`/`settings.py`/`listener.py`/`controller.py` for `hotkey`, `media`, `type`, `launch` (`shell=False`), `url` (`http/https`) + `controller.test_command()`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 | v3.16 | item | v3-16-actions-ui | v3.15 | | Commands tab Action Type selector in inline editor (swaps input per type + Browse for `launch`), card/Activity display, and Command "Test" button on cards. Tier 2, `GATE-EFFORT: high`. |
 | v3.2.CP | checkpoint | | v3.16 | | USER: test pause hotkey recorder + audio cue, all 5 action types, and Test button; release only on the user's "release". |
 
@@ -212,3 +212,4 @@
 - 2026-12-07 · v3-12-pause-hotkey-core · 420 pass + 2 slow skipped (runner 334 s) · 3 h 26 min wall (3× 1750 s auditor timeouts → I39/I40 stop rule back to DeepSeek) · gates agy `gemini-4-neon-medium` G1 63 s (50.4k tok) + G2 22 s (37.0k tok) · MiMo $0.200 (7 runs, 156 calls; first-pass, 0 audit rounds; final MiMo pilot spend $0.501 / $12.00 credit, $11.50 remaining).
 - 2026-12-07 · v3-13-pause-hotkey-ui · 426 pass + 2 slow skipped (runner 364 s) · 35 min wall · gates agy `gemini-4-neon-medium` G1 43 s (46.0k tok) + G2 31 s (31.1k tok) · DeepSeek $0.051 (3 runs, 80 calls; first-pass, 0 audit rounds) · spot-checked clean.
 - 2026-12-07 · v3-14-pause-hotkey-recorder · 437 pass + 2 slow skipped (runner 407 s; test hygiene due > 390 s) · 34 min wall · gates agy `gemini-4-neon-medium` G1 48 s (51.9k tok) + G2 39 s (44.8k tok) · DeepSeek $0.066 (3 runs, 81 calls; first-pass, 0 audit rounds).
+- 2026-12-07 · v3-15-actions-core · ESCALATED at fail-before (`REGRESSION-CMD` builder typo `-t` instead of `-k`; all 469 tests passed at `710bac70`; F138 `agy` `gemini-4-neon-high` G1 worked on first try in 141 s) · 19 min wall · re-run `v3-15-actions-core-r`.
