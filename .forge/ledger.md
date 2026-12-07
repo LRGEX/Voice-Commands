@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **v3.1 complete and verified (`v3.1.CP` passed, I49)** — installed locally on `dev` `8a9c1bb`. Released `v2.2.0` (`main` = `f58ad4a`; no release requested yet for v3.1). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`). Ready for next roadmap (`v3.2` / `v3.3`).
+- 2026-12-07: **v3.2 locked (I51)** — pause hotkey recorder + pause/resume audio cue + non-hotkey actions (`media`, `type`, `launch`, `url`) + Command Test button. `v3-14-pause-hotkey-recorder` written, ready to run. Released `v2.2.0` (`main` = `f58ad4a`; `v3.1` installed locally on `dev`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -79,6 +79,7 @@
 - I48 2026-12-07 user: "run them all on full auto i will come back to a batch finished and stop only for blockers per rules" + "auto install approved" — full auto for v3.1 (`v3-10` → `v3-13`) + silent local install & self-test (never launch exe from agy due to exebox hidden desktop); stop at `v3.1.CP` (no auto-release).
 - I49 2026-12-07 user, checkpoint `v3.1.CP`: "everthing works" — v3.1 (per-command app filter + global pause/resume hotkey) accepted by the user.
 - I50 2026-12-07 user: "fold it pause hotke record into 3.2" — Pause hotkey click-to-record (Settings → General, reusing `widgets.hotkey_from_event` with "Type it instead" fallback) folded into the `v3.2` proposal (not yet planned/locked).
+- I51 2026-12-07 user: "plan 3.2" + "approved 3 of 3.2  3.3 later plan discuss after 3.2" — **v3.2 locked**: (1) Pause hotkey click-to-record + rising/falling pause/resume audio cue (when `sound_on_trigger` is on); (2) 4 new action types alongside `hotkey`: `media` (6 Win32 media VKs), `type` (Win32 Unicode `SendInput`), `launch` (`subprocess.Popen(..., shell=False)`, path + optional args, Browse button, path-exists check on Save), `url` (`http://`/`https://` in default browser); (3) Command "Test" button on each command card. Split into `v3-14-pause-hotkey-recorder`, `v3-15-actions-core`, `v3-16-actions-ui`, `v3.2.CP`. `v3.3` deferred until after `v3.2`.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -150,6 +151,14 @@
 | v3.13 | item | v3-13-pause-hotkey-ui | v3.12 | | Settings → General row to record or clear the pause hotkey (reuses existing hotkey recorder). Tier 1. |
 | v3.1.CP | checkpoint | | v3.13 | done | USER: app filter + pause/resume hotkey verified ("everthing works", I49); release only on the user's "release". |
 
+### v3.2 — pause hotkey recorder + audio cue + non-hotkey actions + command Test (user I50, I51)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.14 | item | v3-14-pause-hotkey-recorder | v3.1.CP | | Settings → General Pause hotkey click-to-record (`widgets.hotkey_from_event`, "Type it instead" fallback) + rising/falling pause/resume audio cue in `sounds.py`/`controller.py`. Tier 1. |
+| v3.15 | item | v3-15-actions-core | v3.14 | | New `actions.py` + `Command`/`settings.py`/`listener.py`/`controller.py` for `hotkey`, `media`, `type`, `launch` (`shell=False`), `url` (`http/https`) + `controller.test_command()`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.16 | item | v3-16-actions-ui | v3.15 | | Commands tab Action Type selector in inline editor (swaps input per type + Browse for `launch`), card/Activity display, and Command "Test" button on cards. Tier 2, `GATE-EFFORT: high`. |
+| v3.2.CP | checkpoint | | v3.16 | | USER: test pause hotkey recorder + audio cue, all 5 action types, and Test button; release only on the user's "release". |
+
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
@@ -159,8 +168,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Choose next roadmap (unapproved proposals): `v3.2` pause hotkey recorder (I50) + non-hotkey actions (launch program, type text, media keys) · `v3.3` per-command enable/disable toggle + import/export.
-2. Release `v2.3.0` only when the user says "release" (`I47`; currently 4 accepted items ahead of `v2.2.0`).
+1. Ready to run `v3-14-pause-hotkey-recorder` (written, Tier 1, DeepSeek + `agy` Neon medium) on user's OK → then `v3-15-actions-core` → `v3-16-actions-ui` → `v3.2.CP`.
+2. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases).
+3. Release only when the user says "release" (`I47`; currently 4 accepted items ahead of `v2.2.0`).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
