@@ -25,6 +25,7 @@ import re
 
 import keyboard
 
+import actions
 import global_hotkey
 
 # Command (one phrase -> one hotkey) and the default command live in
@@ -211,39 +212,114 @@ def _apps_problem(apps):
     return None if not problems else "; ".join(problems)
 
 
+def _action_type_problem(value):
+    """The one action-type rule: one of actions.ACTION_TYPES."""
+    if isinstance(value, str) and value in actions.ACTION_TYPES:
+        return None
+    return "must be one of " + ", ".join(actions.ACTION_TYPES)
+
+
+def validate_action(action_type, hotkey, action_value, action_args="", *,
+                    check_exists=False):
+    """Every problem with one command's action fields; [] means it is usable.
+
+    The ONE rule load(), validate_command() (Save) and the v3-16 editor share,
+    per action type: a hotkey command keeps the keyboard short-cut rule; media
+    needs one of actions.MEDIA_KEYS; type needs non-empty text (at most
+    actions.TYPE_MAX_CHARS, no NUL); launch needs a path (and, with
+    `check_exists` on Save, an existing FILE -- load() leaves it off so a moved
+    exe does not delete the user's command); url needs http(s) with a host.
+    Problems are field-prefixed ("action_value: ..."), the v3-11 shape.
+    """
+    reason = _action_type_problem(action_type)
+    if reason is not None:
+        return [f"action_type: {reason}"]
+    if action_type == actions.ACTION_HOTKEY:
+        reason = _hotkey_problem(hotkey)
+        return [] if reason is None else [f"hotkey: {reason}"]
+    problems = []
+    if not isinstance(hotkey, str):
+        problems.append("hotkey: must be text")
+    if action_type == actions.ACTION_MEDIA:
+        reason = actions.media_problem(action_value)
+    elif action_type == actions.ACTION_TYPE:
+        reason = actions.type_problem(action_value)
+    elif action_type == actions.ACTION_LAUNCH:
+        reason = actions.launch_problem(action_value, check_exists=check_exists)
+    else:
+        reason = actions.url_problem(action_value)
+    if reason is not None:
+        problems.append(f"action_value: {reason}")
+    if not isinstance(action_args, str):
+        problems.append("action_args: must be text")
+    elif action_type == actions.ACTION_LAUNCH:
+        reason = actions.args_problem(action_args)
+        if reason is not None:
+            problems.append(f"action_args: {reason}")
+    return problems
+
+
 def _parse_command(index, entry):
     """(Command, None) or (None, 'commands[i]: <reason>') for one entry."""
     if not isinstance(entry, dict):
         return None, f"commands[{index}]: must be a JSON object"
-    checks = (("phrase", _phrase_problem), ("hotkey", _hotkey_problem),
-              ("min_confidence", _confidence_problem),
+    checks = (("phrase", _phrase_problem), ("min_confidence", _confidence_problem),
               ("cooldown_sec", _cooldown_problem))
     for name, problem in checks:
         reason = problem(entry.get(name))
         if reason is not None:
             return None, f"commands[{index}]: {name} {reason}"
+    # "action_type" is optional: an old file without it is a hotkey command
+    # (v3-15), so the short-cut rule below still applies to it unchanged.
+    action_type = entry.get("action_type", actions.ACTION_HOTKEY)
+    if action_type == actions.ACTION_HOTKEY:
+        reason = _hotkey_problem(entry.get("hotkey"))
+        if reason is not None:
+            return None, f"commands[{index}]: hotkey {reason}"
+        action_value = ""
+        action_args = ""
+        hotkey = entry["hotkey"]
+    else:
+        reason = _action_type_problem(action_type)
+        if reason is not None:
+            return None, f"commands[{index}]: action_type {reason}"
+        action_value = entry.get("action_value", "")
+        action_args = entry.get("action_args", "")
+        hotkey = entry.get("hotkey", "")
+        problems = validate_action(action_type, hotkey, action_value,
+                                   action_args)
+        if problems:
+            field, reason = problems[0].split(": ", 1)
+            return None, f"commands[{index}]: {field} {reason}"
     # "apps" is optional: an old file without the key (or with []) is ().
     apps = entry.get("apps", [])
     reason = _apps_problem(apps)
     if reason is not None:
         return None, f"commands[{index}]: apps {reason}"
-    return Command(phrase=entry["phrase"], hotkey=entry["hotkey"],
+    return Command(phrase=entry["phrase"], hotkey=hotkey,
                    min_confidence=entry["min_confidence"],
                    cooldown_sec=entry["cooldown_sec"],
-                   apps=tuple(apps)), None
+                   apps=tuple(apps), action_type=action_type,
+                   action_value=action_value, action_args=action_args), None
 
 
-def validate_command(command, others=()):
+def validate_command(command, others=(), *, check_exists=True):
     """Every problem with one command, field-prefixed; [] means it is usable.
 
     `others` are the commands that stay (the editor's other rows): a phrase may
     only be used once. Built from the same rules load() applies, so the editor
-    and the file can never disagree (v3-10 added `apps` to BOTH).
+    and the file can never disagree (v3-10 added `apps` to BOTH; v3-15 added
+    the action fields). `check_exists` is on for a Save (a launch path must be
+    a file now) and off for load() (a moved exe keeps its command).
     """
     problems = []
-    checks = (("phrase", _phrase_problem, command.phrase),
-              ("hotkey", _hotkey_problem, command.hotkey),
-              ("min_confidence", _confidence_problem, command.min_confidence),
+    reason = _phrase_problem(command.phrase)
+    if reason is not None:
+        problems.append(f"phrase: {reason}")
+    problems.extend(validate_action(command.action_type, command.hotkey,
+                                    command.action_value, command.action_args,
+                                    check_exists=check_exists))
+    checks = (("min_confidence", _confidence_problem, command.min_confidence),
               ("cooldown_sec", _cooldown_problem, command.cooldown_sec),
               ("apps", _apps_problem, command.apps))
     for name, problem, value in checks:

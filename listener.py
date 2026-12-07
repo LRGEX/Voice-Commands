@@ -48,6 +48,7 @@ import sys
 import threading
 import time
 
+import actions
 import foreground_app as foreground_app_module
 import keyboard
 import sounddevice as sd
@@ -134,10 +135,14 @@ def input_host_api():
 
 @dataclasses.dataclass(frozen=True)
 class Command:
-    """One trigger phrase, the hotkey it presses and the apps it fires in.
+    """One trigger phrase, the action it runs and the apps it fires in.
 
     `apps`: the foreground executables (basenames like "Wow.exe") this command
     may fire in, compared case-insensitively; () = any application (v3-10).
+    `action_type` / `action_value` / `action_args` (v3-15): the five action
+    types of actions.py. The defaults keep every old Command a hotkey command,
+    so a hotkey command still carries its short-cut in `hotkey` (and an empty
+    action_value); a non-hotkey command may leave `hotkey` empty.
     """
 
     phrase: str
@@ -145,6 +150,9 @@ class Command:
     min_confidence: float
     cooldown_sec: float
     apps: tuple[str, ...] = ()
+    action_type: str = actions.ACTION_HOTKEY
+    action_value: str = ""
+    action_args: str = ""
 
 
 def unknown_words(model, phrase):
@@ -230,7 +238,9 @@ class Listener:
 
     events: queue.Queue of plain dicts:
       {"type": "listening", "commands": [{"phrase": str, "hotkey": str}, ...]}
-      {"type": "triggered", "phrase": str, "hotkey": str, "confidence": float}
+      {"type": "triggered", "phrase": str, "hotkey": str, "confidence": float,
+       "action_type": str, "action_label": str}   (action_label: the card's
+       short label, e.g. "Play / Pause"; the action's own error is a warning)
       {"type": "ignored", "phrase": str, "hotkey": str, "confidence": float,
        "reason": "low-confidence" | "cooldown" | "wrong-app"}
       {"type": "warning", "phrase": str | absent, "message": str}   (a
@@ -246,6 +256,9 @@ class Listener:
     today's single default command.
     audio_source: iterable of bytes chunks (the tests), or None for the real
     microphone. send_key: called with the hotkey string.
+    run_action: called with the command to run its action (v3-15); None runs
+    actions.execute(command, send_key=self._send_key), so every old test that
+    injects send_key keeps working.
     foreground_app: the probe that names the foreground executable for a
     command's `apps` gate; None means foreground_app.foreground_exe (the real
     Win32 call). It is only ever called for a command WITH apps, and only on
@@ -258,10 +271,13 @@ class Listener:
     def __init__(self, events=None, stop_event=None, send_key=None,
                  audio_source=None, model=None, commands=None,
                  mic_device=MIC_DEVICE, model_path=MODEL_PATH,
-                 foreground_app=None):
+                 foreground_app=None, run_action=None):
         self.events = events if events is not None else queue.Queue()
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self._send_key = send_key if send_key is not None else keyboard.press_and_release
+        self._run_action = (run_action if run_action is not None
+                            else lambda command: actions.execute(
+                                command, send_key=self._send_key))
         # Resolved HERE, not as a default argument: the parameter name would
         # shadow the module of the same name inside __init__ (v3-10).
         self._foreground_app = (foreground_app if foreground_app is not None
@@ -364,10 +380,21 @@ class Listener:
         if now - last_fire[command.phrase] <= command.cooldown_sec:
             self._ignore(command, conf, "cooldown")
             return
-        self._send_key(command.hotkey)
+        try:
+            self._run_action(command)
+        except Exception as exc:                      # noqa: BLE001 - a bad action is data
+            # A broken action (a deleted exe, a refused browser call) warns
+            # instead of killing the loop; the cooldown is spent so it warns at
+            # most once per window instead of on every recognition.
+            last_fire[command.phrase] = now
+            self.events.put({"type": "warning", "phrase": command.phrase,
+                             "message": str(exc)})
+            return
         last_fire[command.phrase] = now
         self.events.put({"type": "triggered", "phrase": command.phrase,
-                         "hotkey": command.hotkey, "confidence": conf})
+                         "hotkey": command.hotkey, "confidence": conf,
+                         "action_type": command.action_type,
+                         "action_label": actions.action_summary(command)})
 
     def _known_commands(self, model):
         """The commands whose every word this model knows; one warning each other.
