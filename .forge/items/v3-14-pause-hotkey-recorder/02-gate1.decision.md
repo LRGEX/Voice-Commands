@@ -1,0 +1,8 @@
+APPROVE — plan and test radius are well-grounded and match the locked v3.2 spec.
+
+Notes for builder:
+- **Toggle button wording (answer to investigator question):** Reuse the existing shared constants `TYPE_INSTEAD` (`"Type it instead"`) and `RECORD_INSTEAD` (`"Record it instead"`) from `window.py:173-174` so the Commands and Settings recorders read identically, and pin those constants in the new tests.
+- **Row layout in type mode:** When `"Type it instead"` switches to `pause_hotkey_entry` + `pause_hotkey_save_button`, keep `pause_type_instead_button` (showing `RECORD_INSTEAD`) accessible without colliding with Save/Clear or clipping in the 480 px window (e.g., place the toggle link cleanly below the controls or size the row so all visible buttons fit).
+- **Modifier-only presses & disarm edges:** Mirror the Commands recorder on modifier-only `<KeyPress>` events (stay armed while the user holds Ctrl/Alt/Shift/Win for a combo), cancel cleanly on `Escape`, `Tab`/`ISO_Left_Tab`, `<FocusOut>`, tab switch, `hide()`, `close()`, Clear, mode toggle, and mutual disarm with the Commands recorder.
+- **Controller concurrency:** In `_on_global_hotkey()`, read `was` under `_run_lock` (and bail out if `_closed`), call `now = self.toggle()`, and spawn the `vcv-sound` daemon thread only when `self.sound_on_trigger and not self._closed and now != was`.
+- **Byte-identity pin:** Keep the `click_wav()` sha256 pin (`361fa8f2bab04f348d91f9d6e774f12350049d54d04749c8aa1034a3d6bf7ca0`) in `tests/test_sound.py` and keep the new pause-recorder test on an off-screen mapped 1x1 root (same pattern as `tests/test_commands_recorder.py`) with `sound_player` and `hotkey_factory` injected.
