@@ -1,0 +1,8 @@
+APPROVE — plan is well-measured and in scope; notes answer the comma question and flag three small builder pitfalls.
+
+Notes for the builder:
+- **Comma (`0xBC` / `VK_OEM_COMMA`):** Map `0xBC` to `"comma"` (not `","`) so `Ctrl+,` parses cleanly through `keyboard.parse_hotkey("ctrl+comma")` and is recordable in the Commands tab.
+- **Regression test arity & fail-before:** In `test_ARABIC_LAYOUT_REG_unnamed_layout_keys_record`, put the 3-arg fallback assertions (`hotkey_from_event("F13", "", 0) == "f13"`, `"Pause"` → `"pause"`, `"Scroll_Lock"` → `"scroll lock"`) **first** so pre-fix fails with `AssertionError` rather than `TypeError`, and then pass `keycode=0x43` for the Arabic case (`hotkey_from_event("??", "\x03", widgets.MOD_CTRL, keycode=0x43) == "ctrl+c"` — without `keycode`, `("??", "\x03", MOD_CTRL)` still returns `None`).
+- **Modifier keycode & focus-out cleanup:** Pass `keycode=getattr(event, "keycode", 0)` to `widgets.is_modifier_key(...)` as well as `widgets.hotkey_from_event(...)` in both `_on_recorder_key` and `_on_pause_recorder_key`. In `_stop_recording()` and `_stop_pause_recording()`, reset any held-modifier preview state, unbind both `<KeyPress>` and `<KeyRelease>`, and cancel any pending `after_idle` focus-out callback (guarding `winfo_exists()` inside the callback).
+- **Existing `Pause` test:** Updating `tests/test_commands_recorder.py::test_a_key_tk_cannot_name_keeps_the_value_and_shows_a_hint` to use an unmapped key (`Execute`, VK `0x2B`) plus adding a positive `Pause` → `"pause"` assertion is approved.
+- **MSDN citations:** Cite the MSDN URLs for `GetKeyState` and Virtual-Key Codes (and `MapVirtualKeyW` only if actually called; an explicit US-layout OEM table is preferred given the `0xDF` measurement).
