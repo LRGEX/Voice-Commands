@@ -1,0 +1,77 @@
+{
+  "state": "escalated",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-07T19:33:46.851Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-07T19:33:46.855Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-07T19:33:46.924Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 30641c602705e8681f6b0e3ef3f8d4cc1b4c7495"
+    },
+    {
+      "ts": "2026-12-07T19:33:46.932Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-07T19:33:46.934Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 6322fddd957b1f0cb897ae6eb350b52357860d79da7a7f4d3abbb0e304607ca1"
+    },
+    {
+      "ts": "2026-12-07T19:36:29.570Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-07T19:38:53.734Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-07T19:38:53.763Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 30641c602705e8681f6b0e3ef3f8d4cc1b4c7495"
+    },
+    {
+      "ts": "2026-12-07T19:38:53.795Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-07T19:38:53.797Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 6322fddd957b1f0cb897ae6eb350b52357860d79da7a7f4d3abbb0e304607ca1"
+    },
+    {
+      "ts": "2026-12-07T19:52:52.489Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "REGRESSION-CMD fails at the builder commit 710bac70 (exit 4: ERROR: usage: python -m pytest [options] [file_or_dir] [file_or_dir] [...] python -m pytest: error: unrecognized argumen)"
+    }
+  ]
+}
