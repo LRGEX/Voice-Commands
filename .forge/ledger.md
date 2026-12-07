@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **v3.1 batch complete** (`v3-10`..`v3-13` all accepted first-pass; spot check `v3-13` clean). Installing silently (I48) for `v3.1.CP` user in-game check. Released 2.2.0 (`main` = `f58ad4a`). Roles back on DeepSeek (`v3-13`: `$0.051`, 35 min); gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-07: **v3.1 complete and verified (`v3.1.CP` passed, I49)** — installed locally on `dev` `8a9c1bb`. Released `v2.2.0` (`main` = `f58ad4a`; no release requested yet for v3.1). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`). Ready for next roadmap (`v3.2` / `v3.3`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -77,6 +77,7 @@
 - I46 2026-12-07 user: "next is 3.1 lets plan it" + "approved" — **v3.1 locked**: per-command foreground app filter (`apps` exe list, empty = any app, silent on mismatch, no cooldown consumed) + global Win32 `RegisterHotKey` pause/resume hotkey (blank = off, anti-cheat safe, no global keyboard hook). Split into 4 items (`v3-10-app-filter-core`, `v3-11-app-filter-ui`, `v3-12-pause-hotkey-core`, `v3-13-pause-hotkey-ui`) + `v3.1.CP`.
 - I47 2026-12-07 user: "relase is not on every batch of items its only on my say" + "add a reminder from tje archtic you if i forgot to release on a very long set of features or fixes" — recorded in Standing rules.
 - I48 2026-12-07 user: "run them all on full auto i will come back to a batch finished and stop only for blockers per rules" + "auto install approved" — full auto for v3.1 (`v3-10` → `v3-13`) + silent local install & self-test (never launch exe from agy due to exebox hidden desktop); stop at `v3.1.CP` (no auto-release).
+- I49 2026-12-07 user, checkpoint `v3.1.CP`: "everthing works" — v3.1 (per-command app filter + global pause/resume hotkey) accepted by the user.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -146,7 +147,7 @@
 | v3.11 | item | v3-11-app-filter-ui | v3.10 | | Commands tab: app filter badge on cards + editor `apps` field with running-app picker. Tier 2, `GATE-EFFORT: high`. |
 | v3.12 | item | v3-12-pause-hotkey-core | v3.11 | | Global pause/resume hotkey via Win32 `RegisterHotKey` (no hook, blank = off) in `settings.py` + `controller.py` / `app.py`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 | v3.13 | item | v3-13-pause-hotkey-ui | v3.12 | | Settings → General row to record or clear the pause hotkey (reuses existing hotkey recorder). Tier 1. |
-| v3.1.CP | checkpoint | | v3.13 | | USER: test app filter in WoW + pause/resume hotkey in-game; release `v2.3.0` only on the user's "release". |
+| v3.1.CP | checkpoint | | v3.13 | done | USER: app filter + pause/resume hotkey verified ("everthing works", I49); release only on the user's "release". |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -157,9 +158,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. `v3.1.CP` user check: launch **Voice Commands** from the Start menu (never launched from `agy` due to `exebox`), test per-command app filter (`Only in apps` + `Pick running app` in Commands tab) and global pause/resume hotkey (`Pause hotkey` in Settings → General) in-game.
-2. Release only on the user's explicit "release" (`I47`; no auto-release).
-3. Next roadmap options after `v3.1.CP`: `v3.2` non-hotkey actions · `v3.3` per-command toggle + import/export.
+1. Choose next roadmap (unapproved proposals): `v3.2` non-hotkey actions (launch program, type text, media keys) · `v3.3` per-command enable/disable toggle + import/export.
+2. Release `v2.3.0` only when the user says "release" (`I47`; currently 4 accepted items ahead of `v2.2.0`).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
