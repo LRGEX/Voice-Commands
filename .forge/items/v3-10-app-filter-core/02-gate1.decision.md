@@ -1,0 +1,7 @@
+APPROVE — solid, measured plan covering all four modules, 64-bit ctypes handle safety, and fail-before-safe tests.
+
+Notes for the builder:
+- **Architect answer (`validate_command`)**: Yes, wire `apps` into `settings.validate_command` in v3-10 so `validate_command` and `load()` stay consistent. Keep JSON `"apps"` strictly requiring a `list` in `_parse_command` (rejecting strings/dicts/ints/bools), while allowing `list | tuple` in `validate_apps` / `validate_command` since `Command.apps` is a `tuple[str, ...]`.
+- **Win32 API citations & `running_app_names()`**: Cite MSDN URLs for every Win32 API used, including `GetWindowTextLengthW` (or `GetWindowTextW`) used to skip zero-title windows in `running_app_names()`, and set explicit `argtypes`/`restype` on every Win32 function called. Add unit tests for `running_app_names()` (skip invisible, zero-title, and own-PID windows; case-insensitive dedup + sort; never raises on live Windows).
+- **Saved-JSON pins**: Update `ONE_COMMAND` in `tests/test_commands_cards.py`, `tests/test_commands_editor.py`, and `tests/test_mic_picker.py` to include `"apps": []`; do not alter `tests/test_window.py` (`["fired", "ignored: cooldown"]`).
+- **Reminder**: Do not edit `CLAUDE.md` or anything under `.forge/`; include any doc updates under `DOCS FOR ARCHITECT` in your result. Flag the `window.py` `_form_command` `apps`-preservation note for `v3-11-app-filter-ui` there as well.

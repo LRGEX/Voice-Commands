@@ -1,0 +1,131 @@
+{
+  "state": "accepted",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-07T01:52:21.494Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-07T01:52:21.498Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-07T01:52:21.579Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator ea2ac7a08e648008b08b2305d1b58681ffbd4990"
+    },
+    {
+      "ts": "2026-12-07T01:52:21.587Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T01:52:21.589Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline b281e6ca98bcca3e5a5ac8b602697c2d792618ea87ce3e3b8db73bb31ab6d55b"
+    },
+    {
+      "ts": "2026-12-07T02:09:53.736Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-07T02:10:37.862Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-07T02:10:37.922Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder ea2ac7a08e648008b08b2305d1b58681ffbd4990"
+    },
+    {
+      "ts": "2026-12-07T02:10:37.962Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T02:10:37.964Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline b281e6ca98bcca3e5a5ac8b602697c2d792618ea87ce3e3b8db73bb31ab6d55b"
+    },
+    {
+      "ts": "2026-12-07T03:10:38.682Z",
+      "from": "building",
+      "to": "building",
+      "why": "leftovers stashed (forge v3-10-app-filter-core 03 leftovers; kept as evidence, never applied)"
+    },
+    {
+      "ts": "2026-12-07T03:10:38.768Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 04-builder (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T03:10:38.770Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline b281e6ca98bcca3e5a5ac8b602697c2d792618ea87ce3e3b8db73bb31ab6d55b"
+    },
+    {
+      "ts": "2026-12-07T04:00:58.092Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built ea2ac7a08e648008b08b2305d1b58681ffbd4990..252f2eb3595897bd162c7fe70145c7deba4bb41e (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-07T04:00:58.308Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 252f2eb3595897bd162c7fe70145c7deba4bb41e"
+    },
+    {
+      "ts": "2026-12-07T04:00:58.316Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model xiaomi/mimo-v2.6-flash)"
+    },
+    {
+      "ts": "2026-12-07T04:00:58.320Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline b281e6ca98bcca3e5a5ac8b602697c2d792618ea87ce3e3b8db73bb31ab6d55b"
+    },
+    {
+      "ts": "2026-12-07T04:21:09.765Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (07, 1 command)"
+    },
+    {
+      "ts": "2026-12-07T04:21:09.767Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-07T04:21:47.307Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 08]"
+    }
+  ]
+}
