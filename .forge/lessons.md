@@ -7,9 +7,6 @@
   probe handle. Tests must pass TEST-ONLY lock, quit-event, AppId and Run-value names to anything that could reach the
   user's real app. A delete requirement needs its own positive test; "state unchanged" proves only non-interference.
   (v2-00 auditors)
-- L55 A timing budget is a same-run RATIO or a worker-held Event barrier + positive control, never an absolute ms bound
-  (1 ms failed at 1.15 ms under CPU load while the ratio stayed 7 %). Cut a stress loop only with a mutation it still
-  catches (10→3 saves lost the catch). (v3-00)
 - L56 CTk class flags change more than their target: `_deactivate_windows_window_header_manipulation` also skips CTk's
   constructor withdraw, and `iconbitmap()` is the first call that MAPS a `normal` root: withdraw right after creation and
   pin the state AT that first mapping call (a post-construction pin is vacuous). Set class flags on `type(root)` (the
@@ -37,3 +34,5 @@
   `AppController._start_locked` resets `self.errors`, so re-append runtime errors (e.g. hotkey failures) after it. (v3-12)
 - L66 Cache `(hotkey, mode, armed)` in drain-rendered recorders so keycaps don't churn ~10x/s; tear down armed recorders
   before `discard_window` on a shared root so `<KeyPress>` bindings don't leak across tests. (v3-14)
+- L67 Resolve injectable seams in function bodies (not def signatures) so conftest monkeypatch works; Win32 `SendInput`
+  `INPUT` union needs `MOUSEINPUT` (`sizeof == 40` on 64-bit). New `Command` fields must join BOTH `_form_command` and `_update_form` `by_field`. (v3-15)

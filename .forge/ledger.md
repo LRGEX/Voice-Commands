@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **v3.2 full auto resumed** (`v3-14` accepted; `v3-15-actions-core` written and starting next → `v3-16-actions-ui` → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`, F138 effort rewrite live).
+- 2026-12-07: **v3.2 full auto in progress** (`v3-14`, `v3-15-actions-core-r` accepted; `v3-16-actions-ui` written and starting next → `v3-17-hotkey-recorder-fix` [I53] → silent install → `v3.2.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`, F138 `GATE-EFFORT: high` verified live).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -81,6 +81,7 @@
 - I50 2026-12-07 user: "fold it pause hotke record into 3.2" — Pause hotkey click-to-record (Settings → General, reusing `widgets.hotkey_from_event` with "Type it instead" fallback) folded into the `v3.2` proposal (not yet planned/locked).
 - I51 2026-12-07 user: "plan 3.2" + "approved 3 of 3.2  3.3 later plan discuss after 3.2" — **v3.2 locked**: (1) Pause hotkey click-to-record + rising/falling pause/resume audio cue (when `sound_on_trigger` is on); (2) 4 new action types alongside `hotkey`: `media` (6 Win32 media VKs), `type` (Win32 Unicode `SendInput`), `launch` (`subprocess.Popen(..., shell=False)`, path + optional args, Browse button, path-exists check on Save), `url` (`http://`/`https://` in default browser); (3) Command "Test" button on each command card. Split into `v3-14-pause-hotkey-recorder`, `v3-15-actions-core`, `v3-16-actions-ui`, `v3.2.CP`. `v3.3` deferred until after `v3.2`.
 - I52 2026-12-07 user: "approved on full auto" + "with auto install" + "pause after 1 item finishes i wanna update my treminals" + "keep deepseek" — DeepSeek confirmed as role model (`high`/`medium`/`medium`; MiMo pilot closed at `$0.501`/`$12.00` credit); **USER PAUSE** active after `v3-14-pause-hotkey-recorder`, resuming `v3.2` full auto + auto-install on `"continue"`.
+- I53 2026-12-07 user: reported hotkey recording fragile (Ctrl, F12/F-keys) + "approvedf" — added `v3-17-hotkey-recorder-fix` (Tier 1) to `v3.2` full auto (after `v3-16-actions-ui`, before silent install & `v3.2.CP`): Win32 `event.keycode` (VK) first for Arabic/English layout-independent recording (`a-z`, `0-9`, `f1-f24`, `pause`, `scroll lock`, OEM punctuation via `MapVirtualKeyW`), `Ctrl`/`Alt`/`Shift`/`Win` via `event.state` + injectable `GetKeyState`, live held-modifier display, `"break"` on `<KeyPress>`/`<KeyRelease>`, `<FocusOut>` guard against `Alt`/`F10`.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -158,7 +159,8 @@
 | v3.14 | item | v3-14-pause-hotkey-recorder | v3.1.CP | | Settings → General Pause hotkey click-to-record (`widgets.hotkey_from_event`, "Type it instead" fallback) + rising/falling pause/resume audio cue in `sounds.py`/`controller.py`. Tier 1. |
 | v3.15 | item | v3-15-actions-core > v3-15-actions-core-r | v3.14 | | New `actions.py` + `Command`/`settings.py`/`listener.py`/`controller.py` for `hotkey`, `media`, `type`, `launch` (`shell=False`), `url` (`http/https`) + `controller.test_command()`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 | v3.16 | item | v3-16-actions-ui | v3.15 | | Commands tab Action Type selector in inline editor (swaps input per type + Browse for `launch`), card/Activity display, and Command "Test" button on cards. Tier 2, `GATE-EFFORT: high`. |
-| v3.2.CP | checkpoint | | v3.16 | | USER: test pause hotkey recorder + audio cue, all 5 action types, and Test button; release only on the user's "release". |
+| v3.17 | item | v3-17-hotkey-recorder-fix | v3.16 | | Layout-independent Win32 `event.keycode` (VK) hotkey recording (`a-z`, `0-9`, `f1-f24`, `pause`, `scroll lock`, OEM), `GetKeyState` modifiers incl. `Win`, live held-modifier display, `Alt`/`F10` focus-theft guard (I53). Tier 1. |
+| v3.2.CP | checkpoint | | v3.17 | | USER: test pause hotkey recorder + audio cue, all 5 action types, Test button, and fixed hotkey recorder (Arabic/Ctrl/F-keys); release only on the user's "release". |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -169,8 +171,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto + auto-install (`I51`/`I52`): run `v3-15-actions-core` (Tier 1, `risk: high`, `GATE-EFFORT: high`) → `v3-16-actions-ui` (Tier 2, `GATE-EFFORT: high`) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
-2. `test hygiene due: suite 407 s > 390 s` (437 tests after `v3-14`): ask user at `v3.2.CP` whether to raise `testHygiene.maxSuiteSec` to `490` or run a hygiene item.
+1. Full auto + auto-install (`I51`/`I52`/`I53`): run `v3-16-actions-ui` (Tier 2, `GATE-EFFORT: high`) → `v3-17-hotkey-recorder-fix` (Tier 1) → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.2.CP` (no auto-release per `I47`).
+2. `test hygiene due: suite 395 s > 390 s` (469 tests after `v3-15`): ask user at `v3.2.CP` whether to raise `testHygiene.maxSuiteSec` to `490` or run a hygiene item.
 3. After `v3.2.CP`: discuss/plan `v3.3` (per-command enable/disable, import/export, headset auto-reconnect, phrase aliases). Release only on the user's explicit `"release"`.
 
 ## Metrics
@@ -213,3 +215,4 @@
 - 2026-12-07 · v3-13-pause-hotkey-ui · 426 pass + 2 slow skipped (runner 364 s) · 35 min wall · gates agy `gemini-4-neon-medium` G1 43 s (46.0k tok) + G2 31 s (31.1k tok) · DeepSeek $0.051 (3 runs, 80 calls; first-pass, 0 audit rounds) · spot-checked clean.
 - 2026-12-07 · v3-14-pause-hotkey-recorder · 437 pass + 2 slow skipped (runner 407 s; test hygiene due > 390 s) · 34 min wall · gates agy `gemini-4-neon-medium` G1 48 s (51.9k tok) + G2 39 s (44.8k tok) · DeepSeek $0.066 (3 runs, 81 calls; first-pass, 0 audit rounds).
 - 2026-12-07 · v3-15-actions-core · ESCALATED at fail-before (`REGRESSION-CMD` builder typo `-t` instead of `-k`; all 469 tests passed at `710bac70`; F138 `agy` `gemini-4-neon-high` G1 worked on first try in 141 s) · 19 min wall · re-run `v3-15-actions-core-r`.
+- 2026-12-07 · v3-15-actions-core-r · 469 pass + 2 slow skipped (runner 395 s) · 38 min wall · gates agy `gemini-4-neon-high` G1 34 s (42.2k tok) + G2 44 s (61.9k tok) · DeepSeek $0.098 both runs (5 runs, 106 calls; first-pass on re-run, 0 audit rounds).
