@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07: **v3.2 batch complete** (`v3-14`, `v3-15-r`, `v3-16`, `v3-17` all accepted with 0 audit REJECT rounds; 483 tests). Installing silently (`I52`) for `v3.2.CP` user check. Released `v2.2.0` (`main` = `f58ad4a`; 8 accepted items ahead on `dev`). Roles on DeepSeek (`v3.2` avg `~$0.085`/item); gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: Running `v3-18-test-hygiene` (Tier 1, `TEST-ONLY: true`; suite 468 s > 390 s) per user request. `v3.2` installed locally on `dev` (`62dd771`), awaiting `v3.2.CP` verdict. Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -160,7 +160,8 @@
 | v3.15 | item | v3-15-actions-core > v3-15-actions-core-r | v3.14 | | New `actions.py` + `Command`/`settings.py`/`listener.py`/`controller.py` for `hotkey`, `media`, `type`, `launch` (`shell=False`), `url` (`http/https`) + `controller.test_command()`. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 | v3.16 | item | v3-16-actions-ui | v3.15 | | Commands tab Action Type selector in inline editor (swaps input per type + Browse for `launch`), card/Activity display, and Command "Test" button on cards. Tier 2, `GATE-EFFORT: high`. |
 | v3.17 | item | v3-17-hotkey-recorder-fix | v3.16 | | Layout-independent Win32 `event.keycode` (VK) hotkey recording (`a-z`, `0-9`, `f1-f24`, `pause`, `scroll lock`, OEM), `GetKeyState` modifiers incl. `Win`, live held-modifier display, `Alt`/`F10` focus-theft guard (I53). Tier 1. |
-| v3.2.CP | checkpoint | | v3.17 | | USER: test pause hotkey recorder + audio cue, all 5 action types, Test button, and fixed hotkey recorder (Arabic/Ctrl/F-keys); release only on the user's "release". |
+| v3.18 | item | v3-18-test-hygiene | v3.17 | | Test hygiene (`TEST-ONLY: true`, Tier 1): cut suite wall time (468 s > 390 s across 483 tests) via shared fixtures/parametrize/faster waits, same proofs. |
+| v3.2.CP | checkpoint | | v3.18 | | USER: test pause hotkey recorder + audio cue, all 5 action types, Test button, and fixed hotkey recorder (Arabic/Ctrl/F-keys); release only on the user's "release". |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -171,8 +172,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. `v3.2.CP` user check: launch **Voice Commands** from the Start menu (never launched from `agy` due to `exebox`), test: (a) Settings → General Pause hotkey click-to-record + rising/falling audio cue, (b) Commands Action Type selector (`media`, `type`, `launch` + Browse, `url`) + card **Test** button + Activity display, (c) fixed hotkey recorder (`Ctrl+key`, `F1`–`F24`, Arabic layout, `Alt`/`F10`).
-2. `test hygiene due: suite 468 s > 390 s` (483 tests): decide whether to raise `testHygiene.maxSuiteSec` to `560` or run a test-hygiene item.
+1. Running `v3-18-test-hygiene` (Tier 1, `TEST-ONLY: true`, DeepSeek + `agy` Neon medium).
+2. `v3.2.CP` user check: test installed `v3.2` app (Pause hotkey recorder + audio cue, 5 Action Types + Test button, fixed Arabic/Ctrl/F-key recorder).
 3. Release reminder (`I47`): 8 accepted items (all of `v3.1` + `v3.2`) are ahead of `v2.2.0`; say `"release"` whenever you want `v2.3.0` published.
 4. Next roadmap: discuss/plan `v3.3` proposals (1. per-command enable/disable, 2. import/export, 3. headset auto-reconnect, 4. phrase aliases, 5. per-command "Fire again after silence" + delay). Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
