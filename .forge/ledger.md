@@ -1,12 +1,12 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-07 wrap-up: PAUSED. v3.0 + v3-04 + v3-05 accepted and installed; user check passed except the static logo must be the V → v3-06-logo-v written, not started. Roles on MiMo (pilot, no item run yet). Released 2.1.0. Runner synced to b05867ea. Next Architect: agy (user test).
+- 2026-12-07: v3-06-logo-v accepted (first MiMo pilot + first agy Neon gate; first-pass, $0.047). Ready for local install + user check (v3.CP), then release 2.2.0 on the user's "release".
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's OK (release procedure, BUILD.md).
-- Gates (since 2026-12-07, I43): `gate.mode: agy`, `gate.model: gemini-4-neon-medium` (F132; use `GATE-EFFORT: high` per item on high-risk items; fallback `gate.mode: claude` = Opus one-shots). The Architect writes items, handles ASK_USER, escalations, spot checks.
-- Roles (since 2026-12-07, MiMo PILOT, I39/I40): `xiaomi/mimo-v2.6-flash` (Xiaomi API, not OpenRouter; $12 credit), thinking unchanged. Fallback: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`). Per-role thinking via runner F114 config `thinking`: investigator HIGH / builder MEDIUM / auditor MEDIUM (user I29, 2026-12-06; probe `--thinking medium` 10 s, `high` 7 s, both OK). GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token).
+- Gates (since 2026-12-07, I43): `gate.mode: agy`, `gate.model: gemini-4-neon-medium` (F132; Architect adds `GATE-EFFORT: high` per item for Tier 2 or `risk: high` items when needed; fallback `gate.mode: claude` = Opus one-shots). The Architect writes items, handles ASK_USER, escalations, spot checks.
+- Roles (since 2026-12-07, MiMo PILOT, I39/I40): `xiaomi/mimo-v2.6-flash` (Xiaomi API, not OpenRouter; $12.00 credit — running spend $0.047, $11.95 remaining; 1/1 first-pass), thinking unchanged. Fallback: `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (user's manual pi provider, routed to `morph/fp8`). Per-role thinking via runner F114 config `thinking`: investigator HIGH / builder MEDIUM / auditor MEDIUM (user I29, 2026-12-06; probe `--thinking medium` 10 s, `high` 7 s, both OK). GLM 5.4 rejected: too slow (Z.ai ~72-87 tok/s, ~33 s to first token).
 - Measured 2026-12-04 (DeepSeek, medium task, no level suffix): 65 s wall, 56 s reasoning, 11.9k tokens, ~184 tok/s, $0.006. Intermittent stalls seen on the Morph host (2 calls hung >120 s, not reproduced).
 - Recognition logic (grammar trick, confidence cutoff, cooldown) is frozen except as the locked roadmap changes it (v0.3 multi-command, user I4). v0.1 moves it AS-IS. New UI code goes in new files.
 - Autostart: HKCU Run value `VoiceCommands` → `%LOCALAPPDATA%\Programs\VoiceCommands\VoiceCommands.exe` (since 2026-12-05 08:55). The Startup-folder VBS is gone. Roles never touch the real Run key or Startup folder (L42).
@@ -132,7 +132,8 @@
 | v3.3 | item | v3-03-window-polish | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
 | v3.4 | item | v3-04-switch-knob | v3.3 | | track-coloured ring around the knob (border_color follows state), user I34. Tier 1. |
 | v3.5 | item | v3-05-new-logo | v3.4 | | logo E everywhere (tray still), header animation (window only, visible + listening), no footer, About "Developed by" + LRGEX logo shipped in assets/ (I35-I37). Tier 2, risk: high. |
-| v3.CP | checkpoint | | v3.5 | | USER: the window feels responsive; release only on the user's "release". |
+| v3.6 | item | v3-06-logo-v | v3.5 | | static logo = V everywhere (tray green/grey/red, exe/Start-menu/window green); bars only in header animation (I41/I42). Tier 1. |
+| v3.CP | checkpoint | | v3.6 | | USER: static V logo everywhere, window responsive; release 2.2.0 only on the user's "release". |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -143,12 +144,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-HANDOFF (wrap-up 2026-12-07, Claude Code session → the user continues in agy to test it):
-0. USER PAUSE: start NO item until the user says "continue" (user: "don't start work here, wrap up, I'm going to continue in agy to test it"). A new Architect (agy) reads AGENTS.md → CLAUDE.md → this ledger first.
-1. On "continue": run v3-06-logo-v (item written, colours confirmed I41/I42): static icons = the V everywhere (tray green/grey/red, exe/window green), bars only in the header animation. It is the FIRST MiMo pilot item (roles = xiaomi/mimo-v2.6-flash, thinking high/medium/medium; fallback DeepSeek, one config line). After it: measure cost with `.forge/drafts/usage_per_item.py` (MiMo sessions are in the same pi session dir), report MiMo spend vs the user's $12 Xiaomi credit (I40), compare first pass / rounds / wall time vs DeepSeek ($0.12/item).
-2. Then: install with the user's OK (`py -3 build_installer.py`, silent setup, restart the exe; never while the user games without asking) → user check → release 2.2.0 only on the user's "release" (BUILD.md "Release": version.py 2.2.0, ff main to dev, tag v2.2.0 → release.yml builds and publishes).
-3. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are now `gate.mode: agy` (`gemini-4-neon-medium`, I43).
-State for a new session: dev = origin/dev (pushed); main = 742c8b4 (release 2.1.0); installed build = dev 8c43575 (v3-05, version 2.1.0); no runner lock; escalated records v3-03, v3-05, v3-05-r are history (their re-runs were accepted).
+1. Local install with the user's OK (`py -3 build_installer.py`, silent setup, restart the exe; never while the user games without asking) → user check (`v3.CP`).
+2. Release `2.2.0` only on the user's "release" (BUILD.md "Release": `version.py` 2.2.0, ff `main` to `dev`, tag `v2.2.0` → `release.yml` builds and publishes).
+3. Open elsewhere (no action here): forge inbox holds the role-usage / OpenRouter per-item-per-role spend proposal (amendments 1-3) and the `forge rerun` inherited-PRE-FIX observation. Gates are `gate.mode: agy` (`gemini-4-neon-medium`, I43).
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -183,3 +181,4 @@ State for a new session: dev = origin/dev (pushed); main = 742c8b4 (release 2.1.
 - 2026-12-07 · v3-05-new-logo · ESCALATED (3 audit REJECT rounds, converging) · ~1 h 45 min wall · re-run v3-05-new-logo-r.
 - 2026-12-07 · v3-05-new-logo-r · ESCALATED "test cannot fail" (PRE-FIX = record code while the open finding was a missing test — Architect item error; also `forge rerun` copied the parent's PRE-FIX, runner inbox) · re-run 2 v3-05-new-logo-r-r against dev.
 - 2026-12-07 · v3-05-new-logo(-r)(-r-r) · 336 pass + 2 slow skipped (runner 326 s) · ~3 h wall over 3 runs · gates $2.20 (list) · DeepSeek $0.548 (22 runs) · accepted in re-run 2, round 2 · Architect item errors: too big; wrong PRE-FIX on re-run 1.
+- 2026-12-07 · v3-06-logo-v · 336 pass + 2 slow skipped (runner 279 s) · 50 min wall · gates agy `gemini-4-neon-medium` G1 42 s (37.7k tok) + G2 19 s (26.4k tok) · MiMo $0.047 (3 runs, 62 calls; first-pass, 0 rounds; running MiMo spend $0.047 / $12.00 credit).
