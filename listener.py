@@ -88,7 +88,27 @@ DEFAULT_SILENCE_DELAY_SEC = 2.0
 MIN_SILENCE_DELAY_SEC = 0.5
 MAX_SILENCE_DELAY_SEC = 10.0
 # A quiet room measures well below this; speech and most music above it.
+# Kept for callers/tests that pass an explicit fixed threshold (v3-24, I57).
 SILENCE_RMS_THRESHOLD = 0.02
+# v3-24 (I57): the production default adapts to the room instead of using one
+# compile-time cutoff. A -34 dBFS cutoff counted soft speech on a quiet desk
+# microphone as silence. The active threshold is SILENCE_SPEECH_MARGIN above a
+# rolling ambient noise floor, clamped to a sane range: a quiet room (~0.002)
+# gives ~0.005, so soft speech (0.012) resets the counter while genuine silence
+# still counts; a noisy room (~0.012) gives ~0.030, so its ambient noise still
+# counts as silence. The floor falls fast (DOWN) and rises very slowly (UP, with
+# an absolute per-block cap) so sustained speech never drags it up.
+MIN_SILENCE_RMS = 0.004
+MAX_SILENCE_RMS = 0.05
+SILENCE_SPEECH_MARGIN = 2.5
+NOISE_FLOOR_SEED_CAP = MAX_SILENCE_RMS / SILENCE_SPEECH_MARGIN   # 0.02
+# A block below this is a DIGITAL gap (a WAV's zero padding), not room
+# ambience: letting it drag the floor down would then make a noisy room's own
+# hum read as speech until the slow upward adaptation recovers (~20 s).
+NOISE_FLOOR_MIN_RMS = MIN_SILENCE_RMS / SILENCE_SPEECH_MARGIN    # 0.0016
+NOISE_FLOOR_DOWN_ALPHA = 0.5                                   # per 0.1 s block
+NOISE_FLOOR_UP_ALPHA = 0.005                                   # per 0.1 s block
+NOISE_FLOOR_UP_STEP = 0.00004      # absolute cap per block (0.0004 RMS / s)
 
 
 def input_level(chunk):
@@ -297,14 +317,15 @@ class Listener:
     device name, or a legacy index -- resolved at every start) and the model
     directory (settings.py supplies them per run; the defaults are today's values).
     silence_threshold: the RMS below which a 0.1 s block counts as silence
-    (v3-20); the default is the production one, the tests pass a fixed value.
+    (v3-20); an explicit number is used exactly as given, while None (the
+    production default, v3-24) adapts to the room's noise floor.
     """
 
     def __init__(self, events=None, stop_event=None, send_key=None,
                  audio_source=None, model=None, commands=None,
                  mic_device=MIC_DEVICE, model_path=MODEL_PATH,
                  foreground_app=None, run_action=None,
-                 silence_threshold=SILENCE_RMS_THRESHOLD):
+                 silence_threshold=None):
         self.events = events if events is not None else queue.Queue()
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self._send_key = send_key if send_key is not None else keyboard.press_and_release
@@ -367,6 +388,10 @@ class Listener:
                 # the end of the audio discards it for free. It is armed only by
                 # a command with refire_on_silence, and it is single-shot.
                 refire = {"command": None, "quiet_blocks": 0, "target_blocks": 0}
+                # v3-24 (I57): the adaptive room estimate, run-local. None until
+                # the first level block seeds it, and unused when the caller
+                # passed an explicit fixed silence_threshold.
+                noise_floor = None
                 while True:
                     if self.stop_event.is_set():
                         break
@@ -399,10 +424,35 @@ class Listener:
                         level_tail = level_tail[LEVEL_BYTES:]
                         rms = input_level(block)
                         self.events.put({"type": "level", "rms": rms})
+                        # v3-24: the fixed cutoff is only for an explicit
+                        # caller; production follows the room. The floor seed is
+                        # capped so a stream opening on loud speech cannot pin
+                        # it high, and downward adaptation is fast while upward
+                        # is rate-limited so sustained speech never reads as
+                        # ambient noise.
+                        if self._silence_threshold is not None:
+                            silence_threshold = self._silence_threshold
+                        else:
+                            if noise_floor is None:
+                                noise_floor = min(
+                                    max(rms, NOISE_FLOOR_MIN_RMS),
+                                    NOISE_FLOOR_SEED_CAP)
+                            elif rms < noise_floor:
+                                if rms >= NOISE_FLOOR_MIN_RMS:
+                                    noise_floor += NOISE_FLOOR_DOWN_ALPHA * (
+                                        rms - noise_floor)
+                            else:
+                                noise_floor += min(
+                                    NOISE_FLOOR_UP_ALPHA * (rms - noise_floor),
+                                    NOISE_FLOOR_UP_STEP)
+                            silence_threshold = min(
+                                MAX_SILENCE_RMS,
+                                max(MIN_SILENCE_RMS,
+                                    noise_floor * SILENCE_SPEECH_MARGIN))
                         # The silence re-fire counts these blocks, never a clock:
                         # a fixture decoding faster than real time stays exact.
                         if refire["command"] is not None:
-                            if rms < self._silence_threshold:
+                            if rms < silence_threshold:
                                 refire["quiet_blocks"] += 1
                             else:
                                 refire["quiet_blocks"] = 0

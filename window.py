@@ -364,6 +364,7 @@ ABOUT_OFFLINE = " \u00b7 offline"      # the design's `.v`: "<model> \u00b7 offl
 OPEN_SETTINGS = "Open"
 EXPORT_SETTINGS = "Export\u2026"
 IMPORT_SETTINGS = "Import\u2026"
+SETTINGS_BACKUP_HELP = "Save or restore your commands and settings as JSON"
 SETTINGS_EXPORTED = "settings exported to "
 SETTINGS_IMPORTED = "settings imported"
 SETTINGS_EXPORT_FAILED = "could not export the settings: "
@@ -1180,7 +1181,7 @@ class StatusWindow:
         return label
 
     def _build_settings(self, tab):
-        """The Settings tab (design #p-settings): MICROPHONE, GENERAL, ABOUT.
+        """The Settings tab (design #p-settings): MICROPHONE, GENERAL, BACKUP, ABOUT.
 
         The Microphone card is the v1-01b picker (a saved device NAME, the
         Windows default, the "(not connected)" label) plus the design's refresh
@@ -1369,8 +1370,41 @@ class StatusWindow:
                                              pady=(0, 12))
         self._paint_pause_hotkey_mode()
 
+        # ---- Backup (v3-24, I57) ------------------------------------------
+        backup = self._settings_card(scroller, 2, "BACKUP")
+        ctk.CTkLabel(backup, text=SETTINGS_BACKUP_HELP, anchor="w",
+                     justify="left", wraplength=380,
+                     font=ui_theme.font(ui_theme.FONT_LABEL),
+                     text_color=MUTED).grid(row=1, column=0, columnspan=2,
+                                            sticky="ew", padx=14,
+                                            pady=(0, 6))
+        backup_row = ctk.CTkFrame(backup, fg_color="transparent")
+        backup_row.grid(row=2, column=0, columnspan=2, sticky="w", padx=14,
+                        pady=(0, 4))
+        # v3-22: back up / restore the whole settings file (a worker thread each).
+        self.export_settings_button = ctk.CTkButton(
+            backup_row, text=EXPORT_SETTINGS, width=84, height=28,
+            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.export_settings_clicked)
+        self.export_settings_button.grid(row=0, column=0, sticky="w",
+                                         padx=(0, 8))
+        self.import_settings_button = ctk.CTkButton(
+            backup_row, text=IMPORT_SETTINGS, width=84, height=28,
+            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.import_settings_clicked)
+        self.import_settings_button.grid(row=0, column=1, sticky="w")
+        self.settings_notice_label = ctk.CTkLabel(
+            backup, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.settings_notice_label.grid(row=3, column=0, columnspan=2,
+                                        sticky="ew", padx=14, pady=(0, 12))
+
         # ---- About -------------------------------------------------------
-        about = self._settings_card(scroller, 2, "ABOUT", columns=3)
+        about = self._settings_card(scroller, 3, "ABOUT", columns=3)
         about.grid_columnconfigure(0, weight=0, minsize=110)  # the .kv key column
         about.grid_columnconfigure(1, weight=1)         # the .kv value column
         self.about_version_label = self._about_row(
@@ -1388,28 +1422,6 @@ class StatusWindow:
                                        pady=(2, 14))
         # v3-05 fold I37: "Developed by" + the LRGEX logo (one image per theme).
         self._build_about_developer(about, 4)
-        # v3-22: back up / restore the whole settings file (a worker thread each).
-        self.export_settings_button = ctk.CTkButton(
-            about, text=EXPORT_SETTINGS, width=84, height=24,
-            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-            text_color=ui_theme.ACCENT, border_width=0,
-            font=ui_theme.font(ui_theme.FONT_SUB),
-            command=self.export_settings_clicked)
-        self.export_settings_button.grid(row=5, column=0, columnspan=2,
-                                         sticky="w", padx=(14, 6), pady=(0, 4))
-        self.import_settings_button = ctk.CTkButton(
-            about, text=IMPORT_SETTINGS, width=84, height=24,
-            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-            text_color=ui_theme.ACCENT, border_width=0,
-            font=ui_theme.font(ui_theme.FONT_SUB),
-            command=self.import_settings_clicked)
-        self.import_settings_button.grid(row=6, column=0, columnspan=2,
-                                         sticky="w", padx=(14, 6), pady=(0, 4))
-        self.settings_notice_label = ctk.CTkLabel(
-            about, text="", anchor="w", justify="left", wraplength=380,
-            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
-        self.settings_notice_label.grid(row=7, column=0, columnspan=2,
-                                        sticky="ew", padx=14, pady=(0, 12))
 
     def _build_about_developer(self, parent, row):
         """The About card's last row: the text and the shipped LRGEX logo.

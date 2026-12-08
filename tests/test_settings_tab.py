@@ -1,4 +1,4 @@
-"""The Settings tab (v2-04, design/ui-v2.html `#p-settings`): three cards.
+"""The Settings tab (v2-04, design/ui-v2.html `#p-settings`): four cards.
 
 Real CustomTkinter on the pytest main thread with a withdrawn root, real files
 under tmp_path, the real controller. The mic list is this PC's real one (a
@@ -87,11 +87,11 @@ def windows(settings_root):
         yield build
 
 
-# ---- the three cards -----------------------------------------------------
+# ---- the four cards ------------------------------------------------------
 
 def test_the_three_cards_carry_the_design_titles_and_subtitles(tmp_path, model,
                                                                windows):
-    """MICROPHONE, GENERAL, ABOUT, and the two new General rows' wording."""
+    """MICROPHONE, GENERAL, BACKUP, ABOUT (v3-24), and the General rows' wording."""
     path = write_settings(tmp_path / "settings.json")
     controller = app_helpers.make_controller(path, model)
     window = windows(controller)
@@ -100,7 +100,7 @@ def test_the_three_cards_carry_the_design_titles_and_subtitles(tmp_path, model,
         open_settings_tab(window)
 
         assert [label.cget("text") for label in window.settings_titles] == [
-            "MICROPHONE", "GENERAL", "ABOUT"]
+            "MICROPHONE", "GENERAL", "BACKUP", "ABOUT"]
 
         titles = {key: row[0].cget("text")
                   for key, row in window.setting_rows.items()}
