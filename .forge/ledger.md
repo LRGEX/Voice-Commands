@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **Released `v2.4.0`** (`main` = `abf11c3`, GitHub Release `v2.4.0` + `VoiceCommandsSetup-2.4.0.exe` live; CI passed in `9m 02s`; `v3.4` self-updater + `v3-27-v34-polish` complete, `588 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **`v3-28-v241-fixes` (`I62`) starting** (clean upgrade `[InstallDelete]` for `{app}\_internal`, tray startup race fix, collapse empty 200 px Activity `banners_frame` → rebuild & silent install → `v2.4.1` release on user's say). Released `v2.4.0` (`main` = `abf11c3`, `588 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -90,6 +90,7 @@
 - I59 2026-12-08 user: requested in-app self-updater matching `gug007/lpm` (`updates_windows.rs` + `updates.rs`: GitHub Releases check, one-click download + progress + SHA-256, `CREATE_SUSPENDED` Inno Setup passive upgrade + `/RELAUNCH` auto-restart), made `LRGEX/Voice-Commands` public after Architect secret sweep (0 secrets in files/history), and approved **v3.4 full auto** (`v3-25-self-update-core` → `v3-26-self-update-ui` → silent install → `v3.4.CP`).
 - I60 2026-12-08 user (`v3.4.CP` check): live GitHub check returned "You're up to date"; held `v2.4.0` release to add 4 polish items (`v3-27-v34-polish`, Tier 1, "approved full auto install"): (1) 6-hour periodic background update check surfacing Activity banner, (2) Pause hotkey row alignment + unclipped subtitle, (3) remove Commands bottom hint (`COMMANDS_FOOTER`), (4) in-place per-command ON/OFF toggle without rebuilding all cards.
 - I61 2026-12-08 user (`v3.4.CP` passed): "all works, relaese" → release `v2.4.0` (`main` ff to `dev`, tag `v2.4.0` → `release.yml`), enabling live end-to-end self-update test from installed `2.3.0` to `2.4.0`.
+- I62 2026-12-08 user (live `2.3.0` → `2.4.0` self-update test): self-update downloaded/installed/relaunched cleanly, exposing 3 real bugs → "approved full auto and install" for `v3-28-v241-fixes` (Tier 1): (1) `[InstallDelete]` `{app}\_internal` in `installer/VoiceCommands.iss` so upgrades never leave stale packages (`_internal\backports\zstd` broke `urllib3`), (2) fix tray startup race (`icon.visible = True` before force-refreshing icon/title under a lock), (3) `grid_remove()` empty `banners_frame` on Activity tab to remove the 200 px gap above Last trigger.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -189,6 +190,7 @@
 | v3.26 | item | v3-26-self-update-ui | v3.25 | | Settings **UPDATES** controls (Check for updates, status/progress, Update now) + dismissible Activity update banner (reuse module-scoped window per L68). Tier 2, `GATE-EFFORT: high`. |
 | v3.27 | item | v3-27-v34-polish | v3.26 | | 6-hour periodic update check, Pause hotkey row alignment, remove Commands bottom hint, in-place command ON/OFF toggle (`I60`). Tier 1. |
 | v3.4.CP | checkpoint | | v3.27 | done | USER: "all works, relaese" (`I61`); release `v2.4.0` approved. |
+| v3.28 | item | v3-28-v241-fixes | v3.4.CP | | Clean upgrade `[InstallDelete]` `{app}\_internal`, tray startup race fix, collapse empty 200 px Activity `banners_frame` (`I62`). Tier 1. |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -199,7 +201,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Clean resting state after `v2.4.0`. User can click **Check for updates → Update to v2.4.0** inside installed `2.3.0` to test live self-update end-to-end.
+1. Full auto (`I62`): run `v3-28-v241-fixes` → rebuild & silent per-user install + installed `--self-test` → ready for `v2.4.1` release on user's `"release"`.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
