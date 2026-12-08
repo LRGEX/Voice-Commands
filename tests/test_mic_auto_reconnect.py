@@ -504,3 +504,68 @@ def test_the_ui_and_the_tray_say_they_wait_for_the_microphone(reconnect_ui):
     # Leave the module fixtures paused, not reconnecting.
     assert controller.stop_listener() is True
     assert snapshot_flag(controller) is False
+
+
+@pytest.mark.parametrize("action", ["apply-ui", "apply-full", "refresh"])
+def test_V323_REG_apply_and_refresh_while_reconnecting_keep_the_poll_armed(
+        reconnect, action):
+    """REGRESSION: V323_REG -- a settings apply / device refresh keeps the poll.
+
+    apply_settings and refresh_input_devices cancel the waiting `vcv-reconnect`
+    poll on entry. Before this fix they never re-armed it while the controller
+    was ALREADY waiting (listening is False in that state), so a theme save, a
+    mic change or opening the picker left state=error, reconnecting=False and no
+    poll forever -- only "Try again" recovered. The user never paused, so the
+    reconnect must survive the call and still restart listening when the
+    microphone returns.
+    """
+    controller, seams, used, started, _ = reconnect
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+        "the disconnect never entered the reconnecting state"
+
+    if action == "refresh":
+        names, message = controller.refresh_input_devices()
+        assert names == []
+        assert message is None
+    else:
+        if action == "apply-ui":
+            applied = dataclasses.replace(
+                controller.settings,
+                sound_on_trigger=not controller.settings.sound_on_trigger)
+        else:
+            applied = dataclasses.replace(controller.settings,
+                                          mic_device="Headset Mic (USB)")
+        assert controller.apply_settings(applied) == (True, None)
+
+    assert controller.listening is False
+    assert snapshot_flag(controller) is True, \
+        f"{action} disarmed auto-reconnect while the user had not paused"
+
+    seams.present.set()
+    assert app_helpers.wait_until(lambda: controller.listening is True), \
+        f"the listener did not restart after {action} while reconnecting"
+    assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+    assert app_helpers.wait_until(lambda: reconnect_threads() == [])
+    assert len(app_helpers.listener_threads()) == 1
+    assert len(started) == 2, f"{action} started more than the one reconnect run"
+
+    # A user pause (stop_listener) stays final: a later apply or refresh must
+    # NOT bring the poll back (the user asked for paused).
+    used[1].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller))
+    assert controller.stop_listener() is True
+    applied = dataclasses.replace(
+        controller.settings,
+        sound_on_trigger=not controller.settings.sound_on_trigger)
+    assert controller.apply_settings(applied) == (True, None)
+    assert snapshot_flag(controller) is False, \
+        "apply_settings armed a poll the user had paused"
+    controller.refresh_input_devices()
+    assert snapshot_flag(controller) is False, \
+        "refresh_input_devices armed a poll the user had paused"
+    assert reconnect_threads() == []
+    assert len(started) == 2
