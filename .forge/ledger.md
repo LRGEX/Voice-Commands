@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.3 full auto resuming (user approved Option A)** (`v3-19`..`v3-22` accepted first-pass; `v3-23-mic-auto-reconnect-r-r-r` reusing `6f86e14d` with exact 2 remaining fixes, Tier 1 `GATE-EFFORT: high` → spot check → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.3 complete on `dev` (`v3-19`..`v3-23-mic-auto-reconnect-r-r-r` accepted; `549 passed, 2 skipped`; `v3-23` spot-checked clean).** Building installer + silent per-user install + `--self-test` before `v3.3.CP`. Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -25,7 +25,7 @@
 - pi (role model) cost policy (I29 + I38; Opus is out of scope here): thinking investigator HIGH / builder MEDIUM / auditor MEDIUM — measured $0.22 → $0.12 per item, approvals unchanged (3/3 first pass). Do NOT cut further: builder low / investigator medium save ~$0.01-0.02 per item but risk fix rounds; DeepSeek v4.1 flash is already among the cheapest models. The one lever that matters: AVOID fix rounds and escalations (v3-01 alone $0.79 ≈ 7 normal items) — write exact measurable acceptance rules (state every edge: v3-03/v3-04 knob gaps), keep items small, fit any measure plan inside the 1750 s role limit (v3-02). Set `risk: high` (2nd auditor) only for audio-thread / concurrency / real-system-state items, not every UI item; `hard: true` rarely. Measure pi cost per item with `.forge/drafts/usage_per_item.py` until Forge records role usage itself (forge inbox 2026-12-06 "role-usage").
 - Research: .forge/research/2026-12-06-openrouter-spend.md (OpenRouter key-management API, per-key usage, usage.cost; basis of the forge inbox role-usage amendments).
 - Architect item rules (2026-12-07, from v3-01/v3-03/v3-04/v3-05): (1) A re-run whose open findings are missing TESTS on correct code gets NO PRE-FIX (fail-before against the base); check `forge rerun` did not copy the parent's PRE-FIX. (2) Split big UI items: an animation or other stateful UI behaviour is its own item (v3-05 took 3 runs ~$0.55 DeepSeek + ~$2.2 gates; v3-01 2 runs). (3) State every visible edge in UI acceptance rules (the knob gap needed v3-03 AND v3-04). (4) A rendered image/state needs a widget-level read-back pin (`cget("image")`), not only the cached object.
-- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui, v3-18-test-hygiene-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui, v3-18-test-hygiene-r, v3-23-mic-auto-reconnect-r-r-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -173,7 +173,7 @@
 | v3.20 | item | v3-20-silence-refire-core | v3.19 | | Per-command "Fire again after silence" (`refire_on_silence` + `silence_delay_sec` 0.5–10 s, default 2.0 s) on 0.1 s RMS stream. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 | v3.21 | item | v3-21-commands-v33-ui | v3.20 | | Commands tab UI: per-command ON/OFF switch on cards + Aliases & "Fire again after silence" controls in editor (reuse module-scoped window per L68). Tier 2, `GATE-EFFORT: high`. |
 | v3.22 | item | v3-22-import-export-settings | v3.21 | | Export / Import settings JSON buttons in Settings (strict validation, atomic save, injectable dialog seams). Tier 1. |
-| v3.23 | item | v3-23-mic-auto-reconnect | v3.22 | | Auto-reconnect when USB/wireless mic disconnects and returns (status banner, `reinitialize_audio()`, respects Pause/Exit). Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.23 | item | v3-23-mic-auto-reconnect > v3-23-mic-auto-reconnect-r > v3-23-mic-auto-reconnect-r-r > v3-23-mic-auto-reconnect-r-r-r | v3.22 | | Auto-reconnect when USB/wireless mic disconnects and returns (status banner, `reinitialize_audio()`, respects Pause/Exit). Tier 1, `GATE-EFFORT: high`. |
 | v3.3.CP | checkpoint | | v3.23 | | USER: test v3.3 features in-game/dictation; release only on the user's "release". |
 
 ## Backlog
@@ -185,7 +185,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto + auto-install (`I56`): run `v3-23-mic-auto-reconnect` → spot check `v3-23` → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.3.CP` (no auto-release per `I47`).
+1. `v3.3.CP` (user test of installed v3.3 build: per-command ON/OFF switch, aliases, silence re-fire, Export/Import settings JSON, mic auto-reconnect). No auto-release per `I47` (remind user `v3.1` + `v3.2` + `v3.3` are ready for `v2.3.0` whenever they say `release`).
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
@@ -240,3 +240,4 @@
 - 2026-12-08 · v3-23-mic-auto-reconnect · ESCALATED (3 audit REJECTs, converging to 1 remaining major: `apply_settings`/`refresh_input_devices` while reconnecting disarmed auto-reconnect) · 1 h 38 min wall · re-run `v3-23-mic-auto-reconnect-r` reusing `73d2da6a`.
 - 2026-12-08 · v3-23-mic-auto-reconnect-r · ESCALATED at `08-failbefore` (1-line test race: bare `assert len(listener_threads()) == 1` before `thread.start()` after fixing all 3 audit majors at `644a968f`) · 48 min wall · re-run `v3-23-mic-auto-reconnect-r-r` reusing `644a968f`.
 - 2026-12-08 · v3-23-mic-auto-reconnect-r-r · ESCALATED (3 audit REJECTs, 2 small items left at `6f86e14d`: `controller.py:857` `or was_recoverable` + real-Listener permanent-error test) · 1 h 23 min wall · user approved Option A → `v3-23-mic-auto-reconnect-r-r-r` (Tier 1, `GATE-EFFORT: high`) reusing `6f86e14d`.
+- 2026-12-08 · v3-23-mic-auto-reconnect-r-r-r · 549 pass + 2 slow skipped (runner 761 s under load) · 1 h 03 min wall · gates agy `gemini-4-neon-high` G1 37 s + G2 53 s · DeepSeek $0.100 (5 runs; 1 audit correction round; $0.464 total across v3-23) · spot-checked clean.
