@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **`v3-28-v241-fixes` (`I62`) starting** (clean upgrade `[InstallDelete]` for `{app}\_internal`, tray startup race fix, collapse empty 200 px Activity `banners_frame` → rebuild & silent install → `v2.4.1` release on user's say). Released `v2.4.0` (`main` = `abf11c3`, `588 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **`v3-28-v241-fixes` accepted first-pass (`591 passed, 2 skipped`; `v3-25` spot-checked clean).** Rebuilding installer + silent per-user install + `--self-test`, ready for `v2.4.1` release on user's say. Released `v2.4.0` (`main` = `abf11c3`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -25,7 +25,7 @@
 - pi (role model) cost policy (I29 + I38; Opus is out of scope here): thinking investigator HIGH / builder MEDIUM / auditor MEDIUM — measured $0.22 → $0.12 per item, approvals unchanged (3/3 first pass). Do NOT cut further: builder low / investigator medium save ~$0.01-0.02 per item but risk fix rounds; DeepSeek v4.1 flash is already among the cheapest models. The one lever that matters: AVOID fix rounds and escalations (v3-01 alone $0.79 ≈ 7 normal items) — write exact measurable acceptance rules (state every edge: v3-03/v3-04 knob gaps), keep items small, fit any measure plan inside the 1750 s role limit (v3-02). Set `risk: high` (2nd auditor) only for audio-thread / concurrency / real-system-state items, not every UI item; `hard: true` rarely. Measure pi cost per item with `.forge/drafts/usage_per_item.py` until Forge records role usage itself (forge inbox 2026-12-06 "role-usage").
 - Research: .forge/research/2026-12-06-openrouter-spend.md (OpenRouter key-management API, per-key usage, usage.cost; basis of the forge inbox role-usage amendments).
 - Architect item rules (2026-12-07, from v3-01/v3-03/v3-04/v3-05): (1) A re-run whose open findings are missing TESTS on correct code gets NO PRE-FIX (fail-before against the base); check `forge rerun` did not copy the parent's PRE-FIX. (2) Split big UI items: an animation or other stateful UI behaviour is its own item (v3-05 took 3 runs ~$0.55 DeepSeek + ~$2.2 gates; v3-01 2 runs). (3) State every visible edge in UI acceptance rules (the knob gap needed v3-03 AND v3-04). (4) A rendered image/state needs a widget-level read-back pin (`cget("image")`), not only the cached object.
-- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui, v3-18-test-hygiene-r, v3-23-mic-auto-reconnect-r-r-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui, v3-18-test-hygiene-r, v3-23-mic-auto-reconnect-r-r-r, v3-25-self-update-core — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -201,7 +201,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto (`I62`): run `v3-28-v241-fixes` → rebuild & silent per-user install + installed `--self-test` → ready for `v2.4.1` release on user's `"release"`.
+1. User checks installed `v3-28-v241-fixes` build (no 200 px Activity gap, green tray icon on startup, clean `_internal` upgrade) → ready for `v2.4.1` release on user's `"release"`.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
@@ -261,3 +261,4 @@
 - 2026-12-08 · v3-25-self-update-core · 580 pass + 2 slow skipped (runner 818 s under load) · 43 min wall · gates agy `gemini-4-neon-high` G1 111 s + G2 86 s · DeepSeek $0.080 (4 runs; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-26-self-update-ui · 585 pass + 2 slow skipped (runner 840 s under load) · 41 min wall · gates agy `gemini-4-neon-high` G1 146 s + G2 93 s · DeepSeek $0.072 (3 runs, 97 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-27-v34-polish · 588 pass + 2 slow skipped (runner 857 s under load) · 39 min wall · gates agy `gemini-4-neon-medium` G1 42 s + G2 37 s · DeepSeek $0.076 (3 runs, 116 calls; first-pass, 0 audit rounds).
+- 2026-12-08 · v3-28-v241-fixes · 591 pass + 2 slow skipped (runner 864 s under load) · 37 min wall · gates agy `gemini-4-neon-medium` G1 28 s + G2 21 s · DeepSeek $0.050 (3 runs, 75 calls; first-pass, 0 audit rounds) · `v3-25` spot-checked clean.
