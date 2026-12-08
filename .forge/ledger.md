@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **`v3-18-test-hygiene-r` accepted** (`35m48s`, DeepSeek `$0.122` both runs, `484 passed, 2 skipped`, paired A/B −10–12 %, spot-checked clean). `v3.2` installed locally on `dev`, awaiting `v3.2.CP` verdict. Released `v2.2.0` (`main` = `f58ad4a`; 9 accepted items ahead on `dev`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.3 full auto + auto-install started (I56)** (`v3.2.CP` passed; `v3-19-command-enable-aliases-core` written and starting → `v3-20` → `v3-21` → `v3-22` → `v3-23` → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`, `GATE-EFFORT: high` on T2/`risk: high`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -84,6 +84,7 @@
 - I53 2026-12-07 user: reported hotkey recording fragile (Ctrl, F12/F-keys) + "approvedf" — added `v3-17-hotkey-recorder-fix` (Tier 1) to `v3.2` full auto (after `v3-16-actions-ui`, before silent install & `v3.2.CP`): Win32 `event.keycode` (VK) first for Arabic/English layout-independent recording (`a-z`, `0-9`, `f1-f24`, `pause`, `scroll lock`, OEM punctuation via `MapVirtualKeyW`), `Ctrl`/`Alt`/`Shift`/`Win` via `event.state` + injectable `GetKeyState`, live held-modifier display, `"break"` on `<KeyPress>`/`<KeyRelease>`, `<FocusOut>` guard against `Alt`/`F10`.
 - I54 2026-12-08 user: picked Option 1 after `v3-18-test-hygiene` proved `< 390 s` unreachable test-only (~180 real CTk window builds × 0.87 s) — keep `7f65dcd` (−12% shared Tk root + `close_controller()` fast teardown) + 3 minor auditor fixes via `v3-18-test-hygiene-r`, and raise `testHygiene.maxSuiteSec` `390` → `560` (468 s + 20%).
 - I55 2026-12-08 user: "approved" + "i only care about quality , and unecessary test time" — add shared-window prevention rule (`L68`) for all future UI items (`v3.3+`), and stop running low-ROI standalone test-hygiene items unless suite time nears ~12 min (`testHygiene.maxSuiteSec` stays 560 or raised as needed).
+- I56 2026-12-08 user: `v3.2.CP` passed ("I will set the test as passed and if I find a problem later I will tell you") + "approved full auto with auto install" — **v3.3 locked**: (1) per-command `enabled` + `aliases` (`v3-19`), (2) per-command "Fire again after silence" `refire_on_silence` + `silence_delay_sec` (`0.5–10.0 s`, default `2.0 s`, single-shot, manual-repeat cancels, `v3-20`), (3) Commands tab UI for enabled switch + aliases + silence refire (`v3-21`), (4) Export/Import settings JSON (`v3-22`), (5) Mic auto-reconnect on USB/wireless disconnect (`v3-23`), + silent local install & `--self-test` (never launch exe from `agy`), stop at `v3.3.CP` (no auto-release).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -163,7 +164,17 @@
 | v3.16 | item | v3-16-actions-ui | v3.15 | | Commands tab Action Type selector in inline editor (swaps input per type + Browse for `launch`), card/Activity display, and Command "Test" button on cards. Tier 2, `GATE-EFFORT: high`. |
 | v3.17 | item | v3-17-hotkey-recorder-fix | v3.16 | | Layout-independent Win32 `event.keycode` (VK) hotkey recording (`a-z`, `0-9`, `f1-f24`, `pause`, `scroll lock`, OEM), `GetKeyState` modifiers incl. `Win`, live held-modifier display, `Alt`/`F10` focus-theft guard (I53). Tier 1. |
 | v3.18 | item | v3-18-test-hygiene > v3-18-test-hygiene-r | v3.17 | | Test hygiene (`TEST-ONLY: true`, Tier 1): keep `7f65dcd` (−12% shared Tk root + fast teardown) + 3 minor fixes; `maxSuiteSec` raised to 560 (I54). |
-| v3.2.CP | checkpoint | | v3.18 | | USER: test pause hotkey recorder + audio cue, all 5 action types, Test button, and fixed hotkey recorder (Arabic/Ctrl/F-keys); release only on the user's "release". |
+| v3.2.CP | checkpoint | | v3.18 | done | USER: set as passed (I56); release only on the user's "release". |
+
+### v3.3 — per-command toggle, aliases, silence re-fire, import/export, mic auto-reconnect (user I56)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.19 | item | v3-19-command-enable-aliases-core | v3.2.CP | | Per-command `enabled` flag + `aliases` list in `Command`/`settings.py`/`listener.py`/`controller.py`. Tier 1. |
+| v3.20 | item | v3-20-silence-refire-core | v3.19 | | Per-command "Fire again after silence" (`refire_on_silence` + `silence_delay_sec` 0.5–10 s, default 2.0 s) on 0.1 s RMS stream. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.21 | item | v3-21-commands-v33-ui | v3.20 | | Commands tab UI: per-command ON/OFF switch on cards + Aliases & "Fire again after silence" controls in editor (reuse module-scoped window per L68). Tier 2, `GATE-EFFORT: high`. |
+| v3.22 | item | v3-22-import-export-settings | v3.21 | | Export / Import settings JSON buttons in Settings (strict validation, atomic save, injectable dialog seams). Tier 1. |
+| v3.23 | item | v3-23-mic-auto-reconnect | v3.22 | | Auto-reconnect when USB/wireless mic disconnects and returns (status banner, `reinitialize_audio()`, respects Pause/Exit). Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.3.CP | checkpoint | | v3.23 | | USER: test v3.3 features in-game/dictation; release only on the user's "release". |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -174,9 +185,8 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. `v3.2.CP` user check: test installed `v3.2` app (Pause hotkey recorder + audio cue, 5 Action Types + Test button, fixed Arabic/Ctrl/F-key recorder).
-2. Release reminder (`I47`): 9 accepted items (all of `v3.1` + `v3.2` + `v3-18`) are ahead of `v2.2.0`; say `"release"` whenever you want `v2.3.0` published.
-3. Next roadmap: discuss/plan `v3.3` proposals (1. per-command enable/disable, 2. import/export, 3. headset auto-reconnect, 4. phrase aliases, 5. per-command "Fire again after silence" + delay). Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
+1. Full auto + auto-install (`I56`): run `v3-19-command-enable-aliases-core` → `v3-20-silence-refire-core` → `v3-21-commands-v33-ui` → `v3-22-import-export-settings` → `v3-23-mic-auto-reconnect` → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.3.CP` (no auto-release per `I47`).
+2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
