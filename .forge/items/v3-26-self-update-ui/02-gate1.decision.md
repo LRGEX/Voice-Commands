@@ -1,0 +1,18 @@
+APPROVE — sound UI plan; amending scope to allow updating the second Settings card-order pin in `tests/test_v33_polish.py` and adding four binding implementation notes below.
+
+AMENDED SCOPE: window.py, app.py (only if wiring a clean tray/window teardown callback for `install_update`), tests/test_self_update_ui.py (new), tests/test_settings_tab.py (Settings card order), tests/test_v33_polish.py (update `V324_REG`'s Settings card-order list and `about` card index at lines 234–237). Do NOT touch updater.py, controller.py, listener.py, settings.py, actions.py, tray.py, ui_theme.py, installer/VoiceCommands.iss, CLAUDE.md, or .forge/**.
+
+Notes for the builder:
+1. Live download progress & immediate state transitions (`controller.py` is read-only): `controller.check_for_update()`, `controller.install_update()`, and `on_progress()` update `self._update` without calling `self._notify()`, while `window.drain()` only calls `_render()` when `work or self._dirty`.
+   - `check_updates_clicked()`, `install_update_clicked()`, and `dismiss_update_clicked()` must immediately repaint the update card and Activity banners (not wait for a future notify).
+   - In `drain()`, when `not (work or self._dirty)` and `self._rendered.get("update", {}).get("status") in ("checking", "downloading", "installing")`, read `snapshot = self.controller.snapshot()` and if `snapshot["update"] != self._rendered.get("update")`, call only `_render_update(snapshot["update"])` and `_render_banners(snapshot)` — never full `_render()` (preserves `test_a_level_event_repaints_nothing` and costs zero snapshots while idle).
+   - Guard `update_progress_bar.set(...)` when `progress is None` (set `0.0`, never pass `None`).
+2. Activity update banner (`window.py`):
+   - `ui_theme.py` is out of scope; use existing `"ok"` in `ui_theme.BANNER_BG`/`BANNER_BORDER` (with a non-warning icon badge rather than yellow `"!"`).
+   - Do not collide **Update** and **Dismiss** in the same grid column in `_build_banner` (e.g. Update in `column=2`, Dismiss in `column=3`), and bind the update banner's Dismiss button to `self.dismiss_update_clicked` (not `self.dismiss_mic_warning_clicked`).
+   - Include the update action/dismiss flags alongside `text` in `_render_banners`'s cache `key` tuple so transitions (`available` → `downloading` → `installing`) drop the buttons and repaint progress/install text cleanly.
+3. `tests/test_v33_polish.py` (`V324_REG`): update both the expected title list at lines 234–235 (`["MICROPHONE", "GENERAL", "BACKUP", "UPDATES", "ABOUT"]`) and line 237 (`about = cards[4][0]` or lookup by title) so `V324_REG` keeps verifying Backup vs About widget containment.
+4. Module-scoped window & teardown test isolation (`tests/test_self_update_ui.py`, L68):
+   - Reset `self._exit_requested = False` in `_shutdown()` alongside setting `self._teardown_done` in `finally:`.
+   - Remember `controller._install_update_worker`'s `teardown()` always calls `controller.exit()` (`controller._closed = True`). Keep ONE module-scoped `StatusWindow` on `shared_root` (with a non-destructive test `on_exit` stub when testing `teardown_for_update`), and ensure no test closes the shared controller before later tests in the same file run (either test `teardown_for_update()` via worker thread + `drain()` without invoking `controller.exit()` mid-module, or place the test that invokes `teardown()` last while ensuring `-k V326_REG` also passes standalone and fails pre-fix on pre-existing observables `window.settings_titles` / `window.banner_texts`).
+   - Cite the installed CustomTkinter path/docs for `CTkProgressBar` (and any other new external API call) in your report.
