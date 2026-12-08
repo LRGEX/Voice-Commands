@@ -1,0 +1,149 @@
+{
+  "state": "escalated",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 1
+  },
+  "history": [
+    {
+      "ts": "2026-12-08T04:47:04.409Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-08T04:47:04.412Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-08T04:47:04.489Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator a39e7638479d485eb1a721b69c6e1537ab9463e3"
+    },
+    {
+      "ts": "2026-12-08T04:47:04.497Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:47:04.499Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 1ffe4997ce9cea743413be739f5bfb5f4e1de8c73d756c0889e4ec389b785807"
+    },
+    {
+      "ts": "2026-12-08T04:52:22.953Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-08T04:54:15.907Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-08T04:54:15.941Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder a39e7638479d485eb1a721b69c6e1537ab9463e3"
+    },
+    {
+      "ts": "2026-12-08T04:54:15.981Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:54:15.986Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 1ffe4997ce9cea743413be739f5bfb5f4e1de8c73d756c0889e4ec389b785807"
+    },
+    {
+      "ts": "2026-12-08T05:08:29.782Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built a39e7638479d485eb1a721b69c6e1537ab9463e3..72f9cb160bdea81160b7e7ad59a2bf3119731791 (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-08T05:08:30.043Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 72f9cb160bdea81160b7e7ad59a2bf3119731791"
+    },
+    {
+      "ts": "2026-12-08T05:08:30.051Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T05:08:30.053Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 1ffe4997ce9cea743413be739f5bfb5f4e1de8c73d756c0889e4ec389b785807"
+    },
+    {
+      "ts": "2026-12-08T05:13:04.307Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 72f9cb160bdea81160b7e7ad59a2bf3119731791"
+    },
+    {
+      "ts": "2026-12-08T05:13:04.313Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T05:13:04.315Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 1ffe4997ce9cea743413be739f5bfb5f4e1de8c73d756c0889e4ec389b785807"
+    },
+    {
+      "ts": "2026-12-08T05:22:10.838Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: major — apply_settings() with settings.save() OSError while reconnecting leaves the controller permanently disarmed (state=error, no vcv-reconnect), violating AC2/Gate 1 note 3; no test covers it."
+    },
+    {
+      "ts": "2026-12-08T05:22:10.840Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-08T05:22:10.900Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 72f9cb160bdea81160b7e7ad59a2bf3119731791"
+    },
+    {
+      "ts": "2026-12-08T05:22:10.940Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 07-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T05:22:10.942Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 1ffe4997ce9cea743413be739f5bfb5f4e1de8c73d756c0889e4ec389b785807"
+    },
+    {
+      "ts": "2026-12-08T05:35:13.995Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "REGRESSION-CMD fails at the builder commit 644a968f (exit 1: F...... [100%] ================================== FAILURES =================================== _____ test_V323_REG_recov)"
+    }
+  ]
+}
