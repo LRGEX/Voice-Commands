@@ -1,0 +1,263 @@
+{
+  "state": "escalated",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 3
+  },
+  "history": [
+    {
+      "ts": "2026-12-08T03:04:43.729Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-08T03:04:43.732Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-08T03:04:43.807Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 83de5dfdcb4902a3b078642e4a77421c432c78df"
+    },
+    {
+      "ts": "2026-12-08T03:04:43.814Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T03:04:43.817Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T03:06:47.231Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-08T03:09:56.659Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-08T03:09:56.738Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 83de5dfdcb4902a3b078642e4a77421c432c78df"
+    },
+    {
+      "ts": "2026-12-08T03:09:56.807Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T03:09:56.810Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T03:39:22.054Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 83de5dfdcb4902a3b078642e4a77421c432c78df..5cfcaa4d2d1950cf9b6c5e875c19627d9fdcb2c8 (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-08T03:39:22.314Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 5cfcaa4d2d1950cf9b6c5e875c19627d9fdcb2c8"
+    },
+    {
+      "ts": "2026-12-08T03:39:22.325Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T03:39:22.327Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T03:42:00.918Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 5cfcaa4d2d1950cf9b6c5e875c19627d9fdcb2c8"
+    },
+    {
+      "ts": "2026-12-08T03:42:00.928Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T03:42:00.930Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T03:45:12.968Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: gate note 6 coverage missing — no test for `sd.PortAudioError` on open, and the `finished_callback`→`_stream_dead` recovery is only pinned as \"callable\" (fix itself verified correct by hand probe)."
+    },
+    {
+      "ts": "2026-12-08T03:45:12.970Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-08T03:45:13.006Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 5cfcaa4d2d1950cf9b6c5e875c19627d9fdcb2c8"
+    },
+    {
+      "ts": "2026-12-08T03:45:13.046Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 07-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T03:45:13.049Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T04:03:47.970Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 5cfcaa4d2d1950cf9b6c5e875c19627d9fdcb2c8..b340a169aef8753d8e352c86f80925740167629d (fail-before ok (base 83de5dfd = original))"
+    },
+    {
+      "ts": "2026-12-08T04:03:48.156Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor b340a169aef8753d8e352c86f80925740167629d"
+    },
+    {
+      "ts": "2026-12-08T04:03:48.164Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 09-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:03:48.167Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T04:08:24.725Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor b340a169aef8753d8e352c86f80925740167629d"
+    },
+    {
+      "ts": "2026-12-08T04:08:24.735Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 10-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:08:24.738Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T04:14:04.268Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: major — a mic disconnect during a settings apply leaves `state=error`, `reconnecting=False` forever (AC2 violated; reproduced in a temp copy)"
+    },
+    {
+      "ts": "2026-12-08T04:14:04.271Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-08T04:14:04.308Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder b340a169aef8753d8e352c86f80925740167629d"
+    },
+    {
+      "ts": "2026-12-08T04:14:04.349Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 11-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:14:04.352Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T04:32:56.220Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built b340a169aef8753d8e352c86f80925740167629d..73d2da6aaca3815d4313b7c51d1d16d61a54578c (fail-before ok (base 83de5dfd = original))"
+    },
+    {
+      "ts": "2026-12-08T04:32:56.415Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 73d2da6aaca3815d4313b7c51d1d16d61a54578c"
+    },
+    {
+      "ts": "2026-12-08T04:32:56.422Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 13-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:32:56.426Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T04:37:30.979Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 73d2da6aaca3815d4313b7c51d1d16d61a54578c"
+    },
+    {
+      "ts": "2026-12-08T04:37:30.987Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 14-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-08T04:37:30.990Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 9aa7d67b9636127b6982c4ede638497b279df0229edff4dabd2c63aa266eea79"
+    },
+    {
+      "ts": "2026-12-08T04:42:55.863Z",
+      "from": "auditing",
+      "to": "escalated",
+      "why": "3 audit REJECTs (last: major — apply_settings/refresh_input_devices while reconnecting permanently disarms auto-reconnect, leaving state=error until a manual click (AC2 violated; reproduced in a temp copy))"
+    }
+  ]
+}
