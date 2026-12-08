@@ -820,7 +820,11 @@ class AppController:
             # that dies DURING it (settings.save, or the stop/start below) must
             # keep its auto-reconnect, unlike one that was already paused.
             was_listening = self.listening
+            # A poll already waiting for the microphone was cancelled above too;
+            # the user did NOT pause, so the apply must re-arm it (v3-23 audit).
+            was_reconnecting = self.reconnecting
             pending = self._cancel_reconnect_locked()
+        rearm = False
         try:
             with self._toggle_lock:
                 if self._closed:
@@ -828,6 +832,9 @@ class AppController:
                 try:
                     settings.save(new_settings, self.settings_path)
                 except OSError as exc:
+                    # The settings did not change: an apply that failed to save
+                    # must still hand a waiting microphone back to the poll.
+                    rearm = was_reconnecting
                     return False, f"could not save the settings: {exc}"
                 with self._run_lock:
                     listening = self.listening
@@ -874,19 +881,31 @@ class AppController:
                         # disconnect would never recover (v3-23 audit major).
                         self._allow_reconnect = True
                         self._recoverable_error = False
-                    elif was_listening and not self._closed:
-                        # The run died DURING this apply, so the poll cancelled
-                        # on entry has no successor. Arm it again -- and let a
+                    elif ((was_listening or was_reconnecting)
+                          and not self._closed):
+                        # The run died DURING this apply, or the user was already
+                        # waiting for the microphone, so the poll cancelled on
+                        # entry has no successor. Re-enable arming -- and let a
                         # recoverable error that is still queued arm it in
                         # _handle -- or state=error would stick forever and
                         # only "Try again" would recover (v3-23 audit major).
                         self._allow_reconnect = True
-                        if self._recoverable_error:
-                            self._arm_reconnect_locked()
+                        if was_reconnecting:
+                            self._recoverable_error = True
+                        rearm = True
         finally:
             # After _toggle_lock is released: the poll thread may be waiting for
-            # that same lock (v3-23, the deadlock trap).
+            # that same lock (v3-23, the deadlock trap). Join it BEFORE a
+            # replacement is spawned, so there is never a second poll.
             self._join_reconnect(pending)
+            if rearm:
+                with self._run_lock:
+                    # Re-check under the lock: a concurrent Pause, "Try again"
+                    # or exit() during the join must never be overridden.
+                    if (self._allow_reconnect and self._recoverable_error
+                            and not self._closed and not self.listening):
+                        self._arm_reconnect_locked()
+                self._notify()
         # Outside _toggle_lock (it may join the hotkey thread), before
         # _notify() so subscribers see the registration result (gate 1 site).
         self._apply_hotkey(new_settings)
@@ -930,7 +949,11 @@ class AppController:
         262 ms).
         """
         with self._run_lock:
+            # Refreshing the picker while the poll waits for the microphone must
+            # not leave the controller disarmed (the user did not pause).
+            was_reconnecting = self.reconnecting
             pending = self._cancel_reconnect_locked()
+        rearm = False
         try:
             with self._toggle_lock:
                 if self._closed:
@@ -946,8 +969,19 @@ class AppController:
                 self._reinitialize_audio_seam()
                 names = self._input_device_names_seam()
                 failed = listening and not self._start_locked()
+                with self._run_lock:
+                    if was_reconnecting and not self._closed and not self.listening:
+                        self._allow_reconnect = True
+                        self._recoverable_error = True
+                        rearm = True
         finally:
             self._join_reconnect(pending)
+            if rearm:
+                with self._run_lock:
+                    if (self._allow_reconnect and self._recoverable_error
+                            and not self._closed and not self.listening):
+                        self._arm_reconnect_locked()
+                self._notify()
         self._notify()
         return names, (RESTART_MESSAGE if failed else None)
 
