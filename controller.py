@@ -854,7 +854,7 @@ class AppController:
                     # the user did not pause, so restore BOTH policy flags here
                     # (an early return skips the block below) or state=error
                     # would stick forever (v3-23 audit major).
-                    if was_reconnecting:
+                    if was_reconnecting or was_recoverable:
                         with self._run_lock:
                             if not self._closed:
                                 self._allow_reconnect = True

@@ -886,3 +886,97 @@ def test_V323_REG_reinit_waits_for_the_listener_thread_to_exit(reconnect):
         assert len(started) == 2
     finally:
         release.set()
+
+
+def test_V323_REG_apply_save_failure_while_the_run_ends_keeps_the_poll_armed(
+        tmp_path, model, monkeypatch):
+    """REGRESSION: V323_REG -- a save failure with the run ending inside it.
+
+    The save-failure test above runs while the controller is already
+    reconnecting. Here the recoverable error has been recorded but the run is
+    still winding down (`reconnecting=False`), and `settings.save` releases it
+    and waits for its thread to exit before raising OSError. The save-OSError
+    early return restored the policy flags only for `was_reconnecting`, so the
+    wind-down flag captured on entry was dropped and state=error stuck forever
+    (v3-23 audit major). The user never paused.
+    """
+    controller, seams, release, calls, handled = make_wind_down_controller(
+        tmp_path, model)
+    controller_module = app_helpers.tray_module("controller")
+    try:
+        assert controller.start_listener() is True
+        assert handled.wait(timeout=10.0), \
+            "the recoverable error event was never dispatched"
+        assert app_helpers.listener_threads() != [], \
+            "the run ended before the apply window could be entered"
+        assert snapshot_flag(controller) is False
+
+        def save_failing_after_the_run_ends(new_settings, settings_path):
+            release.set()
+            assert app_helpers.wait_until(
+                lambda: app_helpers.listener_threads() == []), \
+                "the winding-down run never exited inside the apply"
+            raise OSError("the disk is gone")
+
+        monkeypatch.setattr(controller_module.settings, "save",
+                            save_failing_after_the_run_ends)
+        applied = dataclasses.replace(
+            controller.settings,
+            sound_on_trigger=not controller.settings.sound_on_trigger)
+        ok, message = controller.apply_settings(applied)
+        assert ok is False
+        assert "could not save the settings" in message
+        assert controller.listening is False, \
+            "the run ended inside the failed save and must not be listening"
+
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "a failed save with the run winding down disarmed auto-reconnect"
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the microphone returned"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert app_helpers.wait_until(lambda: reconnect_threads() == [])
+        assert len(calls) == 2
+    finally:
+        release.set()
+        app_helpers.close_controller(controller)
+
+
+def test_V323_REG_real_listener_permanent_errors_are_not_recoverable(
+        tmp_path, model):
+    """REGRESSION: V323_REG -- a permanent Listener error carries no recoverable flag.
+
+    The reconnect loop keys off `event.get("recoverable")`, so a permanent
+    failure (no enabled command, an unloadable model, no known phrase) must
+    stay a plain error event. The `PermanentListener` fake hard-codes that
+    shape; this drives the REAL Listener, so marking any of its three permanent
+    paths recoverable in listener.py fails here. All three return before a
+    stream is opened: no microphone is touched.
+    """
+    cases = {
+        "no enabled command": dict(commands=[], model=model),
+        "bad model_path": dict(commands=None, model=None,
+                               model_path=str(tmp_path / "missing_model")),
+        "unknown phrase": dict(
+            commands=[listener_module.Command(
+                phrase="zzzz qqqq", hotkey="", min_confidence=0.5,
+                cooldown_sec=1.0)],
+            model=model),
+    }
+    for label, kwargs in cases.items():
+        events = queue.Queue()
+        Listener(events=events, stop_event=threading.Event(),
+                 send_key=app_helpers.Sender(), **kwargs).run()
+        drained = []
+        while True:
+            try:
+                drained.append(events.get_nowait())
+            except queue.Empty:
+                break
+        errors = [event for event in drained if event["type"] == "error"]
+        assert errors, f"{label}: the real Listener reported no error event"
+        for event in errors:
+            assert "recoverable" not in event, \
+                f"{label}: a permanent error was marked recoverable"
+        assert drained[-1]["type"] == "stopped", \
+            f"{label}: the error was not followed by stopped"
