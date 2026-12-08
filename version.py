@@ -10,4 +10,4 @@ name (`VoiceCommandsSetup-<version>.exe`), in an Inno `/D` switch and in the
 registry's Uninstall entry.
 """
 
-VERSION = "2.4.0"
+VERSION = "2.4.1"
