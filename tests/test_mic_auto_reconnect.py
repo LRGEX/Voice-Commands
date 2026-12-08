@@ -237,7 +237,8 @@ def test_V323_REG_recoverable_disconnect_reconnects_then_pause_cancels(reconnect
     assert app_helpers.wait_until(lambda: controller.listening is True), \
         "the listener did not restart after the microphone returned"
     assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
-    assert len(app_helpers.listener_threads()) == 1
+    assert app_helpers.wait_until(lambda: len(app_helpers.listener_threads()) == 1), \
+        "the restarted listener thread never appeared"
     assert len(started) == 2, "the reconnect start count is not exactly one"
 
     # A SECOND disconnect, then the user pauses: reconnect is cancelled for good.
@@ -550,7 +551,8 @@ def test_V323_REG_apply_and_refresh_while_reconnecting_keep_the_poll_armed(
         f"the listener did not restart after {action} while reconnecting"
     assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
     assert app_helpers.wait_until(lambda: reconnect_threads() == [])
-    assert len(app_helpers.listener_threads()) == 1
+    assert app_helpers.wait_until(lambda: len(app_helpers.listener_threads()) == 1), \
+        f"{action} never restarted the listener thread"
     assert len(started) == 2, f"{action} started more than the one reconnect run"
 
     # A user pause (stop_listener) stays final: a later apply or refresh must
@@ -611,7 +613,8 @@ def test_V323_REG_apply_save_failure_while_reconnecting_keeps_the_poll_armed(
         "the listener did not restart after a failed apply while reconnecting"
     assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
     assert app_helpers.wait_until(lambda: reconnect_threads() == [])
-    assert len(app_helpers.listener_threads()) == 1
+    assert app_helpers.wait_until(lambda: len(app_helpers.listener_threads()) == 1), \
+        "the listener thread never restarted after a failed apply"
     assert len(started) == 2
 
 
@@ -648,7 +651,8 @@ def test_V323_REG_refresh_failure_while_reconnecting_keeps_the_poll_armed(
         "the listener did not restart after a failed refresh while reconnecting"
     assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
     assert app_helpers.wait_until(lambda: reconnect_threads() == [])
-    assert len(app_helpers.listener_threads()) == 1
+    assert app_helpers.wait_until(lambda: len(app_helpers.listener_threads()) == 1), \
+        "the listener thread never restarted after a failed refresh"
     assert len(started) == 2
 
 
