@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: Running `v3-18-test-hygiene-r` (Tier 1, `TEST-ONLY: true`; Option 1 I54: reuse `7f65dcd` −12% speedup + 3 minor auditor fixes; `testHygiene.maxSuiteSec` raised `390` → `560`). `v3.2` installed locally on `dev` (`62dd771`), awaiting `v3.2.CP`. Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **`v3-18-test-hygiene-r` accepted** (`35m48s`, DeepSeek `$0.122` both runs, `484 passed, 2 skipped`, paired A/B −10–12 %, spot-checked clean). `v3.2` installed locally on `dev`, awaiting `v3.2.CP` verdict. Released `v2.2.0` (`main` = `f58ad4a`; 9 accepted items ahead on `dev`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -25,7 +25,7 @@
 - pi (role model) cost policy (I29 + I38; Opus is out of scope here): thinking investigator HIGH / builder MEDIUM / auditor MEDIUM — measured $0.22 → $0.12 per item, approvals unchanged (3/3 first pass). Do NOT cut further: builder low / investigator medium save ~$0.01-0.02 per item but risk fix rounds; DeepSeek v4.1 flash is already among the cheapest models. The one lever that matters: AVOID fix rounds and escalations (v3-01 alone $0.79 ≈ 7 normal items) — write exact measurable acceptance rules (state every edge: v3-03/v3-04 knob gaps), keep items small, fit any measure plan inside the 1750 s role limit (v3-02). Set `risk: high` (2nd auditor) only for audio-thread / concurrency / real-system-state items, not every UI item; `hard: true` rarely. Measure pi cost per item with `.forge/drafts/usage_per_item.py` until Forge records role usage itself (forge inbox 2026-12-06 "role-usage").
 - Research: .forge/research/2026-12-06-openrouter-spend.md (OpenRouter key-management API, per-key usage, usage.cost; basis of the forge inbox role-usage amendments).
 - Architect item rules (2026-12-07, from v3-01/v3-03/v3-04/v3-05): (1) A re-run whose open findings are missing TESTS on correct code gets NO PRE-FIX (fail-before against the base); check `forge rerun` did not copy the parent's PRE-FIX. (2) Split big UI items: an animation or other stateful UI behaviour is its own item (v3-05 took 3 runs ~$0.55 DeepSeek + ~$2.2 gates; v3-01 2 runs). (3) State every visible edge in UI acceptance rules (the knob gap needed v3-03 AND v3-04). (4) A rendered image/state needs a widget-level read-back pin (`cget("image")`), not only the cached object.
-- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
+- Spot checks so far: v0-03b, v0-05, v1-02, v2-03, v2-06, v3-01-r, v3-03-r, v3-05-r-r, v3-13-pause-hotkey-ui, v3-18-test-hygiene-r — no leaks (`.forge/spot-checks/`). Next one: the runner names it.
 
 ## Design intake
 - I1 2026-12-04 user: "make it have a UI and such" — verdict: accept; UI around the working listener, recognition unchanged.
@@ -83,6 +83,7 @@
 - I52 2026-12-07 user: "approved on full auto" + "with auto install" + "pause after 1 item finishes i wanna update my treminals" + "keep deepseek" — DeepSeek confirmed as role model (`high`/`medium`/`medium`; MiMo pilot closed at `$0.501`/`$12.00` credit); **USER PAUSE** active after `v3-14-pause-hotkey-recorder`, resuming `v3.2` full auto + auto-install on `"continue"`.
 - I53 2026-12-07 user: reported hotkey recording fragile (Ctrl, F12/F-keys) + "approvedf" — added `v3-17-hotkey-recorder-fix` (Tier 1) to `v3.2` full auto (after `v3-16-actions-ui`, before silent install & `v3.2.CP`): Win32 `event.keycode` (VK) first for Arabic/English layout-independent recording (`a-z`, `0-9`, `f1-f24`, `pause`, `scroll lock`, OEM punctuation via `MapVirtualKeyW`), `Ctrl`/`Alt`/`Shift`/`Win` via `event.state` + injectable `GetKeyState`, live held-modifier display, `"break"` on `<KeyPress>`/`<KeyRelease>`, `<FocusOut>` guard against `Alt`/`F10`.
 - I54 2026-12-08 user: picked Option 1 after `v3-18-test-hygiene` proved `< 390 s` unreachable test-only (~180 real CTk window builds × 0.87 s) — keep `7f65dcd` (−12% shared Tk root + `close_controller()` fast teardown) + 3 minor auditor fixes via `v3-18-test-hygiene-r`, and raise `testHygiene.maxSuiteSec` `390` → `560` (468 s + 20%).
+- I55 2026-12-08 user: "approved" + "i only care about quality , and unecessary test time" — add shared-window prevention rule (`L68`) for all future UI items (`v3.3+`), and stop running low-ROI standalone test-hygiene items unless suite time nears ~12 min (`testHygiene.maxSuiteSec` stays 560 or raised as needed).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -173,10 +174,9 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Running `v3-18-test-hygiene` (Tier 1, `TEST-ONLY: true`, DeepSeek + `agy` Neon medium).
-2. `v3.2.CP` user check: test installed `v3.2` app (Pause hotkey recorder + audio cue, 5 Action Types + Test button, fixed Arabic/Ctrl/F-key recorder).
-3. Release reminder (`I47`): 8 accepted items (all of `v3.1` + `v3.2`) are ahead of `v2.2.0`; say `"release"` whenever you want `v2.3.0` published.
-4. Next roadmap: discuss/plan `v3.3` proposals (1. per-command enable/disable, 2. import/export, 3. headset auto-reconnect, 4. phrase aliases, 5. per-command "Fire again after silence" + delay). Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
+1. `v3.2.CP` user check: test installed `v3.2` app (Pause hotkey recorder + audio cue, 5 Action Types + Test button, fixed Arabic/Ctrl/F-key recorder).
+2. Release reminder (`I47`): 9 accepted items (all of `v3.1` + `v3.2` + `v3-18`) are ahead of `v2.2.0`; say `"release"` whenever you want `v2.3.0` published.
+3. Next roadmap: discuss/plan `v3.3` proposals (1. per-command enable/disable, 2. import/export, 3. headset auto-reconnect, 4. phrase aliases, 5. per-command "Fire again after silence" + delay). Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -222,3 +222,4 @@
 - 2026-12-07 · v3-16-actions-ui · 477 pass + 2 slow skipped (runner 354 s) · 41 min wall · gates agy `gemini-4-neon-high` G1 151 s (114.0k tok) + G2 137 s (125.7k tok) · DeepSeek ~$0.116 (first-pass, 0 audit rounds).
 - 2026-12-07 · v3-17-hotkey-recorder-fix · 483 pass + 2 slow skipped (runner 468 s; test hygiene due > 390 s) · 40 min wall · gates agy `gemini-4-neon-medium` G1 50 s (56.7k tok) + G2 18 s (31.7k tok) · DeepSeek $0.062 (3 runs, 78 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-18-test-hygiene · ESCALATED (`05-builder` proved `< 390 s` unreachable test-only under host load; `7f65dcd` gave −12% paired A/B) · 1 h 29 min wall · re-run `v3-18-test-hygiene-r` (I54: reuse `7f65dcd` + 3 minor fixes; `maxSuiteSec` → 560).
+- 2026-12-08 · v3-18-test-hygiene-r · 484 pass + 2 slow skipped (runner 606 s under background load; paired A/B −10–12 %) · 36 min wall · gates agy `gemini-4-neon-medium` G1 23 s (32.0k tok) + G2 25 s (30.2k tok) · DeepSeek $0.122 both runs (6 runs, 166 calls; first-pass on re-run, 0 audit rounds) · spot-checked clean.

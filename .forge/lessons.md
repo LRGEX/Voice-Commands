@@ -17,9 +17,6 @@
 - L59 Prefer a deterministic count (appearance observers, Tk windows) to a same-run timing ratio when the work is countable:
   a theme ratio spiked to 2.22 under load and escalated v3-03. CTkSwitch's default border_width=3 paints a ring in the
   parent bg (knob overhangs onto the card) — use 0. A Tk canvas moves embedded windows only on the next idle pass. (v3-03)
-- L60 CTkSwitch: the knob is always switch_height tall; `border_width` insets only the track — an inset knob needs a `_draw`
-  override (private API). aa-circle radii are ints and scale-truncated; test the VISIBLE glyph via `canvas.bbox`. Test 125 %
-  as `1.25 / window_dpi_scaling_dict[root]`. (v3-04)
 - L61 Animation items: pin BOTH directions of a transition with intermediate frames; count live Tk `after` jobs whose script
   names the tick (not `_anim_job is None`) across forward/reverse/hide; cancel before arming at EVERY scheduling site
   (grep them). Pre-render frames at size × DPI scaling and swap cached CTkImages (0.09 ms/frame). (v3-05)
@@ -36,3 +33,5 @@
   before `discard_window` on a shared root so `<KeyPress>` bindings don't leak across tests. (v3-14)
 - L67 Resolve injectable seams in function bodies (not def signatures) so conftest monkeypatch works; Win32 `SendInput`
   `INPUT` union needs `MOUSEINPUT` (`sizeof == 40` on 64-bit). New `Command` fields must join BOTH `_form_command` and `_update_form` `by_field`. (v3-15)
+- L68 Prevent UI test-time bloat (I55): new UI tests use `shared_root` + `close_controller()`, test pure logic without Tk
+  where possible, and reuse a module-scoped `StatusWindow` (resetting state) instead of building a fresh `StatusWindow()` per test (~0.87 s each). (v3-18)

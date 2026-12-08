@@ -166,3 +166,7 @@
 - L55 A timing budget is a same-run RATIO or a worker-held Event barrier + positive control, never an absolute ms bound
   (1 ms failed at 1.15 ms under CPU load while the ratio stayed 7 %). Cut a stress loop only with a mutation it still
   catches (10→3 saves lost the catch). (v3-00)
+
+- L60 CTkSwitch: the knob is always switch_height tall; `border_width` insets only the track — an inset knob needs a `_draw`
+  override (private API). aa-circle radii are ints and scale-truncated; test the VISIBLE glyph via `canvas.bbox`. Test 125 %
+  as `1.25 / window_dpi_scaling_dict[root]`. (v3-04)
