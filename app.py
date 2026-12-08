@@ -43,6 +43,7 @@ import threading
 
 import instance_lock
 import quit_request
+import updater
 from controller import AppController
 from tray import TrayIcon
 from window import StatusWindow
@@ -124,6 +125,11 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         previous_sigint = signal.signal(
             signal.SIGINT, lambda number, frame: request_exit())
         window.start(show=show)
+        # v3-25: clear any setup left by an interrupted update, then ask GitHub
+        # once in the background. The window polls snapshot() (100 ms), so the
+        # vcv-update thread never touches Tk; a silent failure stays invisible.
+        updater.sweep_leftovers()
+        controller.check_for_update(silent=True)
         window.root.mainloop()
     except KeyboardInterrupt:
         print("Voice Commands: exiting")

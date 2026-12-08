@@ -134,6 +134,9 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; v3-25: an UPDATE relaunches the app after a silent install, and only then;
+; the line above ("/VERYSILENT" in CI and the tests) never launches anything.
+Filename: "{app}\{#ExeName}"; Flags: nowait postinstall; Check: HasRelaunchSwitch
 
 [Registry]
 ; Only the ONE autostart value is removed, and only at uninstall: installing
@@ -145,6 +148,24 @@ Root: HKCU; Subkey: "{#RunKey}"; ValueType: none; ValueName: "{#RunValue}"; Flag
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+(* v3-25: the in-app updater starts Setup with "/RELAUNCH" so the app comes
+   back after the silent install. ParamCount/ParamStr are Inno Setup's own
+   functions; case-insensitive, as Windows switches are.
+   https://jrsoftware.org/ishelp/index.php?topic=isxfunc_paramcount
+   https://jrsoftware.org/ishelp/index.php?topic=isxfunc_paramstr *)
+function HasRelaunchSwitch(): Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to ParamCount do
+    if Uppercase(ParamStr(I)) = '/RELAUNCH' then
+    begin
+      Result := True;
+      Exit;
+    end;
+  Result := False;
+end;
+
 (* End a running instance through the app's own exit path. `--quit` waits for the
    app to be gone (10 s budget inside quit_request.py, README/BUILD.md) and
    returns 0. Any other exit code is logged and Setup continues: an UPGRADE from

@@ -27,6 +27,7 @@ lock), and the model thread itself takes nothing else.
 
 import collections
 import dataclasses
+import os
 import queue
 import threading
 import time
@@ -36,6 +37,8 @@ import autostart
 import global_hotkey
 import settings
 import sounds
+import updater
+import version
 from listener import (Listener, Model, input_device_names, reinitialize_audio,
                       resolve_model_path)
 
@@ -47,6 +50,7 @@ MODEL_THREAD = "vcv-model"
 SOUND_THREAD = "vcv-sound"     # the click: blocking SND_MEMORY, never the listener
 ACTION_TEST_THREAD = "vcv-action-test"   # the Test button's one action, never Tk
 RECONNECT_THREAD = "vcv-reconnect"       # the ONE microphone auto-reconnect poll
+UPDATE_THREAD = "vcv-update"             # the ONE update check/download/install
 HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
@@ -118,7 +122,9 @@ class AppController:
                  autostart_key_path=None, autostart_value_name=None,
                  hotkey_factory=None, action_runner=None,
                  reinitialize_audio=None, list_input_devices=None,
-                 reconnect_interval=RECONNECT_INTERVAL):
+                 reconnect_interval=RECONNECT_INTERVAL,
+                 update_checker=None, update_downloader=None,
+                 update_launcher=None, is_installed=None):
         self.settings_path = settings_path
         self._factory = listener_factory
         self._reinitialize_audio = reinitialize_audio
@@ -214,6 +220,26 @@ class AppController:
         self._hotkey_error = None      # the active registration error line
         self._hotkey_factory = (global_hotkey.GlobalHotkey
                                 if hotkey_factory is None else hotkey_factory)
+        # The in-app updater (v3-25): every seam is resolved at CALL time (L67),
+        # so conftest's network/process guards stay effective. `_update` is a
+        # plain dict copied by snapshot() under its own LEAF lock: it is never
+        # held while calling a seam, the launcher, teardown or exit().
+        self._update_checker = update_checker
+        self._update_downloader = update_downloader
+        self._update_launcher = update_launcher
+        self._is_installed = is_installed
+        self._update_lock = threading.Lock()
+        self._update_thread = None
+        self._update_cancel = None
+        self._update = {"status": "idle",
+                        "current_version": version.VERSION,
+                        "latest_version": None,
+                        "progress": None,
+                        "message": "",
+                        "can_install": self._installed_now(),
+                        "release_url": None,
+                        "download_url": None,
+                        "sha256": None}
         self._dispatcher = threading.Thread(target=self._dispatch,
                                             name=DISPATCH_THREAD, daemon=True)
         self._dispatcher.start()
@@ -509,6 +535,158 @@ class AppController:
         target = self._play_resume if now else self._play_pause
         threading.Thread(target=target, name=SOUND_THREAD, daemon=True).start()
 
+    # ---- the in-app updater (v3-25) ---------------------------------------
+    def _installed_now(self):
+        """Resolve the install check at CALL time (L67)."""
+        installed = self._is_installed
+        if installed is None:
+            installed = updater.is_installed
+        try:
+            return bool(installed())
+        except Exception:                      # noqa: BLE001 - never on Tk's thread
+            return False
+
+    def _update_copy(self):
+        """The public 'update' dict snapshot() hands the window."""
+        with self._update_lock:
+            return {"status": self._update["status"],
+                    "current_version": self._update["current_version"],
+                    "latest_version": self._update["latest_version"],
+                    "progress": self._update["progress"],
+                    "message": self._update["message"],
+                    "can_install": self._update["can_install"],
+                    "release_url": self._update["release_url"]}
+
+    def _set_update(self, **changes):
+        """Write the update state under its own (leaf) lock."""
+        with self._update_lock:
+            self._update.update(changes)
+
+    def _update_busy_locked(self):
+        """True when a check/download/install is in flight (holds _update_lock)."""
+        thread = self._update_thread
+        return ((thread is not None and thread.is_alive())
+                or self._update["status"] in
+                ("checking", "downloading", "installing"))
+
+    def check_for_update(self, silent=False):
+        """Start ONE background release check; False when one is in flight."""
+        with self._update_lock:
+            if self._closed or self._update_busy_locked():
+                return False
+            self._update.update(status="checking", message="", progress=None)
+            thread = threading.Thread(target=self._check_update_worker,
+                                      args=(silent,), name=UPDATE_THREAD,
+                                      daemon=True)
+            self._update_thread = thread
+        thread.start()
+        return True
+
+    def _check_update_worker(self, silent):
+        checker = self._update_checker
+        if checker is None:
+            checker = updater.check_latest
+        try:
+            with self._update_lock:
+                current = self._update["current_version"]
+            info = checker(current)
+        except Exception as exc:               # noqa: BLE001 - never on Tk's thread
+            if silent:
+                # A startup check must never alarm an offline user.
+                self._set_update(status="idle", message="", progress=None)
+            else:
+                self._set_update(status="error",
+                                 message=str(exc) or "update check failed",
+                                 progress=None)
+            self._notify()
+            return
+        installed = self._installed_now()
+        self._set_update(
+            status="available" if info.update_available else "up_to_date",
+            current_version=info.current_version,
+            latest_version=info.latest_version,
+            download_url=info.download_url,
+            sha256=info.sha256,
+            release_url=info.release_url,
+            can_install=bool(info.update_available and installed),
+            message="",
+            progress=None)
+        self._notify()
+
+    def install_update(self, on_teardown=None):
+        """Download, verify and hand the setup to the updater in the background."""
+        with self._update_lock:
+            if self._closed or self._update_busy_locked():
+                return False
+            url = self._update.get("download_url")
+            sha256 = self._update.get("sha256")
+        if not self._installed_now():
+            self._set_update(status="error", progress=None,
+                             message="updates need the installed app")
+            self._notify()
+            return False
+        if not url:
+            self._set_update(status="error", progress=None,
+                             message="no update is available")
+            self._notify()
+            return False
+        with self._update_lock:
+            if self._closed or self._update_busy_locked():
+                return False
+            cancel = threading.Event()
+            self._update_cancel = cancel
+            self._update.update(status="downloading", progress=0.0,
+                                message="")
+            thread = threading.Thread(target=self._install_update_worker,
+                                      args=(url, sha256, on_teardown, cancel),
+                                      name=UPDATE_THREAD, daemon=True)
+            self._update_thread = thread
+        thread.start()
+        return True
+
+    def _install_update_worker(self, url, sha256, on_teardown, cancel):
+        downloader = self._update_downloader
+        if downloader is None:
+            downloader = updater.download_installer
+        launcher = self._update_launcher
+        if launcher is None:
+            launcher = updater.launch_update
+
+        def on_progress(downloaded, total):
+            ratio = None
+            if total:
+                ratio = min(1.0, max(0.0, downloaded / float(total)))
+            self._set_update(progress=ratio)
+
+        try:
+            setup_path = downloader(url, expected_sha256=sha256,
+                                    on_progress=on_progress,
+                                    cancel_event=cancel)
+        except Exception as exc:               # noqa: BLE001 - never on Tk's thread
+            self._set_update(status="error", progress=None,
+                             message=str(exc) or "update download failed")
+            self._notify()
+            return
+        with self._update_lock:
+            if self._closed or cancel.is_set():
+                return
+            self._update.update(status="installing", progress=1.0, message="")
+        self._notify()
+
+        def teardown():
+            try:
+                if on_teardown is not None:
+                    on_teardown()
+            finally:
+                self.exit()
+
+        try:
+            launcher(setup_path, teardown=teardown, exit_fn=os._exit)
+        except Exception as exc:               # noqa: BLE001 - the app stays alive
+            self._set_update(status="error", progress=None,
+                             message=str(exc) or "could not start the installer")
+            self._notify()
+
     def exit(self):
         """Stop the listener and the dispatcher; safe from any thread but their own."""
         current = threading.current_thread()
@@ -524,8 +702,22 @@ class AppController:
         self.stop_listener()
         self._join_reconnect(pending)
         self._done.set()
+        # The updater (v3-25): cancel a running download and give its thread a
+        # bounded join. Skip it when THIS thread is the update thread, and while
+        # a successful launch is installing: launch_update's teardown thread is
+        # what calls exit(), and joining the install thread from there would
+        # wait on itself (bounded 2 s stall on every real upgrade).
+        with self._update_lock:
+            cancel = self._update_cancel
+            if cancel is not None:
+                cancel.set()
+            update_thread = self._update_thread
+            update_status = self._update["status"]
         if current is not self._dispatcher:
             self._dispatcher.join(timeout=JOIN_TIMEOUT)
+        if (update_thread is not None and current is not update_thread
+                and update_status != "installing"):
+            update_thread.join(timeout=JOIN_TIMEOUT)
 
     # ---- the global pause/resume hotkey (v3-12) ---------------------------
     def _apply_hotkey(self, config):
@@ -1415,7 +1607,8 @@ class AppController:
                     # (the error line says so). editor_state() carries the
                     # saved value for the v3-13 settings UI.
                     "pause_hotkey": (self._hotkey.hotkey
-                                     if self._hotkey is not None else "")}
+                                     if self._hotkey is not None else ""),
+                    "update": self._update_copy()}
 
     def _notify(self):
         for callback in list(self._subscribers):

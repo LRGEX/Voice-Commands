@@ -129,6 +129,47 @@ def no_real_filedialog(monkeypatch):
                         forbidden_save)
 
 
+@pytest.fixture(autouse=True)
+def no_real_network(monkeypatch):
+    """A test may never reach the network (v3-25).
+
+    The updater resolves `urllib.request.urlopen` at CALL time (L67), and every
+    updater test passes an explicit `opener=` seam. RAISE ONLY: the four tests
+    that drive the real `app.main()` start the silent startup check, and a
+    teardown touched-list assertion would fail them (the check swallows the
+    error by design).
+    """
+    import urllib.request
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("tests must inject the opener seam (no network)")
+
+    monkeypatch.setattr(urllib.request, "urlopen", forbidden)
+
+
+@pytest.fixture(autouse=True)
+def no_real_update_launch(monkeypatch):
+    """A test may never start the REAL setup (v3-25, F117/L42).
+
+    A forgotten `process_factory` would silently run the user's real installer,
+    which uninstalls/reinstalls the app. The import is guarded so the
+    fail-before tree (no updater.py yet) still loads.
+    """
+    try:
+        import updater
+    except Exception:                      # noqa: BLE001 - nothing to guard yet
+        yield
+        return
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError(
+            "tests must inject process_factory (never start the real setup)")
+
+    monkeypatch.setattr(updater.SuspendedProcess, "create",
+                        classmethod(forbidden))
+    yield
+
+
 TCL_INIT_ATTEMPTS = 5
 TCL_INIT_MARKER = "Can't find a usable"     # init.tcl / tk.tcl, see retry_tcl_init
 
