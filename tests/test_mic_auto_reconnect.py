@@ -381,6 +381,46 @@ def test_a_ui_only_apply_keeps_auto_reconnect_armed(reconnect):
     assert len(started) == 2
 
 
+def test_a_disconnect_during_a_settings_apply_keeps_auto_reconnect(reconnect,
+                                                                  monkeypatch):
+    """A run that dies DURING apply_settings must still reconnect (audit major).
+
+    apply_settings cancels the pending poll and disarms on entry. When the
+    stream dies inside `settings.save`, the final block used to see
+    `listening is False` and clear the flags, leaving state=error forever --
+    the pre-fix symptom this item exists to remove.
+    """
+    controller, seams, used, started, _ = reconnect
+    controller_module = app_helpers.tray_module("controller")
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    real_save = controller_module.settings.save
+
+    def save_during_disconnect(new_settings, settings_path):
+        used[0].kill()
+        assert app_helpers.wait_until(
+            lambda: app_helpers.listener_threads() == []), \
+            "the listener did not notice the disconnect during the apply"
+        return real_save(new_settings, settings_path)
+
+    monkeypatch.setattr(controller_module.settings, "save",
+                        save_during_disconnect)
+    applied = dataclasses.replace(
+        controller.settings,
+        sound_on_trigger=not controller.settings.sound_on_trigger)
+    assert controller.apply_settings(applied) == (True, None)
+    assert controller.listening is False
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+        "a disconnect during apply left the controller in STATE_ERROR for good"
+
+    seams.present.set()
+    assert app_helpers.wait_until(lambda: controller.listening is True), \
+        "the listener did not restart after the microphone returned"
+    assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+    assert len(started) == 2
+
+
 def test_toggle_while_reconnecting_cancels_and_never_restarts(reconnect):
     """(c) the global pause hotkey / Listening switch cancels the pending poll."""
     controller, seams, used, started, _ = reconnect
