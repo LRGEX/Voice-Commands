@@ -335,10 +335,15 @@ class AppController:
         if not started and was_recoverable:
             with self._run_lock:
                 if not self._closed and not self.reconnecting:
-                    # Hand the error the winding-down run already reported back
-                    # to it: its own _note_end arms the poll once it is gone.
+                    # Restore the error the winding-down run already reported.
+                    # Arming here is required: the run's end (_note_end) may
+                    # already have run in the refusal gap, seen the cleared
+                    # flags and NOT armed -- then no later event would ever
+                    # arm it (v3-23 audit major). The poll waits for/as `prior`
+                    # the still-live run, so it never re-inits under a stream.
                     self._allow_reconnect = True
                     self._recoverable_error = True
+                    self._arm_reconnect_locked(self._listener_thread)
         # Outside _toggle_lock: applying the pause hotkey may join the
         # `vcv-hotkey` thread, and that thread reaches this very method
         # through toggle() (gate 1 note 2). Before _notify(), so a refused
@@ -991,6 +996,7 @@ class AppController:
             # Refreshing the picker while the poll waits for the microphone must
             # not leave the controller disarmed (the user did not pause).
             was_reconnecting = self.reconnecting
+            was_recoverable = self._recoverable_error
             pending = self._cancel_reconnect_locked()
         rearm = False
         try:
@@ -1004,6 +1010,18 @@ class AppController:
                     stale = (not listening and self._listener_thread is not None
                              and self._listener_thread.is_alive())
                 if (listening or stale) and not self._stop_locked():
+                    # The stop was refused (the run outlived its budget): the
+                    # entry cancel above cleared the policy flags while the user
+                    # only waited for the microphone. Restore them and let the
+                    # finally arm the poll; the poll's own busy check waits for
+                    # the still-live thread, so it never re-inits under it
+                    # (v3-23 audit minor).
+                    if was_reconnecting or was_recoverable:
+                        with self._run_lock:
+                            if not self._closed and not self.listening:
+                                self._allow_reconnect = True
+                                self._recoverable_error = True
+                                rearm = True
                     return None, RESTART_MESSAGE
                 try:
                     self._reinitialize_audio_seam()
@@ -1013,7 +1031,7 @@ class AppController:
                     # disarmed while the user is only waiting for the mic
                     # (v3-23 audit major): restore the policy flags, then let
                     # the caller see the failure as before.
-                    if was_reconnecting:
+                    if was_reconnecting or was_recoverable:
                         with self._run_lock:
                             if not self._closed and not self.listening:
                                 self._allow_reconnect = True
@@ -1022,7 +1040,8 @@ class AppController:
                     raise
                 failed = listening and not self._start_locked()
                 with self._run_lock:
-                    if was_reconnecting and not self._closed and not self.listening:
+                    if ((was_reconnecting or was_recoverable)
+                            and not self._closed and not self.listening):
                         self._allow_reconnect = True
                         self._recoverable_error = True
                         rearm = True

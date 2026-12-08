@@ -155,6 +155,9 @@ class WindDownListener:
     def __init__(self, events, release):
         self.events = events
         self.release = release
+        # A stop budget that expires calls `listener.stop_event.set()`; the real
+        # drop listener has one (never used here: the run ends via `release`).
+        self.stop_event = threading.Event()
 
     def run(self):
         self.events.put({"type": "error",
@@ -783,6 +786,108 @@ def test_V323_REG_try_again_during_the_wind_down_window_keeps_the_poll_armed(
         assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
         assert len(calls) == 2
     finally:
+        release.set()
+        app_helpers.close_controller(controller)
+
+
+def test_V323_REG_try_again_when_the_refused_run_ends_keeps_the_poll_armed(
+        tmp_path, model):
+    """REGRESSION: V323_REG -- "Try again" with the run ending in the refusal gap.
+
+    The existing wind-down test releases the run only after start_listener has
+    returned. Here the run exits INSIDE the refusal, after `_start_locked` has
+    decided and while start_listener still has to restore the policy flags: its
+    `_note_end` runs first, sees the cleared flags and does not arm, and the
+    later restore armed nothing. state=error stayed with reconnecting=False and
+    no poll forever (v3-23 audit major). The user asked to listen, so the poll
+    must be armed by the restore itself.
+    """
+    controller, seams, release, calls, handled = make_wind_down_controller(
+        tmp_path, model)
+    real_start_locked = controller._start_locked
+    try:
+        assert controller.start_listener() is True
+        assert handled.wait(timeout=10.0), \
+            "the recoverable error event was never dispatched"
+        assert app_helpers.listener_threads() != [], \
+            "the run ended before the refusal gap could be entered"
+        assert snapshot_flag(controller) is False
+
+        def start_locked_ending_the_run(config=None):
+            started = real_start_locked(config)
+            if not started:
+                # End the winding-down run BEFORE start_listener restores the
+                # flags: `_note_end` must run on the disarmed controller.
+                release.set()
+                assert app_helpers.wait_until(
+                    lambda: app_helpers.listener_threads() == []), \
+                    "the refused run never exited inside the start attempt"
+            return started
+
+        controller._start_locked = start_locked_ending_the_run
+        assert controller.start_listener() is False, \
+            "a run still winding down must refuse a second listener"
+
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "a run ending in the refusal gap disarmed auto-reconnect for good"
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the microphone returned"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert app_helpers.wait_until(lambda: reconnect_threads() == [])
+        assert len(calls) == 2
+    finally:
+        controller._start_locked = real_start_locked
+        release.set()
+        app_helpers.close_controller(controller)
+
+
+def test_V323_REG_refresh_refusal_during_the_wind_down_keeps_the_poll_armed(
+        tmp_path, model):
+    """REGRESSION: V323_REG -- a refused stop inside refresh_input_devices.
+
+    refresh_input_devices cancels the poll on entry, then returns early when
+    `_stop_locked` cannot stop a still-winding-down recoverable run. That early
+    return restored the policy flags only for `was_reconnecting`; with the
+    recoverable error recorded but `reconnecting=False` the flags stayed
+    cleared and the run's end (`_note_end`) therefore never armed the poll
+    (v3-23 audit minor). The user never paused.
+    """
+    controller, seams, release, calls, handled = make_wind_down_controller(
+        tmp_path, model)
+    real_stop_locked = controller._stop_locked
+    try:
+        assert controller.start_listener() is True
+        assert handled.wait(timeout=10.0), \
+            "the recoverable error event was never dispatched"
+        assert app_helpers.listener_threads() != [], \
+            "the run ended before the refresh window could be entered"
+        assert snapshot_flag(controller) is False
+
+        # The stop budget is refused, exactly as a run that ignores its stop
+        # event for longer than JOIN_TIMEOUT: the real _stop_locked clears
+        # `listening` before the join and keeps the run registered when the
+        # budget is exceeded, so the early return is taken.
+        def refusing_stop_locked():
+            with controller._run_lock:
+                controller.listening = False
+            return False
+
+        controller._stop_locked = refusing_stop_locked
+        names, message = controller.refresh_input_devices()
+        assert message == "could not restart, try again"
+
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "a refused refresh stop disarmed auto-reconnect for good"
+        release.set()
+        assert app_helpers.wait_until(lambda: app_helpers.listener_threads() == [])
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the microphone returned"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert len(calls) == 2
+    finally:
+        controller._stop_locked = real_stop_locked
         release.set()
         app_helpers.close_controller(controller)
 
