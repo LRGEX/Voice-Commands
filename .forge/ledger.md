@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.3 complete on `dev` (`v3-19`..`v3-23-mic-auto-reconnect-r-r-r` accepted; `549 passed, 2 skipped`; `v3-23` spot-checked clean).** Building installer + silent per-user install + `--self-test` before `v3.3.CP`. Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.3 polish (`v3-24-v33-polish`, I57) starting** (user tested `v3.3.CP`: per-command toggle & mic auto-reconnect work; requested adaptive noise-floor silence detection instead of fixed `0.02` + moving Export/Import into a dedicated Settings **BACKUP** card, then rebuild & silent reinstall). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -85,6 +85,7 @@
 - I54 2026-12-08 user: picked Option 1 after `v3-18-test-hygiene` proved `< 390 s` unreachable test-only (~180 real CTk window builds × 0.87 s) — keep `7f65dcd` (−12% shared Tk root + `close_controller()` fast teardown) + 3 minor auditor fixes via `v3-18-test-hygiene-r`, and raise `testHygiene.maxSuiteSec` `390` → `560` (468 s + 20%).
 - I55 2026-12-08 user: "approved" + "i only care about quality , and unecessary test time" — add shared-window prevention rule (`L68`) for all future UI items (`v3.3+`), and stop running low-ROI standalone test-hygiene items unless suite time nears ~12 min (`testHygiene.maxSuiteSec` stays 560 or raised as needed).
 - I56 2026-12-08 user: `v3.2.CP` passed ("I will set the test as passed and if I find a problem later I will tell you") + "approved full auto with auto install" — **v3.3 locked**: (1) per-command `enabled` + `aliases` (`v3-19`), (2) per-command "Fire again after silence" `refire_on_silence` + `silence_delay_sec` (`0.5–10.0 s`, default `2.0 s`, single-shot, manual-repeat cancels, `v3-20`), (3) Commands tab UI for enabled switch + aliases + silence refire (`v3-21`), (4) Export/Import settings JSON (`v3-22`), (5) Mic auto-reconnect on USB/wireless disconnect (`v3-23`), + silent local install & `--self-test` (never launch exe from `agy`), stop at `v3.3.CP` (no auto-release).
+- I57 2026-12-08 user (`v3.3.CP` live test): per-command toggle and mic auto-reconnect work; `5 s` silence delay fired early (fixed `0.02` / `-34 dB` too high — requested standard mic-independent approach, not hand-tailored) and Export/Import should be in its own Settings card, not About → "approved" `v3-24-v33-polish` (Tier 1: adaptive noise-floor silence tracker in `listener.py` + dedicated **BACKUP** card in Settings) + rebuild & silent reinstall.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -174,7 +175,8 @@
 | v3.21 | item | v3-21-commands-v33-ui | v3.20 | | Commands tab UI: per-command ON/OFF switch on cards + Aliases & "Fire again after silence" controls in editor (reuse module-scoped window per L68). Tier 2, `GATE-EFFORT: high`. |
 | v3.22 | item | v3-22-import-export-settings | v3.21 | | Export / Import settings JSON buttons in Settings (strict validation, atomic save, injectable dialog seams). Tier 1. |
 | v3.23 | item | v3-23-mic-auto-reconnect > v3-23-mic-auto-reconnect-r > v3-23-mic-auto-reconnect-r-r > v3-23-mic-auto-reconnect-r-r-r | v3.22 | | Auto-reconnect when USB/wireless mic disconnects and returns (status banner, `reinitialize_audio()`, respects Pause/Exit). Tier 1, `GATE-EFFORT: high`. |
-| v3.3.CP | checkpoint | | v3.23 | | USER: test v3.3 features in-game/dictation; release only on the user's "release". |
+| v3.24 | item | v3-24-v33-polish | v3.23 | | Adaptive noise-floor silence detection in `listener.py` + dedicated Settings **BACKUP** card for Export/Import (`I57`). Tier 1. |
+| v3.3.CP | checkpoint | | v3.24 | | USER: test v3.3 features in-game/dictation; release only on the user's "release". |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -185,7 +187,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. `v3.3.CP` (user test of installed v3.3 build: per-command ON/OFF switch, aliases, silence re-fire, Export/Import settings JSON, mic auto-reconnect). No auto-release per `I47` (remind user `v3.1` + `v3.2` + `v3.3` are ready for `v2.3.0` whenever they say `release`).
+1. Run `v3-24-v33-polish` → rebuild installer + silent per-user install + installed `--self-test` → `v3.3.CP` re-test. No auto-release per `I47`.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
