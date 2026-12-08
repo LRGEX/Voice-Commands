@@ -397,6 +397,8 @@ PAUSE_NOT_ACTIVE = "the pause hotkey could not be registered"
 # ---- the Activity tab (v2-02, design #p-activity) --------------------------
 LISTENING_STOPPED = "Listening stopped."
 TRY_AGAIN = "Try again"
+# v3-23: the controller is polling for a disconnected microphone itself.
+RECONNECT_WAITING = "Waiting for microphone\u2026"
 LAST_EMPTY = "Say one of your commands. It shows here."
 RECENT_EMPTY = "No activity yet"
 LEVEL_OFF = "off"            # the meter's dB cell while not listening
@@ -3699,6 +3701,9 @@ class StatusWindow:
     def _header_subtitle(self, snapshot):
         """"2 commands \u00b7 <mic>" / the paused hint / the error text."""
         state = snapshot["state"]
+        if snapshot.get("reconnecting"):
+            # v3-23: the controller is polling for the microphone itself.
+            return RECONNECT_WAITING
         if state == STATE_ERROR:
             return snapshot["message"] or snapshot["status_text"]
         if state != STATE_LISTENING:
@@ -4019,7 +4024,12 @@ class StatusWindow:
         """What the Activity tab must warn about, from the controller's state."""
         specs = []
         if snapshot["state"] == STATE_ERROR:
-            message = snapshot["message"] or snapshot["status_text"]
+            # While the automatic retry poll runs, the banner says so instead
+            # of implying the user must act; "Try again" stays (v3-23).
+            if snapshot.get("reconnecting"):
+                message = RECONNECT_WAITING
+            else:
+                message = snapshot["message"] or snapshot["status_text"]
             specs.append({"kind": "bad",
                           "text": f"{LISTENING_STOPPED} {message}",
                           "retry": True, "dismiss": False})
