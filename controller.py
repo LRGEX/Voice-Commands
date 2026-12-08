@@ -862,6 +862,14 @@ class AppController:
                     # settings must start a run, not claim what does not listen.
                     if not self._start_locked(new_settings):
                         failed = True
+                with self._run_lock:
+                    if self.listening:
+                        # A UI-only apply (theme, sound) needs no restart but
+                        # still cancelled the poll above; the run that survives
+                        # it must keep its auto-reconnect armed, or a later
+                        # disconnect would never recover (v3-23 audit major).
+                        self._allow_reconnect = True
+                        self._recoverable_error = False
         finally:
             # After _toggle_lock is released: the poll thread may be waiting for
             # that same lock (v3-23, the deadlock trap).
@@ -1046,7 +1054,7 @@ class AppController:
                                     and self._listener_thread.is_alive()))
                         config = self.settings
                     if busy:
-                        return
+                        continue           # a run is live: poll again later
                     try:
                         self._reinitialize_audio_seam()
                         names = self._input_device_names_seam()
