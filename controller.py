@@ -816,6 +816,10 @@ class AppController:
         _notify() runs after the lock (L19).
         """
         with self._run_lock:
+            # Whether a run was live when the user asked for the apply: a run
+            # that dies DURING it (settings.save, or the stop/start below) must
+            # keep its auto-reconnect, unlike one that was already paused.
+            was_listening = self.listening
             pending = self._cancel_reconnect_locked()
         try:
             with self._toggle_lock:
@@ -870,6 +874,15 @@ class AppController:
                         # disconnect would never recover (v3-23 audit major).
                         self._allow_reconnect = True
                         self._recoverable_error = False
+                    elif was_listening and not self._closed:
+                        # The run died DURING this apply, so the poll cancelled
+                        # on entry has no successor. Arm it again -- and let a
+                        # recoverable error that is still queued arm it in
+                        # _handle -- or state=error would stick forever and
+                        # only "Try again" would recover (v3-23 audit major).
+                        self._allow_reconnect = True
+                        if self._recoverable_error:
+                            self._arm_reconnect_locked()
         finally:
             # After _toggle_lock is released: the poll thread may be waiting for
             # that same lock (v3-23, the deadlock trap).
