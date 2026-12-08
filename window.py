@@ -88,6 +88,7 @@ The v2 shell (v2-01), MEASURED in the same CustomTkinter 6.0.0:
 """
 
 import ctypes
+import dataclasses
 import gc
 import math
 import os
@@ -165,6 +166,15 @@ PICK_APP_LABEL = "Pick running app"
 APPS_HELP = "Empty = any app (e.g. Wow.exe)"
 NO_RUNNING_APPS = "No running apps found"
 APPS_BADGE_PREFIX = "Only in: "
+# v3-21: the per-command ON/OFF switch, alias summary and silence re-fire badge.
+CARD_OFF_STATUS = "Off"
+ALIASES_BADGE_PREFIX = "Also: "
+REFIRE_BADGE = "Auto-refire: {delay:g}s silence"
+CARD_ALIAS_MAX = 38
+ALIASES_FIELD_LABEL = "Aliases (optional)"
+ALIASES_HELP = "Comma-separated extra phrases (e.g. clip that, save clip)"
+REFIRE_FIELD_LABEL = "Fire again after silence"
+SILENCE_DELAY_LABEL = "Silence delay (s)"
 # Tk has no CSS text-overflow: in the 480 px window a card line fits ~44
 # characters at FONT 14 bold, so the card ellipsizes past that (design .cmd
 # .phrase :146 ellipsizes ON OVERFLOW). The Recent tab keeps its own limit.
@@ -516,6 +526,8 @@ class StatusWindow:
         self.hotkey_mode = "record"     # "record" (keycaps) or "type" (entry)
         self.touched = {}               # field -> the user changed it
         self._stored_confidence = None  # the edited command's stored value
+        self._stored_silence_delay = None  # the edited command's stored delay
+        self._editing_enabled = True    # the edited command's enabled state
         self._loading_form = False      # populating the form, not the user
         self._syncing_confidence = False
         self._recorder_binding = None
@@ -1098,6 +1110,11 @@ class StatusWindow:
             master=self.root, value=actions.MEDIA_LABELS["play_pause"])
         self.action_value_var = tkinter.StringVar(master=self.root)
         self.action_args_var = tkinter.StringVar(master=self.root)
+        self.aliases_var = tkinter.StringVar(master=self.root)
+        self.refire_on_silence_var = tkinter.BooleanVar(master=self.root,
+                                                        value=False)
+        self.silence_delay_var = tkinter.StringVar(master=self.root,
+                                                   value="2")
         # The slider works in whole percent (design 50-100 %) and this variable
         # is its ONLY input: CTkSlider.set() writes the variable but never calls
         # command= (ctk_slider.py:372-402, L23), so the % label reads the trace.
@@ -1111,6 +1128,11 @@ class StatusWindow:
             "write", lambda *args: self._field_changed("cooldown_sec"))
         self.apps_var.trace_add(
             "write", lambda *args: self._field_changed("apps"))
+        self.aliases_var.trace_add(
+            "write", lambda *args: self._field_changed("aliases"))
+        self.refire_on_silence_var.trace_add("write", self._refire_changed)
+        self.silence_delay_var.trace_add(
+            "write", lambda *args: self._field_changed("silence_delay_sec"))
         self.action_type_var.trace_add("write", self._action_type_changed)
         self.media_key_var.trace_add(
             "write", lambda *args: self._field_changed("action_value"))
@@ -1586,6 +1608,7 @@ class StatusWindow:
                self.pending_delete, self.form_open, self.editing_index,
                self.hotkey_mode, model is None, self.controller.model_error)
         if key == self._editor_key:
+            self._render_command_switches(state)
             return
         self._editor_key = key
         self.recording = False                 # the widgets that showed it go
@@ -1602,6 +1625,13 @@ class StatusWindow:
         self.app_picker_buttons = []
         self.apps_problem_label = None
         self.app_picker_notice_label = None
+        self.aliases_entry = None
+        self.aliases_problem_label = None
+        self.refire_checkbox = None
+        self.refire_problem_label = None
+        self.silence_delay_row = None
+        self.silence_delay_entry = None
+        self.silence_delay_problem_label = None
         # v3-16: the action selector's widgets die with the card.
         self.action_type_menu = None
         self.hotkey_panel = None
@@ -1631,6 +1661,7 @@ class StatusWindow:
         self.add_button.configure(
             state="disabled" if broken or self.form_open or self.apply_running
             else "normal")
+        self._render_command_switches(state)
         self.delete_reason_label.configure(
             text=DELETE_LAST_REASON if last_one and not broken else "")
         self._paint_editor_notice()
@@ -1652,7 +1683,7 @@ class StatusWindow:
             card, text="\u201c" + self._ellipsis(command.phrase,
                                                 CARD_PHRASE_MAX) + "\u201d",
             anchor="w", font=ui_theme.font(14, "bold"),
-            text_color=ui_theme.TEXT)
+            text_color=ui_theme.TEXT if command.enabled else ui_theme.MUTED)
         phrase.grid(row=0, column=0, sticky="w", padx=(14, 6), pady=(10, 0))
         meta = ctk.CTkFrame(card, fg_color="transparent")
         meta.grid(row=1, column=0, sticky="w", padx=(14, 6),
@@ -1704,16 +1735,65 @@ class StatusWindow:
                                 text_color=ui_theme.WARN)
             warn.grid(row=3 if command.apps else 2, column=0, sticky="w",
                       padx=(14, 6), pady=(0, 10))
+        aliases_badge = None
+        refire_badge = None
+        if command.aliases or command.refire_on_silence:
+            # v3-21: the badges live at card row 4: apps is row 2 and warn row 3
+            # (pinned by tests/test_app_filter_ui.py), and the actions column
+            # spans rows 0-3.
+            badges = ctk.CTkFrame(card, fg_color="transparent")
+            badges.grid(row=4, column=0, sticky="w", padx=(14, 6),
+                        pady=(0, 10))
+            badge_row = 0
+            if command.aliases:
+                text = ALIASES_BADGE_PREFIX + ", ".join(
+                    f'"{alias}"' for alias in command.aliases)
+                aliases_badge = ctk.CTkLabel(
+                    badges, text=self._ellipsis(text, CARD_ALIAS_MAX),
+                    anchor="w", justify="left", wraplength=300,
+                    font=ui_theme.font(11), text_color=ui_theme.MUTED)
+                aliases_badge.grid(row=badge_row, column=0, sticky="w")
+                badge_row += 1
+            if command.refire_on_silence:
+                refire_badge = ctk.CTkLabel(
+                    badges, text=REFIRE_BADGE.format(
+                        delay=command.silence_delay_sec),
+                    anchor="w", justify="left", wraplength=300,
+                    font=ui_theme.font(11), text_color=ui_theme.MUTED)
+                refire_badge.grid(row=badge_row, column=0, sticky="w")
         entry = {"index": index, "command": command, "card": card,
                  "phrase": phrase, "keys": keys, "warn": warn,
-                 "apps": apps_label,
+                 "apps": apps_label, "aliases": aliases_badge,
+                 "refire": refire_badge,
                  "confidence": confidence_label,
                  "cooldown": cooldown_label,
                  "action": action_badge, "test_button": None,
+                 "switch": None, "status": None,
                  "confirm": None, "confirm_delete": None, "confirm_keep": None}
         actions_row = ctk.CTkFrame(card, fg_color="transparent")
         actions_row.grid(row=0, column=1, rowspan=4, sticky="ne", padx=8,
                          pady=8)
+        # v3-21: the per-command ON/OFF switch, same styling as the master
+        # Listening switch; the status label makes a disabled card unmistakable.
+        toggle_row = ctk.CTkFrame(actions_row, fg_color="transparent")
+        toggle_row.grid(row=1, column=0, columnspan=3, sticky="e",
+                        pady=(6, 0))
+        status = ctk.CTkLabel(toggle_row, text=CARD_OFF_STATUS, anchor="e",
+                              font=ui_theme.font(11, "bold"),
+                              text_color=ui_theme.MUTED)
+        status.grid(row=0, column=0, padx=(0, 6))
+        if command.enabled:
+            status.grid_remove()
+        switch = widgets.Switch(
+            toggle_row, text="", width=36, switch_width=36,
+            switch_height=20, corner_radius=10, border_width=0,
+            fg_color=ui_theme.SWITCH_OFF, progress_color=ui_theme.SWITCH_ON,
+            button_color=ui_theme.SWITCH_KNOB,
+            button_hover_color=ui_theme.SWITCH_KNOB,
+            command=lambda i=index: self.command_switch_clicked(i))
+        switch.grid(row=0, column=1, sticky="e")
+        entry["switch"] = switch
+        entry["status"] = status
         if self.pending_delete == index and not broken and not last_one:
             entry["confirm"] = ctk.CTkLabel(actions_row, text="Delete?",
                                             font=ui_theme.font(11),
@@ -1765,6 +1845,53 @@ class StatusWindow:
                 entry["delete_reason"] = DELETE_LAST_REASON
         self.editor_rows.append(entry)
         return entry
+
+    def _render_command_switches(self, state):
+        """Sync every card switch with the loaded commands (never runs apply).
+
+        Called on BOTH _render_editor paths: the rebuild and the early return, so
+        a refused click and an applied change both show the real saved state.
+        """
+        self._assert_main_thread()
+        commands = state["commands"]
+        blocked = bool(state["errors"]) or self.apply_running
+        for entry in self.editor_rows:
+            switch = entry.get("switch")
+            if switch is None or not switch.winfo_exists():
+                continue
+            index = entry["index"]
+            if not 0 <= index < len(commands):
+                continue
+            if commands[index].enabled:
+                switch.select()
+            else:
+                switch.deselect()
+            switch.configure(state="disabled" if blocked else "normal")
+
+    def command_switch_clicked(self, index):
+        """A card's ON/OFF switch: save `enabled` on APPLY_THREAD (non-blocking).
+
+        The same single apply path as the form's Save, but it leaves an unrelated
+        open editor card alone. A click while the file is broken, while an apply
+        runs, out of range, or that changes nothing only reverts the widget.
+        """
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        commands = state["commands"]
+        entry = next((row for row in self.editor_rows
+                      if row["index"] == index), None)
+        widget = entry.get("switch") if entry is not None else None
+        if (state["errors"] or self.apply_running
+                or not 0 <= index < len(commands) or widget is None):
+            self._render_command_switches(state)
+            return
+        wanted = bool(widget.get())
+        command = commands[index]
+        if wanted == command.enabled:
+            return
+        updated = list(commands)
+        updated[index] = dataclasses.replace(command, enabled=wanted)
+        self._start_apply(updated, state, closes_form=False)
 
     def _build_editor_card(self, parent, row, index):
         """The inline editor (design .editor): phrase, recorder, slider, stepper."""
@@ -2045,8 +2172,47 @@ class StatusWindow:
         self.app_picker_notice_label.grid_remove()
         self.apps_problem_label = self._form_message_label(card, 22)
 
+        # v3-21: the optional extra trigger phrases, comma-separated.
+        ctk.CTkLabel(card, text=ALIASES_FIELD_LABEL, anchor="w",
+                     font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(
+            row=23, column=0, sticky="w", padx=14, pady=(10, 0))
+        self.aliases_entry = ctk.CTkEntry(
+            card, textvariable=self.aliases_var, height=34,
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.aliases_entry.grid(row=24, column=0, sticky="ew", padx=14,
+                                pady=(4, 0))
+        self.aliases_problem_label = self._form_message_label(card, 25)
+
+        # v3-20's per-command automatic re-fire; the delay row is shown/hidden
+        # with grid_remove()/grid() (L64), never by rebuilding this card.
+        self.refire_checkbox = ctk.CTkCheckBox(
+            card, text=REFIRE_FIELD_LABEL, variable=self.refire_on_silence_var,
+            onvalue=True, offvalue=False, font=ui_theme.font(12),
+            text_color=ui_theme.TEXT, fg_color=ui_theme.ACCENT,
+            hover_color=ui_theme.ACCENT_2, border_color=ui_theme.BORDER,
+            corner_radius=4, checkbox_width=18, checkbox_height=18)
+        self.refire_checkbox.grid(row=26, column=0, sticky="w", padx=14,
+                                  pady=(10, 0))
+        self.silence_delay_row = ctk.CTkFrame(card, fg_color="transparent")
+        self.silence_delay_row.grid(row=27, column=0, sticky="ew", padx=14,
+                                    pady=(4, 0))
+        ctk.CTkLabel(self.silence_delay_row, text=SILENCE_DELAY_LABEL,
+                     anchor="w", font=ui_theme.font(12),
+                     text_color=ui_theme.MUTED).grid(row=0, column=0,
+                                                      sticky="w")
+        self.silence_delay_entry = ctk.CTkEntry(
+            self.silence_delay_row, textvariable=self.silence_delay_var,
+            width=72, height=30, justify="center",
+            fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
+            corner_radius=ui_theme.RADIUS_S)
+        self.silence_delay_entry.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        self.refire_problem_label = self._form_message_label(card, 28)
+        self.silence_delay_problem_label = self._form_message_label(card, 29)
+
         buttons = ctk.CTkFrame(card, fg_color="transparent")
-        buttons.grid(row=23, column=0, sticky="w", padx=14, pady=(10, 12))
+        buttons.grid(row=30, column=0, sticky="w", padx=14, pady=(10, 12))
         self.form_cancel_button = ctk.CTkButton(
             buttons, text="Cancel", width=80, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -2063,7 +2229,7 @@ class StatusWindow:
         self.form_message_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
             text_color=WARNING)
-        self.form_message_label.grid(row=24, column=0, sticky="ew", padx=14,
+        self.form_message_label.grid(row=31, column=0, sticky="ew", padx=14,
                                      pady=(0, 10))
         if self.hotkey_mode == "type":
             self.recorder_field.grid_remove()
@@ -2074,7 +2240,33 @@ class StatusWindow:
             self.type_instead_button.configure(text=TYPE_INSTEAD,
                                                command=self.type_instead_clicked)
         self._paint_action_panel()
+        self._paint_silence_delay()
         self._refresh_recorder_ui()
+
+    def _paint_silence_delay(self):
+        """Show the delay row only while re-fire is on; never rebuild (L64)."""
+        self._assert_main_thread()
+        row = self.silence_delay_row
+        if row is None or not row.winfo_exists():
+            return
+        if self.refire_on_silence_var.get():
+            row.grid()
+        else:
+            row.grid_remove()
+            if (self.silence_delay_problem_label is not None
+                    and self.silence_delay_problem_label.winfo_exists()):
+                self.silence_delay_problem_label.configure(
+                    text="", text_color=ui_theme.FAINT)
+
+    def _refire_changed(self, *args):
+        """The re-fire checkbox changed: show/hide the delay and re-validate."""
+        self._assert_main_thread()
+        if not self.form_open:
+            return
+        if not self._loading_form:
+            self.touched["refire_on_silence"] = True
+        self._paint_silence_delay()
+        self._update_form()
 
     def _skipped_text(self, phrase):
         """The design's warn line for a phrase the model cannot hear."""
@@ -2117,7 +2309,53 @@ class StatusWindow:
                                 apps=self._parsed_apps(),
                                 action_type=action_type,
                                 action_value=action_value,
-                                action_args=action_args)
+                                action_args=action_args,
+                                enabled=self._editing_enabled,
+                                aliases=self._parsed_aliases(),
+                                refire_on_silence=bool(
+                                    self.refire_on_silence_var.get()),
+                                silence_delay_sec=self._form_silence_delay())
+
+    def _parsed_aliases(self):
+        """The aliases field as a tuple: split on commas, strip, drop empties.
+
+        Invalid and duplicate tokens are KEPT so settings.validate_command names
+        each one (the same rule as _parsed_apps).
+        """
+        self._assert_main_thread()
+        text = self.aliases_var.get()
+        return tuple(part.strip() for part in text.split(",") if part.strip())
+
+    def _form_silence_delay(self):
+        """The delay value Save hands settings; a raw string when checked.
+
+        settings.validate_silence_refire checks the delay even when re-fire is
+        off, so an unchecked box whose text is unusable must not block Save:
+        keep a valid parsed value (so a stored 3.0 round-trips), else the stored
+        valid delay, else the default.
+        """
+        self._assert_main_thread()
+        text = self.silence_delay_var.get().strip()
+        try:
+            delay = float(text)
+        except ValueError:
+            delay = text
+        else:
+            if not math.isfinite(delay):
+                delay = text
+        if self.refire_on_silence_var.get():
+            return delay
+        if isinstance(delay, float):
+            if (settings.MIN_SILENCE_DELAY_SEC <= delay
+                    <= settings.MAX_SILENCE_DELAY_SEC):
+                return delay
+        stored = self._stored_silence_delay
+        if isinstance(stored, (int, float)) and not isinstance(stored, bool):
+            if (math.isfinite(stored)
+                    and settings.MIN_SILENCE_DELAY_SEC <= stored
+                    <= settings.MAX_SILENCE_DELAY_SEC):
+                return stored
+        return settings.DEFAULT_SILENCE_DELAY_SEC
 
     def _parsed_apps(self):
         """The apps field as a tuple: split on commas, strip, drop empties.
@@ -2235,6 +2473,19 @@ class StatusWindow:
         unknown = unknown_words(model, phrase)
         return VOCABULARY_WARNING + ", ".join(unknown) if unknown else ""
 
+    def _alias_vocabulary_problem(self, aliases):
+        """The editor's model check for every alias word (one helper, two callers)."""
+        self._assert_main_thread()
+        model = self.controller.model
+        if model is None or not aliases:
+            return ""
+        unknown = []
+        for alias in aliases:
+            for word in unknown_words(model, alias):
+                if word not in unknown:
+                    unknown.append(word)
+        return VOCABULARY_WARNING + ", ".join(unknown) if unknown else ""
+
     @staticmethod
     def _cooldown_extra(command):
         """The window's own 0-60 s cap (settings.py keeps its 0-or-more rule)."""
@@ -2276,7 +2527,8 @@ class StatusWindow:
         command = self._form_command()
         problems = settings.validate_command(command, others)
         by_field = {"phrase": [], "hotkey": [], "min_confidence": [],
-                    "cooldown_sec": [], "apps": [],
+                    "cooldown_sec": [], "apps": [], "aliases": [],
+                    "refire_on_silence": [], "silence_delay_sec": [],
                     "action_type": [], "action_value": [], "action_args": []}
         for problem in problems:
             for name in by_field:
@@ -2332,6 +2584,37 @@ class StatusWindow:
         self._set_field_message(
             self.apps_problem_label, " ".join(by_field["apps"]), "apps",
             help_text=APPS_HELP)
+        # v3-21: aliases (validation then vocabulary) and the silence re-fire
+        # settings. A stored problem shows at once when editing (gate 1 note 3).
+        alias_problem = " ".join(by_field["aliases"])
+        alias_vocabulary = ("" if alias_problem
+                            else self._alias_vocabulary_problem(command.aliases))
+        alias_full = " ".join(part for part in (alias_problem,
+                                                alias_vocabulary) if part)
+        if alias_full and (self.touched.get("aliases")
+                           or (self.editing_index is not None
+                               and alias_problem)):
+            self.aliases_problem_label.configure(text=alias_full,
+                                                text_color=ui_theme.BAD)
+        else:
+            self.aliases_problem_label.configure(text=ALIASES_HELP,
+                                                text_color=ui_theme.FAINT)
+        refire_problem = " ".join(by_field["refire_on_silence"])
+        self._set_field_message(self.refire_problem_label, refire_problem,
+                                "refire_on_silence")
+        if not self.refire_on_silence_var.get():
+            delay_problem = ""
+            self.silence_delay_problem_label.configure(text="",
+                                                      text_color=ui_theme.FAINT)
+        else:
+            delay_problem = " ".join(by_field["silence_delay_sec"])
+            if delay_problem and (self.touched.get("silence_delay_sec")
+                                  or self.editing_index is not None):
+                self.silence_delay_problem_label.configure(
+                    text=delay_problem, text_color=ui_theme.BAD)
+            else:
+                self.silence_delay_problem_label.configure(
+                    text="", text_color=ui_theme.FAINT)
         value = self.confidence_var.get()
         self.confidence_value_label.configure(text=f"{round(value * 100)}%")
         note = self._stored_confidence_note(command)
@@ -2341,6 +2624,7 @@ class StatusWindow:
         else:
             self.confidence_notice_label.grid_remove()
         blocked = (bool(problems) or bool(extra) or bool(vocabulary)
+                   or bool(alias_vocabulary) or bool(delay_problem)
                    or self.apply_running or bool(state["errors"]))
         self.form_save_button.configure(
             state="disabled" if blocked else "normal")
@@ -2410,6 +2694,8 @@ class StatusWindow:
         self.form_open = False
         self.editing_index = None
         self._stored_confidence = None
+        self._stored_silence_delay = None
+        self._editing_enabled = True
         self.hotkey_mode = "record"
         self._recorder_hint = ""
         # v3-11: the picker goes back to its closed, quiet state
@@ -2433,6 +2719,9 @@ class StatusWindow:
             self.confidence_var.set(0.9)
             self.cooldown_var.set("3")
             self.apps_var.set("")
+            self.aliases_var.set("")
+            self.refire_on_silence_var.set(False)
+            self.silence_delay_var.set("2")
             self.action_type_var.set(ACTION_TYPE_LABELS[actions.ACTION_HOTKEY])
             self.media_key_var.set(actions.MEDIA_LABELS["play_pause"])
             self.action_value_var.set("")
@@ -2441,6 +2730,8 @@ class StatusWindow:
             self._loading_form = False
         self.touched = {}
         self._stored_confidence = None
+        self._stored_silence_delay = None
+        self._editing_enabled = True
         self.hotkey_mode = "record"
         self._open_form()
 
@@ -2457,6 +2748,8 @@ class StatusWindow:
         # The slider cannot go below 50 %: a stored 42 % is raised by the form,
         # and _update_form says so instead of changing it silently (gate 1).
         self._stored_confidence = command.min_confidence
+        self._stored_silence_delay = command.silence_delay_sec
+        self._editing_enabled = command.enabled
         self._loading_form = True
         try:
             self.phrase_var.set(command.phrase)
@@ -2465,6 +2758,9 @@ class StatusWindow:
                                                 command.min_confidence)))
             self.cooldown_var.set(f"{command.cooldown_sec:g}")
             self.apps_var.set(", ".join(command.apps))
+            self.aliases_var.set(", ".join(command.aliases))
+            self.refire_on_silence_var.set(command.refire_on_silence)
+            self.silence_delay_var.set(f"{command.silence_delay_sec:g}")
             action_type = command.action_type
             self.action_type_var.set(ACTION_TYPE_LABELS.get(
                 action_type, ACTION_TYPE_LABELS[actions.ACTION_HOTKEY]))
@@ -2531,7 +2827,8 @@ class StatusWindow:
                   if index != self.editing_index]
         if (settings.validate_command(command, others)
                 or self._cooldown_extra(command)
-                or self._vocabulary_problem(command.phrase)):
+                or self._vocabulary_problem(command.phrase)
+                or self._alias_vocabulary_problem(command.aliases)):
             return
         commands = list(state["commands"])
         if self.editing_index is None:
