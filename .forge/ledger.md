@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **Releasing `v2.4.1`** (`v3-28-v241-fixes`: `[InstallDelete]` `{app}\_internal`, tray startup race fix, collapse empty Activity `banners_frame`; user verified `"gap fixed"` and approved `v2.4.1` release `I63`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **Released `v2.4.1`** (`main` = `b542d53`, GitHub Release `v2.4.1` + `VoiceCommandsSetup-2.4.1.exe` live; CI passed in `8m 35s`; `v3-28-v241-fixes` complete, `591 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -202,7 +202,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Watch GitHub Actions `release.yml` for tag `v2.4.1` to publish `VoiceCommandsSetup-2.4.1.exe` on GitHub Releases, then user tests clean one-click `2.4.0` → `2.4.1` self-update.
+1. Clean resting state after `v2.4.1`. User can test live `2.4.0` → `2.4.1` auto-notification & clean `[InstallDelete]` one-click self-update.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
