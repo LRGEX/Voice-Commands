@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.4 + `v3-27-v34-polish` complete on `dev` (`588 passed, 2 skipped`).** Rebuilding installer + silent per-user install + `--self-test` for `v3.4.CP` re-test before `v2.4.0` release. Released `v2.3.0` (`main` = `bf48a27`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **Releasing `v2.4.0`** (`v3.4` in-app self-updater + `v3-27-v34-polish`; `v3.4.CP` passed `"all works"`, `588 passed, 2 skipped`, user approved release `I61`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -89,6 +89,7 @@
 - I58 2026-12-08 user (`v3.3.CP` passed): silence delay feels like 5 s and Backup card is as wanted → "let's do a release" (`v2.3.0` on `main` + tag `v2.3.0` → `release.yml`).
 - I59 2026-12-08 user: requested in-app self-updater matching `gug007/lpm` (`updates_windows.rs` + `updates.rs`: GitHub Releases check, one-click download + progress + SHA-256, `CREATE_SUSPENDED` Inno Setup passive upgrade + `/RELAUNCH` auto-restart), made `LRGEX/Voice-Commands` public after Architect secret sweep (0 secrets in files/history), and approved **v3.4 full auto** (`v3-25-self-update-core` → `v3-26-self-update-ui` → silent install → `v3.4.CP`).
 - I60 2026-12-08 user (`v3.4.CP` check): live GitHub check returned "You're up to date"; held `v2.4.0` release to add 4 polish items (`v3-27-v34-polish`, Tier 1, "approved full auto install"): (1) 6-hour periodic background update check surfacing Activity banner, (2) Pause hotkey row alignment + unclipped subtitle, (3) remove Commands bottom hint (`COMMANDS_FOOTER`), (4) in-place per-command ON/OFF toggle without rebuilding all cards.
+- I61 2026-12-08 user (`v3.4.CP` passed): "all works, relaese" → release `v2.4.0` (`main` ff to `dev`, tag `v2.4.0` → `release.yml`), enabling live end-to-end self-update test from installed `2.3.0` to `2.4.0`.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -187,7 +188,7 @@
 | v3.25 | item | v3-25-self-update-core | v3.3.CP | | New `updater.py` (GitHub Releases check, streaming download + progress + SHA-256, `CREATE_SUSPENDED` handoff, temp sweep) + `/RELAUNCH` switch in `installer/VoiceCommands.iss` + `controller.py`/`app.py` hooks. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 | v3.26 | item | v3-26-self-update-ui | v3.25 | | Settings **UPDATES** controls (Check for updates, status/progress, Update now) + dismissible Activity update banner (reuse module-scoped window per L68). Tier 2, `GATE-EFFORT: high`. |
 | v3.27 | item | v3-27-v34-polish | v3.26 | | 6-hour periodic update check, Pause hotkey row alignment, remove Commands bottom hint, in-place command ON/OFF toggle (`I60`). Tier 1. |
-| v3.4.CP | checkpoint | | v3.27 | | USER: verify v3.4 polish + self-update; release `v2.4.0` only on the user's "release". |
+| v3.4.CP | checkpoint | | v3.27 | done | USER: "all works, relaese" (`I61`); release `v2.4.0` approved. |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -198,7 +199,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. `v3.4.CP` re-test (in-place command toggle, Pause hotkey row alignment, no Commands bottom hint, Updates card + 6 h polling). Ready for `v2.4.0` release on user's `"release"` (no auto-release per `I47`).
+1. Watch GitHub Actions `release.yml` for tag `v2.4.0` to publish `VoiceCommandsSetup-2.4.0.exe` on GitHub Releases, so the user can test one-click in-app self-update from `2.3.0` → `2.4.0`.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
