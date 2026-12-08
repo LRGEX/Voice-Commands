@@ -1,10 +1,10 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **Released `v2.3.0`** (`main` = `bf48a27`, GitHub Release `v2.3.0` + `VoiceCommandsSetup-2.3.0.exe` live; CI passed in `10m23s`; `v3.1` + `v3.2` + `v3.3` + `v3-24-v33-polish` complete, `553 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.4 full auto starting (`I59`)** (`LRGEX/Voice-Commands` now public; `v3-25-self-update-core` → `v3-26-self-update-ui` → silent install → `v3.4.CP`). Released `v2.3.0` (`main` = `bf48a27`, `553 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
-- Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
+- Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
 - Gates (since 2026-12-07, I43): `gate.mode: agy`, `gate.model: gemini-4-neon-medium` (F132; Architect adds `GATE-EFFORT: high` per item for Tier 2 or `risk: high` items when needed; fallback `gate.mode: claude` = Opus one-shots). The Architect writes items, handles ASK_USER, escalations, spot checks.
 - Roles (switched back to DeepSeek 2026-12-07 per I39/I40 stop rule): `openrouter-nitro/deepseek/deepseek-v4.1-flash-1017` (thinking HIGH/MEDIUM/MEDIUM). MiMo pilot (`xiaomi/mimo-v2.6-flash`, $12.00 Xiaomi credit) result over 4 items (`v3-06`, `v3-10`, `v3-11`, `v3-12`): 4/4 first-pass (0 audit REJECT rounds), `$0.501` spent (`$11.50` remaining, avg `$0.125`/item), BUT `v3-12` hit 3× `1750 s` auditor timeouts (3h26m wall) and `v3-10` hit 1× 60 min builder timeout (2h30m wall) → stop rule triggered, back to DeepSeek. Per-role thinking via runner F114 config `thinking`: investigator HIGH / builder MEDIUM / auditor MEDIUM (user I29, 2026-12-06). GLM 5.4 rejected: too slow.
 - Measured 2026-12-04 (DeepSeek, medium task, no level suffix): 65 s wall, 56 s reasoning, 11.9k tokens, ~184 tok/s, $0.006. Intermittent stalls seen on the Morph host (2 calls hung >120 s, not reproduced).
@@ -87,6 +87,7 @@
 - I56 2026-12-08 user: `v3.2.CP` passed ("I will set the test as passed and if I find a problem later I will tell you") + "approved full auto with auto install" — **v3.3 locked**: (1) per-command `enabled` + `aliases` (`v3-19`), (2) per-command "Fire again after silence" `refire_on_silence` + `silence_delay_sec` (`0.5–10.0 s`, default `2.0 s`, single-shot, manual-repeat cancels, `v3-20`), (3) Commands tab UI for enabled switch + aliases + silence refire (`v3-21`), (4) Export/Import settings JSON (`v3-22`), (5) Mic auto-reconnect on USB/wireless disconnect (`v3-23`), + silent local install & `--self-test` (never launch exe from `agy`), stop at `v3.3.CP` (no auto-release).
 - I57 2026-12-08 user (`v3.3.CP` live test): per-command toggle and mic auto-reconnect work; `5 s` silence delay fired early (fixed `0.02` / `-34 dB` too high — requested standard mic-independent approach, not hand-tailored) and Export/Import should be in its own Settings card, not About → "approved" `v3-24-v33-polish` (Tier 1: adaptive noise-floor silence tracker in `listener.py` + dedicated **BACKUP** card in Settings) + rebuild & silent reinstall.
 - I58 2026-12-08 user (`v3.3.CP` passed): silence delay feels like 5 s and Backup card is as wanted → "let's do a release" (`v2.3.0` on `main` + tag `v2.3.0` → `release.yml`).
+- I59 2026-12-08 user: requested in-app self-updater matching `gug007/lpm` (`updates_windows.rs` + `updates.rs`: GitHub Releases check, one-click download + progress + SHA-256, `CREATE_SUSPENDED` Inno Setup passive upgrade + `/RELAUNCH` auto-restart), made `LRGEX/Voice-Commands` public after Architect secret sweep (0 secrets in files/history), and approved **v3.4 full auto** (`v3-25-self-update-core` → `v3-26-self-update-ui` → silent install → `v3.4.CP`).
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -179,6 +180,13 @@
 | v3.24 | item | v3-24-v33-polish | v3.23 | | Adaptive noise-floor silence detection in `listener.py` + dedicated Settings **BACKUP** card for Export/Import (`I57`). Tier 1. |
 | v3.3.CP | checkpoint | | v3.24 | done | USER: adaptive silence delay + Backup card + toggle + mic auto-reconnect verified; release `2.3.0` approved (`I58`). |
 
+### v3.4 — in-app self-updater (LPM Windows flow, user I59)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.25 | item | v3-25-self-update-core | v3.3.CP | | New `updater.py` (GitHub Releases check, streaming download + progress + SHA-256, `CREATE_SUSPENDED` handoff, temp sweep) + `/RELAUNCH` switch in `installer/VoiceCommands.iss` + `controller.py`/`app.py` hooks. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
+| v3.26 | item | v3-26-self-update-ui | v3.25 | | Settings **UPDATES** controls (Check for updates, status/progress, Update now) + dismissible Activity update banner (reuse module-scoped window per L68). Tier 2, `GATE-EFFORT: high`. |
+| v3.4.CP | checkpoint | | v3.26 | | USER: verify Check for updates + one-click self-update flow; release only on the user's "release". |
+
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
@@ -188,7 +196,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Clean resting state after `v2.3.0`. Wait for the user's next request (optional: plan `v3.4`, or install the `2.3.0`-numbered setup locally so About shows `2.3.0`).
+1. Full auto (`I59`): run `v3-25-self-update-core` → `v3-26-self-update-ui` → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.4.CP` (no auto-release per `I47`).
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
