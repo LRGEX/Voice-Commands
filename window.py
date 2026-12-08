@@ -983,8 +983,13 @@ class StatusWindow:
         scroller.grid_columnconfigure(0, weight=1)
 
         # Only when needed: an error, the mic fallback, a skipped phrase.
-        self.banners_frame = ctk.CTkFrame(scroller, fg_color="transparent")
+        # height=0 and grid_remove(): an empty stack must occupy no row (row 0
+        # is LAST TRIGGER's row too), and grid() brings it back without
+        # renumbering (L64).
+        self.banners_frame = ctk.CTkFrame(scroller, height=0,
+                                          fg_color="transparent")
         self.banners_frame.grid(row=0, column=0, sticky="ew", padx=12)
+        self.banners_frame.grid_remove()
         self.banners_frame.grid_columnconfigure(0, weight=1)
 
         # ---- Last trigger ------------------------------------------------
@@ -4280,6 +4285,10 @@ class StatusWindow:
         self.banner_key = key
         self.banners = []                      # drop the old widgets FIRST
         self._clear(self.banners_frame)
+        if not specs:
+            self.banners_frame.grid_remove()   # no gap above LAST TRIGGER
+            return
+        self.banners_frame.grid()
         for row, spec in enumerate(specs):
             self.banners.append(self._build_banner(spec, row))
 

@@ -18,8 +18,13 @@
 ;                  "lowest" = never asks for elevation; HKCU only.
 ;   DefaultDirName https://jrsoftware.org/ishelp/index.php?topic=setup_defaultdirname
 ;                  {localappdata} is the per-user AppData\Local folder.
-;   [Icons]        https://jrsoftware.org/ishelp/index.php?topic=iconssection
-;                  {userprograms} = this user's Start-menu Programs folder.
+;   [InstallDelete]
+;                  https://jrsoftware.org/ishelp/index.php?topic=installdeletesection
+;                  runs BEFORE [Files] extracts the new build, so it is the
+;                  place to wipe the stale Python/DLL payload of an older one.
+;   [Files]        https://jrsoftware.org/ishelp/index.php?topic=filessection
+;                  ignoreversion recursesubdirs: only the files the NEW build
+;                  ships are written; nothing the old build left is removed.
 ;   [Run]          https://jrsoftware.org/ishelp/index.php?topic=runsection
 ;                  postinstall + skipifsilent: the finish page launches the app,
 ;                  a silent install does not.
@@ -121,6 +126,14 @@ UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#ExeName}
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
+
+[InstallDelete]
+; https://jrsoftware.org/ishelp/index.php?topic=installdeletesection
+; Inno applies this section before [Files], so an upgrade cannot leave a stale
+; _internal (a leftover backports/zstd from an older build crashed the new
+; build on startup). ONLY the bundled runtime is named: the user's settings
+; under {userappdata}\{#SettingsFolder} are never touched (PrepareToInstall asks).
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

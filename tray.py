@@ -81,6 +81,9 @@ class TrayIcon:
         self._ready = threading.Event()
         self._started = False
         self._stopped = False
+        # Guards _stopped/_image/_title and the icon setters: a dispatcher
+        # refresh may race pystray's setup callback (_setup).
+        self._lock = threading.Lock()
         self._image = None
         self._title = None
         self.icon = pystray.Icon(
@@ -97,16 +100,24 @@ class TrayIcon:
 
     def stop(self):
         """Stop the loop; waits for readiness so an instant Exit cannot leak it."""
-        if self._stopped:
+        with self._lock:
+            if self._stopped:
+                return
+            self._stopped = True
+            started = self._started
+        if not started:
             return
-        self._stopped = True
-        if not self._started:
-            return
+        # Never hold the lock across the wait: _setup sets _ready under it.
         self._ready.wait(timeout=READY_TIMEOUT)
         self.icon.stop()
 
     def refresh(self):
         """Show the controller's state. Safe from the dispatcher thread (measured)."""
+        with self._lock:
+            self._refresh_locked()
+
+    def _refresh_locked(self):
+        """refresh() under self._lock (also called from _setup)."""
         if self._stopped:
             return
         image = IMAGES.get(self.controller.state, IMAGES[STATE_PAUSED])
@@ -144,8 +155,14 @@ class TrayIcon:
     def _setup(self, icon):
         """pystray calls this on its setup thread once the loop is ready."""
         try:
-            self.refresh()
-            icon.visible = True
+            with self._lock:
+                # pystray drops icon/title updates while the icon is hidden
+                # (_base.py:127-153), so show it FIRST, then force a repaint
+                # past the local cache.
+                icon.visible = True
+                self._image = None
+                self._title = None
+                self._refresh_locked()
         finally:
             # Even a failed refresh must not hide the loop from stop().
             self._ready.set()
