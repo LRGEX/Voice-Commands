@@ -323,10 +323,22 @@ class AppController:
         """
         with self._run_lock:
             # "Try again" cancels a pending poll: a manual start always wins.
+            # A run that is still winding down cannot be replaced yet (the
+            # start is refused below): keep the recoverable error it already
+            # reported so the poll is re-armed instead of staying disarmed
+            # forever (v3-23 audit minor, the same window as the apply fix).
+            was_recoverable = self._recoverable_error
             pending = self._cancel_reconnect_locked()
         with self._toggle_lock:
             started = self._start_locked()
         self._join_reconnect(pending)
+        if not started and was_recoverable:
+            with self._run_lock:
+                if not self._closed and not self.reconnecting:
+                    # Hand the error the winding-down run already reported back
+                    # to it: its own _note_end arms the poll once it is gone.
+                    self._allow_reconnect = True
+                    self._recoverable_error = True
         # Outside _toggle_lock: applying the pause hotkey may join the
         # `vcv-hotkey` thread, and that thread reaches this very method
         # through toggle() (gate 1 note 2). Before _notify(), so a refused
@@ -823,6 +835,11 @@ class AppController:
             # A poll already waiting for the microphone was cancelled above too;
             # the user did NOT pause, so the apply must re-arm it (v3-23 audit).
             was_reconnecting = self.reconnecting
+            # A recoverable error already recorded by a run whose thread is
+            # still winding down (its _note_end is ahead): the cancel clears
+            # the flag, so remember it to hand it back to that same run.
+            was_recoverable = self._recoverable_error
+            current = self._listener
             pending = self._cancel_reconnect_locked()
         rearm = False
         try:
@@ -887,8 +904,18 @@ class AppController:
                         # still cancelled the poll above; the run that survives
                         # it must keep its auto-reconnect armed, or a later
                         # disconnect would never recover (v3-23 audit major).
+                        # A recoverable error ALREADY recorded by this still
+                        # running run is kept on purpose: its thread has not
+                        # reached _note_end yet, and clearing the flag here
+                        # would disarm the poll it arms on the way out
+                        # (v3-23 audit major, the wind-down window).
                         self._allow_reconnect = True
-                        self._recoverable_error = False
+                        if was_recoverable and self._listener is current:
+                            # The SAME run, still on its way out, reported the
+                            # recoverable error: give the flag back so its own
+                            # _note_end arms the poll (a restarted run cleared
+                            # it in _start_locked and must not inherit it).
+                            self._recoverable_error = True
                     elif ((was_listening or was_reconnecting)
                           and not self._closed):
                         # The run died DURING this apply, or the user was already

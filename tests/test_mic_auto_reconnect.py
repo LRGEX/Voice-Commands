@@ -144,6 +144,26 @@ class FinishedStream:
         return False
 
 
+class WindDownListener:
+    """Emits a recoverable error, then blocks BEFORE its thread returns.
+
+    Models the measured window the audit reproduced: the dispatcher has already
+    recorded the recoverable error (controller._handle) while the run's end
+    (controller._note_end) is still ahead, so no poll is armed yet.
+    """
+
+    def __init__(self, events, release):
+        self.events = events
+        self.release = release
+
+    def run(self):
+        self.events.put({"type": "error",
+                         "message": "Input device unavailable [-9985]",
+                         "recoverable": True})
+        self.events.put({"type": "stopped"})
+        self.release.wait(timeout=10.0)
+
+
 def make_reconnect_controller(settings_path, model, factory, **seams):
     """A real AppController with the v3-23 seams, or the pre-fix constructor.
 
@@ -166,6 +186,39 @@ def make_reconnect_controller(settings_path, model, factory, **seams):
 def reconnect_threads():
     return [thread for thread in threading.enumerate()
             if thread.name == RECONNECT_THREAD and thread.is_alive()]
+
+
+def make_wind_down_controller(tmp_path, model):
+    """A controller whose FIRST run errors recoverably and blocks before ending."""
+    path = app_helpers.write_settings(tmp_path / "settings.json")
+    seams = MicSeams()
+    release = threading.Event()
+    calls = []
+    streams = []
+    handled = threading.Event()
+
+    def factory(config, events, stop_event):
+        calls.append(config)
+        if len(calls) == 1:
+            return WindDownListener(events, release)
+        stream = FakeStream()
+        streams.append(stream)
+        return DropListener(stream, events=events, stop_event=stop_event,
+                            send_key=app_helpers.Sender(), model=model,
+                            commands=config.commands)
+
+    controller = make_reconnect_controller(
+        path, model, factory, reinitialize_audio=seams.reinitialize,
+        list_input_devices=seams.list_devices, reconnect_interval=0.02)
+
+    def watch():
+        # The dispatcher notifies AFTER _handle, so this is set once the
+        # recoverable error is recorded and the run's end is still ahead.
+        if controller.state == "error":
+            handled.set()
+
+    controller.subscribe(watch)
+    return controller, seams, release, calls, handled
 
 
 def drained(window, predicate, timeout=10.0):
@@ -654,6 +707,84 @@ def test_V323_REG_refresh_failure_while_reconnecting_keeps_the_poll_armed(
     assert app_helpers.wait_until(lambda: len(app_helpers.listener_threads()) == 1), \
         "the listener thread never restarted after a failed refresh"
     assert len(started) == 2
+
+
+def test_V323_REG_apply_during_the_wind_down_window_keeps_the_poll_armed(
+        tmp_path, model):
+    """REGRESSION: V323_REG -- an apply between the error event and the run's end.
+
+    The dispatcher records a recoverable error while the listener thread is
+    still alive (_note_end has not run yet), so nothing has armed the poll.
+    apply_settings used to cancel the poll and then CLEAR `_recoverable_error`
+    in its `listening` branch; the run's end then saw a disarmed controller, so
+    state=error stuck forever and only "Try again" recovered (v3-23 audit
+    major). The user never paused: the run's own end must arm the poll.
+    """
+    controller, seams, release, calls, handled = make_wind_down_controller(
+        tmp_path, model)
+    try:
+        assert controller.start_listener() is True
+        assert handled.wait(timeout=10.0), \
+            "the recoverable error event was never dispatched"
+        assert app_helpers.listener_threads() != [], \
+            "the run ended before the apply window could be entered"
+        assert snapshot_flag(controller) is False
+
+        applied = dataclasses.replace(
+            controller.settings,
+            sound_on_trigger=not controller.settings.sound_on_trigger)
+        assert controller.apply_settings(applied) == (True, None)
+        assert controller.listening is True, \
+            "a UI-only apply must not stop the winding-down run"
+
+        release.set()
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "an apply during the wind-down window disarmed auto-reconnect for good"
+        assert app_helpers.wait_until(lambda: app_helpers.listener_threads() == [])
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the microphone returned"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert len(calls) == 2
+    finally:
+        release.set()
+        app_helpers.close_controller(controller)
+
+
+def test_V323_REG_try_again_during_the_wind_down_window_keeps_the_poll_armed(
+        tmp_path, model):
+    """REGRESSION: V323_REG -- "Try again" between the error event and the run's end.
+
+    start_listener cancels the poll; while the previous run is still winding
+    down the start is REFUSED (a second listener would press the hotkeys
+    twice), and that refusal used to leave the poll disarmed for good
+    (v3-23 audit minor). The user asked to listen, so the poll must be armed
+    again and restart once that run is gone and the microphone is back.
+    """
+    controller, seams, release, calls, handled = make_wind_down_controller(
+        tmp_path, model)
+    try:
+        assert controller.start_listener() is True
+        assert handled.wait(timeout=10.0), \
+            "the recoverable error event was never dispatched"
+        assert app_helpers.listener_threads() != [], \
+            "the run ended before the apply window could be entered"
+        assert snapshot_flag(controller) is False
+
+        assert controller.start_listener() is False, \
+            "a run still winding down must refuse a second listener"
+
+        release.set()
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "a refused Try again disarmed auto-reconnect for good"
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the microphone returned"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert len(calls) == 2
+    finally:
+        release.set()
+        app_helpers.close_controller(controller)
 
 
 def test_V323_REG_reinit_waits_for_the_listener_thread_to_exit(reconnect):
