@@ -26,6 +26,7 @@ lock), and the model thread itself takes nothing else.
 """
 
 import collections
+import dataclasses
 import queue
 import threading
 import time
@@ -73,6 +74,8 @@ def _command_rows(commands):
                   "action_type": command.action_type,
                   "action_value": command.action_value,
                   "action_args": command.action_args,
+                  "enabled": command.enabled,
+                  "aliases": tuple(command.aliases),
                   "action_label": actions.action_summary(command)}
                  for command in commands)
 
@@ -771,6 +774,30 @@ class AppController:
         self._apply_hotkey(new_settings)
         self._notify()
         return (False, RESTART_MESSAGE) if failed else (True, None)
+
+    def set_command_enabled(self, index, enabled):
+        """Switch ONE command on/off and save+restart through apply_settings.
+
+        (ok, message). The last enabled command may be turned off; the run then
+        restarts into the listener's "no enabled command" error state.
+        """
+        if not isinstance(index, int) or isinstance(index, bool):
+            return False, "invalid command index"
+        if not isinstance(enabled, bool):
+            return False, "enabled must be true or false"
+        with self._run_lock:
+            config = self.settings
+        if config is None:
+            self.ensure_editor_ready()
+            with self._run_lock:
+                config = self.settings
+        if config is None:
+            return False, "the settings are not loaded"
+        if not 0 <= index < len(config.commands):
+            return False, f"there is no command {index}"
+        commands = list(config.commands)
+        commands[index] = dataclasses.replace(commands[index], enabled=enabled)
+        return self.apply_settings(dataclasses.replace(config, commands=commands))
 
     def refresh_input_devices(self):
         """Re-read PortAudio's device list; (names, message) for the picker.

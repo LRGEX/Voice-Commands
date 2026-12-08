@@ -20,7 +20,8 @@ PHRASE = "discord clip that"
 ADDED_PHRASE = "play some music"          # fixture phrase_b.wav decodes to it
 ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3, "apps": [],
-                "action_type": "hotkey", "action_value": "", "action_args": ""}]
+                "action_type": "hotkey", "action_value": "", "action_args": "",
+                "enabled": True, "aliases": []}]
 TWO_COMMANDS = ONE_COMMAND + [{"phrase": "the weather is nice today",
                                "hotkey": "ctrl+f1",
                                "min_confidence": 0.9, "cooldown_sec": 3,

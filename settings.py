@@ -32,7 +32,8 @@ import global_hotkey
 # listener.py, which recognises them; they are re-exported here, where the
 # settings file is read and written.
 from listener import (COOLDOWN_SEC, HOTKEY, MIC_DEVICE, MIN_CONFIDENCE,
-                      MODEL_PATH, PHRASE, Command, default_commands)
+                      MODEL_PATH, PHRASE, Command, command_phrases,
+                      default_commands)
 
 DEFAULT_VERSION = 1
 # The window's appearance (v2-01). CustomTkinter stores a mode, and
@@ -159,6 +160,38 @@ def validate_pause_hotkey(value):
     except ValueError as exc:
         return str(exc)
     return None
+
+
+def _enabled_problem(value):
+    """One rule: enabled is a JSON boolean, never 0/1 or a string."""
+    if isinstance(value, bool):
+        return None
+    return "must be true or false"
+
+
+def validate_aliases(aliases, primary_phrase=None):
+    """Every problem with one command's aliases; [] means they are usable.
+
+    Each alias obeys the same rule as a command phrase (`_phrase_problem`) and
+    may not duplicate the command's own primary phrase or an earlier alias. A
+    non-list/tuple (a JSON string, number, bool or null) is one problem: the
+    JSON form must be a list.
+    """
+    if not isinstance(aliases, (list, tuple)):
+        return ["must be a list of phrases"]
+    problems = []
+    seen = []
+    for index, alias in enumerate(aliases):
+        reason = _phrase_problem(alias)
+        if reason is not None:
+            problems.append(f"alias {index} {reason}")
+        elif primary_phrase is not None and alias == primary_phrase:
+            problems.append(f"alias {alias!r} duplicates the command phrase")
+        elif alias in seen:
+            problems.append(f"duplicate alias {alias!r}")
+        else:
+            seen.append(alias)
+    return problems
 
 
 def _duplicate_problem(phrase, phrases):
@@ -291,6 +324,16 @@ def _parse_command(index, entry):
         if problems:
             field, reason = problems[0].split(": ", 1)
             return None, f"commands[{index}]: {field} {reason}"
+    # v3-19: both keys are optional; an old file without them is enabled and
+    # alias-free.
+    enabled = entry.get("enabled", True)
+    reason = _enabled_problem(enabled)
+    if reason is not None:
+        return None, f"commands[{index}]: enabled {reason}"
+    aliases = entry.get("aliases", [])
+    problems = validate_aliases(aliases, entry["phrase"])
+    if problems:
+        return None, f"commands[{index}]: aliases {problems[0]}"
     # "apps" is optional: an old file without the key (or with []) is ().
     apps = entry.get("apps", [])
     reason = _apps_problem(apps)
@@ -300,7 +343,8 @@ def _parse_command(index, entry):
                    min_confidence=entry["min_confidence"],
                    cooldown_sec=entry["cooldown_sec"],
                    apps=tuple(apps), action_type=action_type,
-                   action_value=action_value, action_args=action_args), None
+                   action_value=action_value, action_args=action_args,
+                   enabled=enabled, aliases=tuple(aliases)), None
 
 
 def validate_command(command, others=(), *, check_exists=True):
@@ -316,6 +360,12 @@ def validate_command(command, others=(), *, check_exists=True):
     reason = _phrase_problem(command.phrase)
     if reason is not None:
         problems.append(f"phrase: {reason}")
+    reason = _enabled_problem(command.enabled)
+    if reason is not None:
+        problems.append(f"enabled: {reason}")
+    problems.extend(f"aliases: {problem}"
+                    for problem in validate_aliases(command.aliases,
+                                                    command.phrase))
     problems.extend(validate_action(command.action_type, command.hotkey,
                                     command.action_value, command.action_args,
                                     check_exists=check_exists))
@@ -326,10 +376,16 @@ def validate_command(command, others=(), *, check_exists=True):
         reason = problem(value)
         if reason is not None:
             problems.append(f"{name}: {reason}")
-    duplicate = _duplicate_problem(command.phrase,
-                                   [other.phrase for other in others])
+    # Cross-command uniqueness covers BOTH the primary phrases and the aliases
+    # of every other command (v3-19).
+    other_texts = [text for other in others for text in command_phrases(other)]
+    duplicate = _duplicate_problem(command.phrase, other_texts)
     if duplicate is not None:
         problems.append(f"phrase: {duplicate}")
+    for alias in command.aliases:
+        duplicate = _duplicate_problem(alias, other_texts)
+        if duplicate is not None:
+            problems.append(f"aliases: {duplicate}")
     return problems
 
 
@@ -366,12 +422,17 @@ def load(path=None):
         if problem is not None:
             errors.append(problem)
             continue
-        if command.phrase in first_index:
+        # Atomic per command: check the phrase AND every alias before adding
+        # any of them, so a rejected command never pollutes first_index.
+        texts = command_phrases(command)
+        collision = next((text for text in texts if text in first_index), None)
+        if collision is not None:
             errors.append(f"commands[{index}]: "
-                          f"{_duplicate_problem(command.phrase, first_index)} "
-                          f"(first at index {first_index[command.phrase]})")
+                          f"{_duplicate_problem(collision, first_index)} "
+                          f"(first at index {first_index[collision]})")
             continue
-        first_index[command.phrase] = index
+        for text in texts:
+            first_index[text] = index
         commands.append(command)
     if not commands:
         errors.append("commands: no usable command left, using the default")

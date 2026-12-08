@@ -43,7 +43,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MIC_DEFAULT = "Windows default"
 ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3, "apps": [],
-                "action_type": "hotkey", "action_value": "", "action_args": ""}]
+                "action_type": "hotkey", "action_value": "", "action_args": "",
+                "enabled": True, "aliases": []}]
 MIC_COLUMNS = ("mic_menu", "mic_refresh_button", "mic_notice_label")
 
 

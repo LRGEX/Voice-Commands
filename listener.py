@@ -153,6 +153,16 @@ class Command:
     action_type: str = actions.ACTION_HOTKEY
     action_value: str = ""
     action_args: str = ""
+    # v3-19: a command can be switched off without deleting it, and can carry
+    # extra trigger phrasings that share its action, confidence, apps and
+    # cooldown. Defaults keep every old caller correct.
+    enabled: bool = True
+    aliases: tuple[str, ...] = ()
+
+
+def command_phrases(command):
+    """(primary phrase, *aliases): every spoken text that fires `command`."""
+    return (command.phrase, *command.aliases)
 
 
 def unknown_words(model, phrase):
@@ -294,25 +304,35 @@ class Listener:
         source_done = threading.Event()
         try:
             model = self.model if self.model is not None else Model(self.model_path)
+            if not any(command.enabled for command in self.commands):
+                self.events.put({"type": "error",
+                                 "message": "no enabled command: enable at least one "
+                                            "command to listen"})
+                return
             active = self._known_commands(model)
             if not active:
                 self.events.put({"type": "error",
                                  "message": "no command left: every phrase has a word "
                                             "this model does not know"})
                 return
-            # Only two possible results: one command phrase, or "[unk]" for
+            # Only two possible results: one known phrase/alias, or "[unk]" for
             # everything else -- so other speech (Arabic included) never matches.
+            # (command, its known spoken texts): a command with an unknown
+            # primary phrase stays active through a known alias.
+            phrases = [text for _, texts in active for text in texts]
             rec = KaldiRecognizer(model, 16000,
-                                  json.dumps([*(c.phrase for c in active), "[unk]"]))
+                                  json.dumps([*phrases, "[unk]"]))
             rec.SetWords(True)
-            by_phrase = {command.phrase: command for command in active}
-            last_fire = {command.phrase: 0.0 for command in active}
+            by_phrase = {text: command for command, texts in active
+                         for text in texts}
+            # One cooldown per command: an alias and the primary phrase share it.
+            last_fire = {command.phrase: 0.0 for command, _ in active}
 
             with self._open_source(audio, source_done):
                 self.events.put({"type": "listening",
                                  "commands": [{"phrase": command.phrase,
                                                "hotkey": command.hotkey}
-                                              for command in active]})
+                                              for command, _ in active]})
                 level_tail = b""
                 chunk_tail = b""
                 while True:
@@ -397,20 +417,29 @@ class Listener:
                          "action_label": actions.action_summary(command)})
 
     def _known_commands(self, model):
-        """The commands whose every word this model knows; one warning each other.
+        """The enabled commands with at least one known phrase/alias.
 
         Vosk drops grammar words that are missing from its vocabulary without a
         sound (SetLogLevel(-1) mutes its log), so such a phrase could never match.
+        A disabled command is dropped BEFORE the word check (no warning), and a
+        command stays active while at least one of its phrases is known.
         """
         active = []
         for command in self.commands:
-            unknown = unknown_words(model, command.phrase)
-            if unknown:
-                self.events.put({"type": "warning", "phrase": command.phrase,
-                                 "message": "ignoring this command, the model does not "
-                                            "know: " + ", ".join(unknown)})
+            if command.enabled is False:
                 continue
-            active.append(command)
+            known = []
+            for text in command_phrases(command):
+                unknown = unknown_words(model, text)
+                if unknown:
+                    self.events.put({"type": "warning", "phrase": text,
+                                     "message": "ignoring this phrase, the model does "
+                                                "not know: " + ", ".join(unknown)})
+                    continue
+                known.append(text)
+            if not known:
+                continue
+            active.append((command, known))
         return active
 
     def _ignore(self, command, conf, reason):
