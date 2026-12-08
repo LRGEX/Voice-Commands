@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.3 full auto + auto-install started (I56)** (`v3.2.CP` passed; `v3-19-command-enable-aliases-core` written and starting → `v3-20` → `v3-21` → `v3-22` → `v3-23` → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`, `GATE-EFFORT: high` on T2/`risk: high`).
+- 2026-12-08: **v3.3 full auto in progress (I56)** (`v3-19` accepted first-pass in `29m`, DeepSeek `$0.056`; `v3-20-silence-refire-core` written and starting → `v3-21` → `v3-22` → `v3-23` → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -185,7 +185,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto + auto-install (`I56`): run `v3-19-command-enable-aliases-core` → `v3-20-silence-refire-core` → `v3-21-commands-v33-ui` → `v3-22-import-export-settings` → `v3-23-mic-auto-reconnect` → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.3.CP` (no auto-release per `I47`).
+1. Full auto + auto-install (`I56`): run `v3-20-silence-refire-core` → `v3-21-commands-v33-ui` → `v3-22-import-export-settings` → `v3-23-mic-auto-reconnect` → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.3.CP` (no auto-release per `I47`).
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
@@ -233,3 +233,4 @@
 - 2026-12-07 · v3-17-hotkey-recorder-fix · 483 pass + 2 slow skipped (runner 468 s; test hygiene due > 390 s) · 40 min wall · gates agy `gemini-4-neon-medium` G1 50 s (56.7k tok) + G2 18 s (31.7k tok) · DeepSeek $0.062 (3 runs, 78 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-18-test-hygiene · ESCALATED (`05-builder` proved `< 390 s` unreachable test-only under host load; `7f65dcd` gave −12% paired A/B) · 1 h 29 min wall · re-run `v3-18-test-hygiene-r` (I54: reuse `7f65dcd` + 3 minor fixes; `maxSuiteSec` → 560).
 - 2026-12-08 · v3-18-test-hygiene-r · 484 pass + 2 slow skipped (runner 606 s under background load; paired A/B −10–12 %) · 36 min wall · gates agy `gemini-4-neon-medium` G1 23 s (32.0k tok) + G2 25 s (30.2k tok) · DeepSeek $0.122 both runs (6 runs, 166 calls; first-pass on re-run, 0 audit rounds) · spot-checked clean.
+- 2026-12-08 · v3-19-command-enable-aliases-core · 498 pass + 2 slow skipped (runner 620 s under load) · 29 min wall · gates agy `gemini-4-neon-medium` G1 32 s (35.9k tok) + G2 35 s (45.5k tok) · DeepSeek $0.056 (3 runs, 79 calls; first-pass, 0 audit rounds).
