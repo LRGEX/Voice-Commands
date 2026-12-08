@@ -787,6 +787,57 @@ def test_V323_REG_try_again_during_the_wind_down_window_keeps_the_poll_armed(
         app_helpers.close_controller(controller)
 
 
+def test_V323_REG_apply_whose_save_ends_the_run_keeps_the_poll_armed(
+        tmp_path, model, monkeypatch):
+    """REGRESSION: V323_REG -- the run ends INSIDE the settings save.
+
+    The other wind-down test keeps the run alive until apply_settings returns.
+    Here `settings.save` releases the run and waits for its thread to exit, so
+    `_note_end` runs inside the apply: after the entry cancel cleared both
+    policy flags, the final block restored `_allow_reconnect` but not the
+    recoverable error it had just cancelled, so state=error stayed with
+    reconnecting=False forever (v3-23 audit major). The user never paused.
+    """
+    controller, seams, release, calls, handled = make_wind_down_controller(
+        tmp_path, model)
+    controller_module = app_helpers.tray_module("controller")
+    real_save = controller_module.settings.save
+    try:
+        assert controller.start_listener() is True
+        assert handled.wait(timeout=10.0), \
+            "the recoverable error event was never dispatched"
+        assert app_helpers.listener_threads() != [], \
+            "the run ended before the apply window could be entered"
+        assert snapshot_flag(controller) is False
+
+        def save_ending_the_run(new_settings, settings_path):
+            release.set()
+            assert app_helpers.wait_until(
+                lambda: app_helpers.listener_threads() == []), \
+                "the winding-down run never exited inside the apply"
+            return real_save(new_settings, settings_path)
+
+        monkeypatch.setattr(controller_module.settings, "save",
+                            save_ending_the_run)
+        applied = dataclasses.replace(
+            controller.settings,
+            sound_on_trigger=not controller.settings.sound_on_trigger)
+        assert controller.apply_settings(applied) == (True, None)
+        assert controller.listening is False, \
+            "the run ended inside the apply and must not be listening"
+
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "a run ending inside the apply disarmed auto-reconnect for good"
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the microphone returned"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert len(calls) == 2
+    finally:
+        release.set()
+        app_helpers.close_controller(controller)
+
+
 def test_V323_REG_reinit_waits_for_the_listener_thread_to_exit(reconnect):
     """REGRESSION: V323_REG -- no PortAudio re-init under a live listener thread.
 

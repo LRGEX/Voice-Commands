@@ -924,8 +924,12 @@ class AppController:
                         # recoverable error that is still queued arm it in
                         # _handle -- or state=error would stick forever and
                         # only "Try again" would recover (v3-23 audit major).
+                        # `was_recoverable`: the cancelled run reported the
+                        # error and then ended INSIDE the save (before
+                        # `_note_end` could arm it), so restore that flag too,
+                        # whatever its identity is by now (v3-23 audit major).
                         self._allow_reconnect = True
-                        if was_reconnecting:
+                        if was_reconnecting or was_recoverable:
                             self._recoverable_error = True
                         rearm = True
         finally:
