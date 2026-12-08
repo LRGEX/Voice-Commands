@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.3 full auto in progress (I56)** (`v3-19`..`v3-22` all accepted first-pass; `v3-23-mic-auto-reconnect-r` fixed all 3 audit majors at `644a968f` then hit 1-line test race in `08-failbefore` → `v3-23-mic-auto-reconnect-r-r` reusing `644a968f` → spot check → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.3 full auto resuming (user approved Option A)** (`v3-19`..`v3-22` accepted first-pass; `v3-23-mic-auto-reconnect-r-r-r` reusing `6f86e14d` with exact 2 remaining fixes, Tier 1 `GATE-EFFORT: high` → spot check → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -239,3 +239,4 @@
 - 2026-12-08 · v3-22-import-export-settings · 527 pass + 2 slow skipped (runner 660 s under load) · 33 min wall · gates agy `gemini-4-neon-medium` G1 38 s + G2 30 s · DeepSeek $0.050 (3 runs, 99 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-23-mic-auto-reconnect · ESCALATED (3 audit REJECTs, converging to 1 remaining major: `apply_settings`/`refresh_input_devices` while reconnecting disarmed auto-reconnect) · 1 h 38 min wall · re-run `v3-23-mic-auto-reconnect-r` reusing `73d2da6a`.
 - 2026-12-08 · v3-23-mic-auto-reconnect-r · ESCALATED at `08-failbefore` (1-line test race: bare `assert len(listener_threads()) == 1` before `thread.start()` after fixing all 3 audit majors at `644a968f`) · 48 min wall · re-run `v3-23-mic-auto-reconnect-r-r` reusing `644a968f`.
+- 2026-12-08 · v3-23-mic-auto-reconnect-r-r · ESCALATED (3 audit REJECTs, 2 small items left at `6f86e14d`: `controller.py:857` `or was_recoverable` + real-Listener permanent-error test) · 1 h 23 min wall · user approved Option A → `v3-23-mic-auto-reconnect-r-r-r` (Tier 1, `GATE-EFFORT: high`) reusing `6f86e14d`.
