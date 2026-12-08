@@ -1,0 +1,9 @@
+APPROVE — solid plan and strong real-model measurement; manual-cancel at `silence_delay_sec=2.0` accepted.
+
+Notes for the builder:
+1. **Manual-cancel test delay (`silence_delay_sec=2.0`)**: Approved. Use `silence_delay_sec=2.0` (the default) with a docstring noting Vosk's ~1.3–1.5 s endpointing lag requires a delay above that lag for manual repeat cancellation. Use at least `2.5 s` (e.g. `3.0 s`) of trailing silence after the second `phrase.wav` so that even with up to `0.5 s` chunk quantisation, a bug that re-armed on the second utterance would reliably trigger a 3rd fire.
+2. **Guard arm/cancel in `_accept`**: Wrap the arm/cancel step in `if command.refire_on_silence:` so a normal command with `refire_on_silence=False` never arms re-fire and never clears another command's armed state (its speech already resets `quiet_blocks = 0`).
+3. **`stop_event` check before `_refire()`**: Inside the `while len(level_tail) >= LEVEL_BYTES:` loop, check `if self.stop_event.is_set(): break` before invoking `_refire()` so a stop arriving mid-chunk (or set by an action) can never fire a pending re-fire.
+4. **`validate_silence_refire` shape**: Follow `validate_action`'s field-prefixed list shape (`"refire_on_silence: ..."`, `"silence_delay_sec: ..."`) and validate `silence_delay_sec` unconditionally (even when `refire_on_silence` is `False`, using `math.isfinite` and rejecting `bool`), so `_parse_command`, `validate_command`, and future `v3-21` `by_field` stay consistent.
+5. **Pre-fix import hygiene**: Keep `tests/test_silence_refire.py` top-level imports to pre-existing names only (access new symbols like `settings.validate_silence_refire` via module attributes inside test functions) so fail-before runs cleanly as an assertion failure.
+6. **DOCS FOR ARCHITECT**: Include the `window.py` `_form_command` / `_update_form` `by_field` handoff note for `v3-21` (do not edit `window.py`, `CLAUDE.md`, or `.forge/`).
