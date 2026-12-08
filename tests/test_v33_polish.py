@@ -232,9 +232,9 @@ def test_V324_REG_the_backup_card_holds_export_and_import(settings_window,
     # --- the Settings BACKUP card --------------------------------------
     cards = card_titles(window)
     assert [title for _card, title in cards] == [
-        "MICROPHONE", "GENERAL", "BACKUP", "ABOUT"]
+        "MICROPHONE", "GENERAL", "BACKUP", "UPDATES", "ABOUT"]
     backup = cards[2][0]
-    about = cards[3][0]
+    about = cards[4][0]
 
     for name in ("export_settings_button", "import_settings_button",
                  "settings_notice_label"):

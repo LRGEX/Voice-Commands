@@ -372,6 +372,21 @@ SETTINGS_IMPORT_FAILED = "could not import the settings: "
 # The .kv grid's value column, in DESIGN pixels (CTkFont sizes are unscaled
 # pixels, ctk_font.py:38-43; the widget scales both the column and the text).
 ABOUT_PATH_WIDTH = 240
+# The UPDATES card (v3-26): the controller's own update state, painted here.
+UPDATE_CHECK = "Check for updates"
+UPDATE_CHECKING = "Checking for updates\u2026"
+UPDATE_UP_TO_DATE = "You're up to date"
+UPDATE_CURRENT = "Current version: {version}"
+UPDATE_AVAILABLE = "Update available: {version}"
+UPDATE_DOWNLOADING = "Downloading {version}\u2026"
+UPDATE_DOWNLOADING_PCT = "Downloading {version}\u2026 {percent}%"
+UPDATE_INSTALLING = "Installing update\u2026"
+UPDATE_INSTALL = "Update to {version}"
+UPDATE_ACTION = "Update"
+UPDATE_DISMISS = "Dismiss"
+UPDATE_FAILED = "Update check failed"
+UPDATE_SOURCE_NOTE = ("This copy was started from source, so it cannot "
+                      "update itself.")
 # A sound pick that cannot be saved is put back and explained, like the theme.
 SOUND_NOT_SAVED = "the sound setting was not saved"
 SOUND_BROKEN_SETTINGS = ("the sound setting was not saved: settings.json could "
@@ -571,6 +586,10 @@ class StatusWindow:
         self._dirty = True
         self._draining = False
         self._exit_requested = False
+        # The updater's teardown callback runs on `vcv-update-teardown`, never
+        # on Tk's thread: it queues the exit request and waits here for the
+        # main thread's own shutdown to finish (updater.py joins it <= 8 s).
+        self._teardown_done = threading.Event()
         # The v2 shell (v2-01): the visible tab and the appearance.
         self.current_tab = ACTIVITY_TAB
         # The saved theme arrives WITH the settings the controller loads (the
@@ -631,6 +650,14 @@ class StatusWindow:
         self.settings_notice = ""
         self._settings_transfer_path = None
         self.settings_file = None       # the full path the About card names
+        # v3-26: the UPDATES card and the Activity banner's dismissal.
+        self.update_version_label = None
+        self.update_status_label = None
+        self.update_note_label = None
+        self.update_progress_bar = None
+        self.check_updates_button = None
+        self.install_update_button = None
+        self._update_dismissed = None   # the latest_version the user dismissed
         self._visible = False
         self._listening = False
         self._state = STATE_PAUSED
@@ -769,6 +796,16 @@ class StatusWindow:
             if work or self._dirty:
                 self._dirty = False
                 self._render()
+            elif self._rendered.get("update", {}).get("status") in (
+                    "checking", "downloading", "installing"):
+                # The controller writes update state WITHOUT notifying (a
+                # download tick up to 10/s). A full render would repaint the
+                # whole window, so only the update card and the banners read
+                # the snapshot -- and only while an update is in flight.
+                snapshot = self.controller.snapshot()
+                if snapshot["update"] != self._rendered.get("update"):
+                    self._render_update(snapshot["update"])
+                    self._render_banners(snapshot)
             if self._visible and self.current_tab == ACTIVITY_TAB:
                 # The meter and the age hint change WITHOUT an event (a level arrives
                 # up to 10 times a second), so they are polled here -- and only while
@@ -1403,8 +1440,54 @@ class StatusWindow:
         self.settings_notice_label.grid(row=3, column=0, columnspan=2,
                                         sticky="ew", padx=14, pady=(0, 12))
 
+        # ---- Updates (v3-26, I59) ------------------------------------------
+        # Built ONCE: every later state change toggles widgets with grid() /
+        # grid_remove(), so typing in another card is never lost (L64).
+        updates = self._settings_card(scroller, 3, "UPDATES")
+        self.update_version_label = ctk.CTkLabel(
+            updates, text=f"v{version.VERSION}", anchor="w",
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.MUTED)
+        self.update_version_label.grid(row=1, column=0, columnspan=2,
+                                       sticky="w", padx=14, pady=(0, 4))
+        self.update_status_label = ctk.CTkLabel(
+            updates, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.TEXT)
+        self.update_status_label.grid(row=2, column=0, columnspan=2,
+                                      sticky="ew", padx=14, pady=(0, 4))
+        self.update_note_label = ctk.CTkLabel(
+            updates, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.MUTED)
+        self.update_note_label.grid(row=3, column=0, columnspan=2,
+                                    sticky="ew", padx=14, pady=(0, 4))
+        self.update_note_label.grid_remove()
+        self.update_progress_bar = ctk.CTkProgressBar(
+            updates, height=6, corner_radius=3,
+            fg_color=ui_theme.SURFACE_2, progress_color=ui_theme.ACCENT)
+        self.update_progress_bar.grid(row=4, column=0, columnspan=2,
+                                      sticky="ew", padx=14, pady=(2, 8))
+        self.update_progress_bar.set(0.0)
+        self.update_progress_bar.grid_remove()
+        self.check_updates_button = ctk.CTkButton(
+            updates, text=UPDATE_CHECK, width=120, height=28,
+            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
+            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.check_updates_clicked)
+        self.check_updates_button.grid(row=5, column=0, sticky="w", padx=14,
+                                       pady=(0, 12))
+        self.install_update_button = ctk.CTkButton(
+            updates, text=UPDATE_INSTALL.format(version=""), width=120,
+            height=28, fg_color=ui_theme.ACCENT,
+            hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+            corner_radius=ui_theme.RADIUS_S, border_width=0,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.install_update_clicked)
+        self.install_update_button.grid(row=5, column=1, sticky="e", padx=14,
+                                        pady=(0, 12))
+        self.install_update_button.grid_remove()
+
         # ---- About -------------------------------------------------------
-        about = self._settings_card(scroller, 3, "ABOUT", columns=3)
+        about = self._settings_card(scroller, 4, "ABOUT", columns=3)
         about.grid_columnconfigure(0, weight=0, minsize=110)  # the .kv key column
         about.grid_columnconfigure(1, weight=1)         # the .kv value column
         self.about_version_label = self._about_row(
@@ -1650,6 +1733,141 @@ class StatusWindow:
         self._render_sound(state)
         self._render_pause_hotkey(state)
         self._render_about(state)
+        self._render_update(self.controller.snapshot()["update"])
+
+    @staticmethod
+    def _version_tag(tag):
+        """`v2.4.0` for either `2.4.0` or the release tag `v2.4.0`."""
+        text = str(tag or "")
+        return text if text.startswith("v") else "v" + text
+
+    @staticmethod
+    def _update_visible(widget, visible):
+        """Show/hide an inline widget without rebuilding its card (L64)."""
+        managed = widget.winfo_manager() == "grid"
+        if visible and not managed:
+            widget.grid()
+        elif not visible and managed:
+            widget.grid_remove()
+
+    @staticmethod
+    def _update_state(widget, disabled):
+        state = "disabled" if disabled else "normal"
+        if widget.cget("state") != state:
+            widget.configure(state=state)
+
+    def _render_update(self, update):
+        """The UPDATES card follows the controller's `update` dict.
+
+        One cache key (the whole dict) makes an unchanged snapshot free; each
+        widget is configured only when its own value changed, so a 10/s
+        download tick repaints only the label text and the bar.
+        """
+        self._assert_main_thread()
+        if self.update_status_label is None:
+            return
+        if update == self._rendered.get("update"):
+            return
+        self._rendered["update"] = dict(update)
+        status = update["status"]
+        latest = self._version_tag(update["latest_version"])
+        current = self._version_tag(update["current_version"])
+        progress = update["progress"]
+        busy = status in ("checking", "downloading", "installing")
+
+        if status == "checking":
+            text, color = UPDATE_CHECKING, ui_theme.MUTED
+        elif status == "up_to_date":
+            text, color = UPDATE_UP_TO_DATE, ui_theme.TEXT
+        elif status == "available":
+            text, color = UPDATE_AVAILABLE.format(version=latest), ui_theme.TEXT
+        elif status == "downloading":
+            if progress is None:
+                text = UPDATE_DOWNLOADING.format(version=latest)
+            else:
+                percent = int(round(max(0.0, min(1.0, progress)) * 100))
+                text = UPDATE_DOWNLOADING_PCT.format(version=latest,
+                                                     percent=percent)
+            color = ui_theme.TEXT
+        elif status == "installing":
+            text, color = UPDATE_INSTALLING, ui_theme.TEXT
+        elif status == "error":
+            text = update["message"] or UPDATE_FAILED
+            color = ui_theme.BAD
+        else:
+            text = UPDATE_CURRENT.format(version=current)
+            color = ui_theme.MUTED
+        if self.update_status_label.cget("text") != text:
+            self.update_status_label.configure(text=text)
+        if self.update_status_label.cget("text_color") != color:
+            self.update_status_label.configure(text_color=color)
+
+        note = (UPDATE_SOURCE_NOTE if status == "available"
+                and not update["can_install"] else "")
+        if self.update_note_label.cget("text") != note:
+            self.update_note_label.configure(text=note)
+        self._update_visible(self.update_note_label, bool(note))
+
+        install_text = UPDATE_INSTALL.format(version=latest)
+        if self.install_update_button.cget("text") != install_text:
+            self.install_update_button.configure(text=install_text)
+        self._update_visible(
+            self.install_update_button,
+            status == "available" and bool(update["can_install"]))
+        self._update_state(self.check_updates_button, busy)
+        self._update_state(self.install_update_button,
+                           status in ("downloading", "installing"))
+
+        show_bar = status in ("downloading", "installing")
+        self._update_visible(self.update_progress_bar, show_bar)
+        if show_bar:
+            if status == "installing":
+                value = 1.0
+            elif progress is None:
+                value = 0.0
+            else:
+                value = max(0.0, min(1.0, progress))
+            if abs(self.update_progress_bar.get() - value) > 1e-6:
+                self.update_progress_bar.set(value)
+
+    def _repaint_update(self):
+        """Repaint the update card and banners NOW (a click sets no notify)."""
+        self._assert_main_thread()
+        snapshot = self.controller.snapshot()
+        self._render_update(snapshot["update"])
+        self._render_banners(snapshot)
+
+    def check_updates_clicked(self):
+        """The manual check: it also clears a dismissed Activity banner."""
+        self._assert_main_thread()
+        self._update_dismissed = None
+        self.controller.check_for_update(silent=False)
+        self._repaint_update()
+
+    def install_update_clicked(self):
+        """Start the download/install; the window tears itself down from it."""
+        self._assert_main_thread()
+        self.controller.install_update(on_teardown=self.teardown_for_update)
+        self._repaint_update()
+
+    def dismiss_update_clicked(self):
+        """Hide the Activity update banner for THIS latest version only."""
+        self._assert_main_thread()
+        latest = self.controller.snapshot()["update"]["latest_version"]
+        if latest:
+            self._update_dismissed = latest
+        self._repaint_update()
+
+    def teardown_for_update(self):
+        """`install_update`'s teardown: NEVER touches Tk off the main thread.
+
+        It runs on `vcv-update-teardown` while the setup is still suspended.
+        It only queues the window's existing exit request and waits for
+        `_shutdown` to finish, so the app is really closing before the launcher
+        resumes the installer (updater.py joins this callback <= 8 s).
+        """
+        self.request(REQUEST_EXIT)
+        self._teardown_done.wait(5.0)
 
     def _render_editor(self, state):
         """Rebuild the Commands list: the editor card, then one card per command.
@@ -4021,7 +4239,9 @@ class StatusWindow:
         """Rebuild the banner stack only when a banner appears or changes."""
         self._assert_main_thread()
         specs = self._banner_specs(snapshot)
-        key = tuple((spec["kind"], spec["text"], spec["retry"], spec["dismiss"])
+        key = tuple((spec["kind"], spec["text"], spec["retry"],
+                     spec["dismiss"], spec.get("install", False),
+                     spec.get("update", False))
                     for spec in specs)
         if key == self.banner_key:
             return
@@ -4031,10 +4251,32 @@ class StatusWindow:
         for row, spec in enumerate(specs):
             self.banners.append(self._build_banner(spec, row))
 
-    @staticmethod
-    def _banner_specs(snapshot):
+    def _banner_specs(self, snapshot):
         """What the Activity tab must warn about, from the controller's state."""
         specs = []
+        update = snapshot.get("update") or {}
+        update_status = update.get("status")
+        latest = update.get("latest_version")
+        if (update_status in ("available", "downloading", "installing")
+                and latest != self._update_dismissed):
+            version = self._version_tag(latest)
+            if update_status == "available":
+                text = UPDATE_AVAILABLE.format(version=version)
+            elif update_status == "downloading":
+                progress = update.get("progress")
+                if progress is None:
+                    text = UPDATE_DOWNLOADING.format(version=version)
+                else:
+                    percent = int(round(max(0.0, min(1.0, progress)) * 100))
+                    text = UPDATE_DOWNLOADING_PCT.format(version=version,
+                                                         percent=percent)
+            else:
+                text = UPDATE_INSTALLING
+            specs.append({"kind": "ok", "text": text, "retry": False,
+                          "dismiss": update_status == "available",
+                          "install": (update_status == "available"
+                                      and bool(update.get("can_install"))),
+                          "update": True})
         if snapshot["state"] == STATE_ERROR:
             # While the automatic retry poll runs, the banner says so instead
             # of implying the user must act; "Try again" stays (v3-23).
@@ -4066,16 +4308,29 @@ class StatusWindow:
             border_color=ui_theme.BANNER_BORDER[spec["kind"]])
         banner.grid(row=row, column=0, sticky="ew", pady=(0, 10))
         banner.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(banner, text="!", width=16, height=16, corner_radius=8,
-                     fg_color=ui_theme.BAD if error else ui_theme.WARN,
-                     text_color="#ffffff" if error else "#1a1a1a",
+        if spec["kind"] == "ok":
+            icon, badge, icon_text = "\u2713", ui_theme.OK, "#ffffff"
+        elif error:
+            icon, badge, icon_text = "!", ui_theme.BAD, "#ffffff"
+        else:
+            icon, badge, icon_text = "!", ui_theme.WARN, "#1a1a1a"
+        ctk.CTkLabel(banner, text=icon, width=16, height=16, corner_radius=8,
+                     fg_color=badge, text_color=icon_text,
                      font=ui_theme.font(11, "bold")).grid(
             row=0, column=0, sticky="n", padx=(10, 8), pady=10)
         label = ctk.CTkLabel(banner, text=spec["text"], anchor="w",
                              justify="left", wraplength=300,
                              font=ui_theme.font(12), text_color=ui_theme.TEXT)
         label.grid(row=0, column=1, sticky="ew", pady=10)
-        retry = dismiss = None
+        retry = dismiss = install = None
+        if spec.get("install"):
+            install = ctk.CTkButton(
+                banner, text=UPDATE_ACTION, width=64, height=20,
+                corner_radius=5, fg_color=ui_theme.ACCENT,
+                hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+                border_width=0, font=ui_theme.font(ui_theme.FONT_LABEL),
+                command=self.install_update_clicked)
+            install.grid(row=0, column=2, sticky="e", padx=(4, 4), pady=10)
         if spec["retry"]:
             retry = ctk.CTkButton(
                 banner, text=TRY_AGAIN, width=64, height=20, corner_radius=5,
@@ -4090,10 +4345,13 @@ class StatusWindow:
                 fg_color="transparent", hover_color=ui_theme.SURFACE_2,
                 text_color=ui_theme.MUTED, border_width=0,
                 font=ui_theme.font(ui_theme.FONT_LABEL),
-                command=self.dismiss_mic_warning_clicked)
-            dismiss.grid(row=0, column=2, sticky="ne", padx=(4, 6), pady=6)
+                command=(self.dismiss_update_clicked
+                         if spec.get("update")
+                         else self.dismiss_mic_warning_clicked))
+            dismiss.grid(row=0, column=3 if install is not None else 2,
+                         sticky="ne", padx=(4, 6), pady=6)
         return {"kind": spec["kind"], "frame": banner, "label": label,
-                "retry": retry, "dismiss": dismiss}
+                "retry": retry, "dismiss": dismiss, "install": install}
 
     def _render_last(self, snapshot):
         """The Last-trigger card: phrase, keycaps, pressed-at, the big %."""
@@ -4918,11 +5176,17 @@ class StatusWindow:
     def _shutdown(self):
         """The exit request, on the main thread: the app's own end-to-end stop."""
         self._running = False
-        if self.on_exit is not None:
-            self.on_exit()
-        else:
-            self.controller.exit()
-            self.close()
+        try:
+            if self.on_exit is not None:
+                self.on_exit()
+            else:
+                self.controller.exit()
+                self.close()
+        finally:
+            # An update teardown may be waiting on `vcv-update-teardown`; the
+            # app's own exit path has run, so it may let the setup resume.
+            self._exit_requested = False
+            self._teardown_done.set()
 
     # ---- the thread rule ---------------------------------------------------
     def _assert_main_thread(self):
