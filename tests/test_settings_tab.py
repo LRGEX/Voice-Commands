@@ -114,8 +114,7 @@ def test_the_three_cards_carry_the_design_titles_and_subtitles(tmp_path, model,
         assert subtitles == {"autostart": "Runs in the tray after you sign in",
                              "sound": "A short click when a command fires",
                              "appearance": "",
-                             "pause_hotkey": "Toggle listening from anywhere "
-                                             "(empty = off)"}
+                             "pause_hotkey": "Toggle listening globally"}
     finally:
         app_helpers.close_controller(controller)
 

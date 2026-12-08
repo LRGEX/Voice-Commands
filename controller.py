@@ -51,6 +51,8 @@ SOUND_THREAD = "vcv-sound"     # the click: blocking SND_MEMORY, never the liste
 ACTION_TEST_THREAD = "vcv-action-test"   # the Test button's one action, never Tk
 RECONNECT_THREAD = "vcv-reconnect"       # the ONE microphone auto-reconnect poll
 UPDATE_THREAD = "vcv-update"             # the ONE update check/download/install
+UPDATE_POLL_THREAD = "vcv-update-poll"   # the periodic release check (v3-27)
+UPDATE_CHECK_INTERVAL = 6 * 3600         # seconds between background checks
 HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
@@ -124,7 +126,8 @@ class AppController:
                  reinitialize_audio=None, list_input_devices=None,
                  reconnect_interval=RECONNECT_INTERVAL,
                  update_checker=None, update_downloader=None,
-                 update_launcher=None, is_installed=None):
+                 update_launcher=None, is_installed=None,
+                 update_check_interval=UPDATE_CHECK_INTERVAL):
         self.settings_path = settings_path
         self._factory = listener_factory
         self._reinitialize_audio = reinitialize_audio
@@ -231,6 +234,10 @@ class AppController:
         self._update_lock = threading.Lock()
         self._update_thread = None
         self._update_cancel = None
+        # v3-27: the periodic check -- ONE daemon thread, its own cancel event.
+        self.update_check_interval = update_check_interval
+        self._update_poll_thread = None
+        self._update_poll_cancel = None
         self._update = {"status": "idle",
                         "current_version": version.VERSION,
                         "latest_version": None,
@@ -569,6 +576,39 @@ class AppController:
                 or self._update["status"] in
                 ("checking", "downloading", "installing"))
 
+    def start_update_polling(self, interval=None):
+        """Start the ONE periodic release check; False when one already runs.
+
+        The thread waits `interval` seconds on a cancel event (never a fixed
+        sleep, so exit() wakes it), then asks in the background. It skips
+        cleanly while a check/download/install is in flight or an update is
+        already there; a close stops it without a full interval.
+        """
+        with self._update_lock:
+            if self._closed:
+                return False
+            thread = self._update_poll_thread
+            if thread is not None and thread.is_alive():
+                return False
+            cancel = threading.Event()
+            self._update_poll_cancel = cancel
+            wait = self.update_check_interval if interval is None else interval
+            thread = threading.Thread(target=self._update_poll_worker,
+                                      args=(wait, cancel),
+                                      name=UPDATE_POLL_THREAD, daemon=True)
+            self._update_poll_thread = thread
+        thread.start()
+        return True
+
+    def _update_poll_worker(self, interval, cancel):
+        """On vcv-update-poll: wait, then one silent check when it is useful."""
+        while not cancel.wait(interval):
+            with self._update_lock:
+                if (self._closed or self._update_busy_locked()
+                        or self._update["status"] == "available"):
+                    continue
+            self.check_for_update(silent=True)
+
     def check_for_update(self, silent=False):
         """Start ONE background release check; False when one is in flight."""
         with self._update_lock:
@@ -713,11 +753,19 @@ class AppController:
                 cancel.set()
             update_thread = self._update_thread
             update_status = self._update["status"]
+            # v3-27: the poll wakes with the same lock; joined last, so the
+            # dispatcher join above never waits on it.
+            poll_cancel = self._update_poll_cancel
+            if poll_cancel is not None:
+                poll_cancel.set()
+            poll_thread = self._update_poll_thread
         if current is not self._dispatcher:
             self._dispatcher.join(timeout=JOIN_TIMEOUT)
         if (update_thread is not None and current is not update_thread
                 and update_status != "installing"):
             update_thread.join(timeout=JOIN_TIMEOUT)
+        if poll_thread is not None and current is not poll_thread:
+            poll_thread.join(timeout=JOIN_TIMEOUT)
 
     # ---- the global pause/resume hotkey (v3-12) ---------------------------
     def _apply_hotkey(self, config):

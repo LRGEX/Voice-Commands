@@ -130,6 +130,10 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         # vcv-update thread never touches Tk; a silent failure stays invisible.
         updater.sweep_leftovers()
         controller.check_for_update(silent=True)
+        # v3-27: a long-running tray instance keeps checking (6 h), so a release
+        # published after this start still surfaces the Activity banner. Not
+        # reached by --self-test or --quit (both return before this).
+        controller.start_update_polling()
         window.root.mainloop()
     except KeyboardInterrupt:
         print("Voice Commands: exiting")

@@ -225,8 +225,6 @@ PATH_FIELD_LABEL = "Executable"
 URL_FIELD_LABEL = "URL"
 TEST_BUTTON = "Test"
 STORED_CONFIDENCE = "Stored {stored}% raised to 50% on save"
-COMMANDS_FOOTER = ("Say the phrase exactly. Anything else, in any language, is "
-                   "ignored.")
 
 # ---- the header (v2-01) ---------------------------------------------------
 TITLE_LISTENING = "Listening"
@@ -398,7 +396,7 @@ SOUND_NOT_LOADED = ("the sound setting was not saved: the settings are still "
 # The global pause/resume hotkey row (v3-13): the same apply-path guards, and a
 # refused registration is explained on the row (nothing else reads it).
 PAUSE_TITLE = "Pause hotkey"
-PAUSE_SUBTITLE = "Toggle listening from anywhere (empty = off)"
+PAUSE_SUBTITLE = "Toggle listening globally"
 PAUSE_SAVE = "Save"
 PAUSE_CLEAR = "Clear"
 PAUSE_NOT_SAVED = "the pause hotkey was not saved"
@@ -574,6 +572,7 @@ class StatusWindow:
         self.refreshing = False
         self._apply_closes_form = True   # the form's own Save/Delete closes it
         self._apply_mic = False          # this apply carried a picker choice
+        self._apply_enabled_only = False  # a card switch: only `enabled` moved
         self._mic_values = {}
         self._mic_key = None
         self._mic_notice = None
@@ -1154,11 +1153,6 @@ class StatusWindow:
             text_color=MUTED)
         self.editor_notice_label.grid(row=3, column=0, sticky="ew", padx=12,
                                      pady=(4, 0))
-        ctk.CTkLabel(scroller, text=COMMANDS_FOOTER, anchor="w",
-                     justify="left", wraplength=380,
-                     font=ui_theme.font(ui_theme.FONT_LABEL),
-                     text_color=ui_theme.FAINT).grid(
-            row=4, column=0, sticky="ew", padx=12, pady=(10, 4))
 
         # The form's variables outlive the editor card: every rebuild restores
         # the fields from them, so a repaint never loses what was typed.
@@ -1397,8 +1391,8 @@ class StatusWindow:
             text_color=ui_theme.MUTED, corner_radius=ui_theme.RADIUS_S,
             border_width=0, font=ui_theme.font(11),
             command=self.pause_type_instead_clicked)
-        self.pause_type_instead_button.grid(row=2, column=1, columnspan=3,
-                                            sticky="e", padx=(0, 0))
+        self.pause_type_instead_button.grid(row=2, column=1,
+                                            sticky="w", padx=(12, 0))
         self.pause_hotkey_message_label = ctk.CTkLabel(
             general, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
@@ -1883,7 +1877,11 @@ class StatusWindow:
         if state["errors"] and self.form_open:
             self._close_form()                 # never edit over a broken file
         model = self.controller.model
-        key = (state["commands"], state["errors"], self.apply_message,
+        # v3-27: `enabled` is painted in place (_sync_command_card_enabled), so
+        # it is projected OUT of the structural key: a toggle never rebuilds.
+        key = (tuple(dataclasses.replace(command, enabled=True)
+                     for command in state["commands"]),
+               state["errors"], self.apply_message,
                self.pending_delete, self.form_open, self.editing_index,
                self.hotkey_mode, model is None, self.controller.model_error)
         if key == self._editor_key:
@@ -2141,11 +2139,37 @@ class StatusWindow:
             index = entry["index"]
             if not 0 <= index < len(commands):
                 continue
-            if commands[index].enabled:
-                switch.select()
-            else:
-                switch.deselect()
+            self._sync_command_card_enabled(entry, commands[index])
             switch.configure(state="disabled" if blocked else "normal")
+
+    def _sync_command_card_enabled(self, entry, command):
+        """Paint one card's `enabled` look in place (never a rebuild).
+
+        The switch click changed only a Command field, so its card must keep its
+        widget identity: phrase color, the "Off" label and the switch itself are
+        updated only when they differ (no redundant redraw).
+        """
+        self._assert_main_thread()
+        entry["command"] = command
+        phrase = entry.get("phrase")
+        if phrase is not None and phrase.winfo_exists():
+            color = ui_theme.TEXT if command.enabled else ui_theme.MUTED
+            if phrase.cget("text_color") != color:
+                phrase.configure(text_color=color)
+        status = entry.get("status")
+        if status is not None and status.winfo_exists():
+            if command.enabled:
+                if status.grid_info():
+                    status.grid_remove()
+            elif not status.grid_info():
+                status.grid()
+        switch = entry.get("switch")
+        if switch is not None and switch.winfo_exists():
+            if command.enabled:
+                if not switch.get():
+                    switch.select()
+            elif switch.get():
+                switch.deselect()
 
     def command_switch_clicked(self, index):
         """A card's ON/OFF switch: save `enabled` on APPLY_THREAD (non-blocking).
@@ -2170,7 +2194,7 @@ class StatusWindow:
             return
         updated = list(commands)
         updated[index] = dataclasses.replace(command, enabled=wanted)
-        self._start_apply(updated, state, closes_form=False)
+        self._start_apply(updated, state, closes_form=False, enabled_only=True)
 
     def _build_editor_card(self, parent, row, index):
         """The inline editor (design .editor): phrase, recorder, slider, stepper."""
@@ -3622,12 +3646,16 @@ class StatusWindow:
                 and self.app_picker_frame.winfo_exists()):
             self.app_picker_frame.grid_remove()
 
-    def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True):
+    def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True,
+                     enabled_only=False):
         """Save + restart on a worker thread: stopping a run may take 2 s.
 
         mic_device: the picker's choice; omitted, the loaded setting is kept.
         closes_form: the form's Save means "I'm done"; a microphone Apply must
         not discard an unrelated draft that is open at the same time.
+        enabled_only: a card's ON/OFF switch (v3-27): only that Command field
+        changed, so `_finish_apply` keeps the structural editor key and the
+        cards are repainted in place instead of rebuilt.
         """
         self._assert_main_thread()
         self._stop_recording()
@@ -3646,6 +3674,7 @@ class StatusWindow:
         # and the theme/sound switch also apply with closes_form=False, so this
         # is what tells a picker save's failure apart from theirs (v2-05).
         self._apply_mic = mic_device is not _KEEP_MIC
+        self._apply_enabled_only = enabled_only
         self.apply_message = ""
         self._paint_editor()
         threading.Thread(target=self._apply_worker, args=(new_settings,),
@@ -3665,6 +3694,8 @@ class StatusWindow:
         self.apply_running = False
         from_mic = self._apply_mic
         self._apply_mic = False
+        enabled_only = self._apply_enabled_only
+        self._apply_enabled_only = False
         self.apply_message = "" if ok else (message or "")
         if not ok and from_mic:
             # A refused pick reports in the Microphone card, never on the
@@ -3678,7 +3709,8 @@ class StatusWindow:
             self.mic_message = ""          # the previous mic notice is stale now
             if self._apply_closes_form:
                 self._close_form()
-        self._editor_key = None                # the commands may have changed
+        if not enabled_only:
+            self._editor_key = None            # the commands may have changed
         self._paint_editor()
         self._dirty = True
 
