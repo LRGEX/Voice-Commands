@@ -569,3 +569,134 @@ def test_V323_REG_apply_and_refresh_while_reconnecting_keep_the_poll_armed(
         "refresh_input_devices armed a poll the user had paused"
     assert reconnect_threads() == []
     assert len(started) == 2
+
+
+def test_V323_REG_apply_save_failure_while_reconnecting_keeps_the_poll_armed(
+        reconnect, monkeypatch):
+    """REGRESSION: V323_REG -- a failed settings save must not disarm the poll.
+
+    apply_settings cancels the waiting `vcv-reconnect` on entry. Its
+    `settings.save` OSError early return used to skip the re-arm completely, so
+    a save failure while the user was only waiting for the microphone left
+    state=error, reconnecting=False and no poll (v3-23 audit major). The user
+    never paused, so the poll must survive the failed call and still restart
+    listening when the microphone returns.
+    """
+    import settings as settings_module
+
+    controller, seams, used, started, _ = reconnect
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+        "the disconnect never entered the reconnecting state"
+
+    def failing_save(new_settings, settings_path):
+        raise OSError("the disk is gone")
+
+    monkeypatch.setattr(settings_module, "save", failing_save)
+    applied = dataclasses.replace(
+        controller.settings,
+        sound_on_trigger=not controller.settings.sound_on_trigger)
+    ok, message = controller.apply_settings(applied)
+    assert ok is False
+    assert "could not save the settings" in message
+
+    assert controller.listening is False
+    assert snapshot_flag(controller) is True, \
+        "a failed settings save disarmed auto-reconnect for a waiting microphone"
+
+    seams.present.set()
+    assert app_helpers.wait_until(lambda: controller.listening is True), \
+        "the listener did not restart after a failed apply while reconnecting"
+    assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+    assert app_helpers.wait_until(lambda: reconnect_threads() == [])
+    assert len(app_helpers.listener_threads()) == 1
+    assert len(started) == 2
+
+
+def test_V323_REG_refresh_failure_while_reconnecting_keeps_the_poll_armed(
+        reconnect):
+    """REGRESSION: V323_REG -- a raising refresh seam must not disarm the poll.
+
+    refresh_input_devices cancels the waiting `vcv-reconnect` on entry and calls
+    the re-init seam BEFORE its re-arm block. A raising seam therefore used to
+    leave the poll cancelled and disarmed forever (v3-23 audit major). The
+    exception still reaches the caller, but the poll must stay armed for a user
+    who never paused.
+    """
+    controller, seams, used, started, _ = reconnect
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+        "the disconnect never entered the reconnecting state"
+
+    def failing_reinitialize():
+        raise RuntimeError("PortAudio is unavailable")
+
+    controller._reinitialize_audio = failing_reinitialize
+    with pytest.raises(RuntimeError):
+        controller.refresh_input_devices()
+
+    assert snapshot_flag(controller) is True, \
+        "a failed device refresh disarmed auto-reconnect for a waiting microphone"
+
+    controller._reinitialize_audio = seams.reinitialize
+    seams.present.set()
+    assert app_helpers.wait_until(lambda: controller.listening is True), \
+        "the listener did not restart after a failed refresh while reconnecting"
+    assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+    assert app_helpers.wait_until(lambda: reconnect_threads() == [])
+    assert len(app_helpers.listener_threads()) == 1
+    assert len(started) == 2
+
+
+def test_V323_REG_reinit_waits_for_the_listener_thread_to_exit(reconnect):
+    """REGRESSION: V323_REG -- no PortAudio re-init under a live listener thread.
+
+    The run's end (`_note_end`) used to null `_listener_thread` while its own
+    thread still had to call `_notify`, so a poll armed by the earlier error
+    event saw "no listener" and re-initialized PortAudio under the still-live
+    thread (v3-23 audit major, the flaky regression). A subscriber blocks the
+    listener's last `_notify` with an Event: the re-init must not happen until
+    that thread has exited.
+    """
+    controller, seams, used, started, _ = reconnect
+    blocked = threading.Event()
+    release = threading.Event()
+
+    def slow_subscriber():
+        if threading.current_thread().name == "vcv-listener":
+            blocked.set()
+            release.wait(timeout=10.0)
+
+    controller.subscribe(slow_subscriber)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "listening")
+        used[0].kill()
+        assert blocked.wait(timeout=10.0), \
+            "the listener never reached its final notify"
+
+        # The run's handle must still name this LIVE thread (`_note_end` used to
+        # null it before calling _notify, which made the poll believe no
+        # listener was left). The device is still absent, so the poll keeps
+        # coming round; it must see the live listener thread and NOT
+        # re-initialize under it.
+        thread = controller._listener_thread
+        assert thread is not None and thread.is_alive(), \
+            "_note_end dropped the listener thread handle while it was still alive"
+        assert seams.reinitialize_calls == 0 or \
+            not any(seams.listener_alive_at_reinit)
+
+        release.set()
+        assert app_helpers.wait_until(lambda: app_helpers.listener_threads() == [])
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after the previous thread exited"
+        assert not any(seams.listener_alive_at_reinit), \
+            "reinitialize_audio ran while the previous listener was still alive"
+        assert len(started) == 2
+    finally:
+        release.set()

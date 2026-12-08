@@ -832,9 +832,17 @@ class AppController:
                 try:
                     settings.save(new_settings, self.settings_path)
                 except OSError as exc:
-                    # The settings did not change: an apply that failed to save
-                    # must still hand a waiting microphone back to the poll.
-                    rearm = was_reconnecting
+                    # The settings did not change, but the poll cancelled on
+                    # entry must still be handed its waiting microphone back:
+                    # the user did not pause, so restore BOTH policy flags here
+                    # (an early return skips the block below) or state=error
+                    # would stick forever (v3-23 audit major).
+                    if was_reconnecting:
+                        with self._run_lock:
+                            if not self._closed:
+                                self._allow_reconnect = True
+                                self._recoverable_error = True
+                                rearm = True
                     return False, f"could not save the settings: {exc}"
                 with self._run_lock:
                     listening = self.listening
@@ -966,8 +974,21 @@ class AppController:
                              and self._listener_thread.is_alive())
                 if (listening or stale) and not self._stop_locked():
                     return None, RESTART_MESSAGE
-                self._reinitialize_audio_seam()
-                names = self._input_device_names_seam()
+                try:
+                    self._reinitialize_audio_seam()
+                    names = self._input_device_names_seam()
+                except Exception:              # noqa: BLE001 - the window shows it
+                    # A failed re-init must not leave the cancelled poll
+                    # disarmed while the user is only waiting for the mic
+                    # (v3-23 audit major): restore the policy flags, then let
+                    # the caller see the failure as before.
+                    if was_reconnecting:
+                        with self._run_lock:
+                            if not self._closed and not self.listening:
+                                self._allow_reconnect = True
+                                self._recoverable_error = True
+                                rearm = True
+                    raise
                 failed = listening and not self._start_locked()
                 with self._run_lock:
                     if was_reconnecting and not self._closed and not self.listening:
@@ -998,7 +1019,13 @@ class AppController:
             if listener is not self._listener:
                 return                     # a run stop_listener already took over
             self._listener = None
-            self._listener_thread = None
+            # `_listener_thread` stays set until the run's thread has actually
+            # exited: nulling it here let a poll armed by the error event see
+            # "no listener" and re-initialize PortAudio under this still-live
+            # thread (v3-23 audit major). The busy check in _reconnect_loop
+            # reads it; _start_locked() and stop_listener() clear it once the
+            # thread is dead, and a re-arm inside this thread still passes it
+            # as `prior`.
             self.listening = False
             self.command_count = 0
             self.level = None
