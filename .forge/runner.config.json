@@ -23,9 +23,9 @@
   },
   "decider": "off",
   "models": {
-    "investigator": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017",
-    "builder": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017",
-    "auditor": "openrouter-nitro/deepseek/deepseek-v4.1-flash-1017"
+    "investigator": "opencode-go/deepseek-v4.1-flash",
+    "builder": "opencode-go/deepseek-v4.1-flash",
+    "auditor": "opencode-go/deepseek-v4.1-flash"
   },
   "thinking": {
     "investigator": "high",
