@@ -14,11 +14,14 @@ pre-fix tree has no `reconnecting` key at all, so the regression's first
 assertion is a plain boolean (L18/RL10).
 """
 
+import dataclasses
+import queue
 import threading
 
 import pytest
 
 import app_helpers
+import listener as listener_module
 from listener import Listener
 
 WAITING = "Waiting for microphone\u2026"
@@ -100,6 +103,45 @@ def drop_factory(model, sender, streams, used):
                             send_key=sender, model=model,
                             commands=config.commands)
     return factory
+
+
+class OpenFailListener(Listener):
+    """A real Listener whose microphone is gone BEFORE the stream opens.
+
+    `sd.RawInputStream(...)` raises `sd.PortAudioError` for an unplugged device
+    (listener.py:539-543 in the pre-fix tree); this subclass raises the same
+    class so the classification is exercised without any PortAudio call.
+    """
+
+    def __init__(self, events, stop_event, model, config):
+        super().__init__(events=events, stop_event=stop_event,
+                         send_key=app_helpers.Sender(), model=model,
+                         commands=config.commands)
+
+    def _open_source(self, audio, source_done):
+        raise listener_module.sd.PortAudioError("Device unavailable [-9985]")
+
+
+class FinishedStream:
+    """The allow-list fake `sd.RawInputStream` for the finished_callback path.
+
+    `finished_callback` is the real API's device-loss signal
+    (sounddevice.py:936-948); `active` mirrors sounddevice.py:1022-1035.
+    """
+
+    opened = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.active = True
+        FinishedStream.opened.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.active = False
+        return False
 
 
 def make_reconnect_controller(settings_path, model, factory, **seams):
@@ -234,6 +276,109 @@ def test_a_permanent_error_never_starts_the_reconnect_loop(tmp_path, model):
         assert controller_module.STATE_ERROR == controller.state
     finally:
         app_helpers.close_controller(controller)
+
+
+def test_a_portaudio_open_failure_reconnects_when_the_mic_returns(tmp_path,
+                                                                 model):
+    """sd.PortAudioError while OPENING the stream is recoverable too (gate 1 note 6)."""
+    path = app_helpers.write_settings(tmp_path / "settings.json")
+    seams = MicSeams()
+    streams = [FakeStream()]
+    used = []
+    started = []
+    state = {"fail": True}
+    base = drop_factory(model, app_helpers.Sender(), streams, used)
+
+    def factory(config, events, stop_event):
+        started.append(config)
+        if state["fail"]:
+            state["fail"] = False
+            return OpenFailListener(events, stop_event, model, config)
+        return base(config, events, stop_event)
+
+    controller = make_reconnect_controller(
+        path, model, factory, reinitialize_audio=seams.reinitialize,
+        list_input_devices=seams.list_devices, reconnect_interval=0.02)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+            "a PortAudioError on OPEN was not classified as recoverable"
+        assert app_helpers.wait_until(lambda: seams.reinitialize_calls >= 1)
+        assert seams.listener_alive_at_reinit and not any(
+            seams.listener_alive_at_reinit)
+        assert "Device unavailable [-9985]" in (controller.message or "")
+
+        seams.present.set()
+        assert app_helpers.wait_until(lambda: controller.listening is True), \
+            "the listener did not restart after an OPEN failure cleared"
+        assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+        assert len(started) == 2
+    finally:
+        app_helpers.close_controller(controller)
+
+
+def test_finished_callback_marks_the_stream_dead_and_recoverable(
+        monkeypatch, model):
+    """The real device-loss signal: finished_callback -> _stream_finished -> dead.
+
+    `tests/test_smooth_meter.py` only pins that the callback stays callable;
+    this drives it, so removing the wiring would fail here (gate 1 note 6).
+    """
+    FinishedStream.opened = []
+    monkeypatch.setattr(listener_module.sd, "RawInputStream", FinishedStream)
+    events = queue.Queue()
+    run = Listener(events=events, send_key=app_helpers.Sender(),
+                   audio_source=None, mic_device=None, model=model)
+    thread = threading.Thread(target=run.run, daemon=True)
+    thread.start()
+    try:
+        assert app_helpers.wait_until(lambda: FinishedStream.opened)
+        stream = FinishedStream.opened[0]
+        finished = stream.kwargs["finished_callback"]
+        assert run._stream_dead(stream) is False
+        finished()                    # PortAudio ends the stream itself
+        assert run._stream_finished is not None and run._stream_finished.is_set()
+        assert run._stream_dead(stream) is True
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "run() never noticed the dead stream"
+    finally:
+        run.stop_event.set()
+        thread.join(timeout=5)
+    drained = []
+    while True:
+        try:
+            drained.append(events.get_nowait())
+        except queue.Empty:
+            break
+    errors = [event for event in drained if event["type"] == "error"]
+    assert len(errors) == 1, errors
+    assert errors[0].get("recoverable") is True
+    assert "stopped unexpectedly" in errors[0]["message"]
+
+
+def test_a_ui_only_apply_keeps_auto_reconnect_armed(reconnect):
+    """A benign settings save while listening must not disable the retry.
+
+    apply_settings cancels a pending poll first; before the v3-23 audit fix it
+    also left `_allow_reconnect` False for a run that needed no restart, so the
+    NEXT disconnect stayed in STATE_ERROR forever.
+    """
+    controller, seams, used, started, _ = reconnect
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    applied = dataclasses.replace(controller.settings,
+                                  sound_on_trigger=not controller.settings.sound_on_trigger)
+    assert controller.apply_settings(applied) == (True, None)
+    assert controller.listening is True
+
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+        "a UI-only apply disabled auto-reconnect for the surviving run"
+    seams.present.set()
+    assert app_helpers.wait_until(lambda: controller.listening is True)
+    assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+    assert len(started) == 2
 
 
 def test_toggle_while_reconnecting_cancels_and_never_restarts(reconnect):
