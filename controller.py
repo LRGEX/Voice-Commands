@@ -76,6 +76,8 @@ def _command_rows(commands):
                   "action_args": command.action_args,
                   "enabled": command.enabled,
                   "aliases": tuple(command.aliases),
+                  "refire_on_silence": command.refire_on_silence,
+                  "silence_delay_sec": command.silence_delay_sec,
                   "action_label": actions.action_summary(command)}
                  for command in commands)
 
@@ -892,7 +894,8 @@ class AppController:
             self._remember(event["phrase"], event.get("hotkey"),
                            event["confidence"], "fired",
                            action_type=action_type,
-                           action_label=action_label)
+                           action_label=action_label,
+                           auto_refire=bool(event.get("auto_refire", False)))
             if self.sound_on_trigger:
                 # A FIRED command only (an ignored one never reaches here) and
                 # its own daemon thread: `play_click()` is a blocking
@@ -1004,11 +1007,12 @@ class AppController:
             self._notify()
 
     def _remember(self, phrase, hotkey, confidence, outcome, action_type="hotkey",
-                  action_label=""):
+                  action_label="", auto_refire=False):
         """One bounded history row, under the lock snapshot() reads with."""
         entry = {"time": time.time(), "phrase": phrase, "hotkey": hotkey,
                  "confidence": confidence, "outcome": outcome,
-                 "action_type": action_type, "action_label": action_label}
+                 "action_type": action_type, "action_label": action_label,
+                 "auto_refire": auto_refire}
         with self._run_lock:
             self.history.append(entry)
 

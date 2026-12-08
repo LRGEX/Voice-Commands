@@ -20,6 +20,7 @@ External API used here (both real, no fallback):
 
 import dataclasses
 import json
+import math
 import os
 import re
 
@@ -31,9 +32,10 @@ import global_hotkey
 # Command (one phrase -> one hotkey) and the default command live in
 # listener.py, which recognises them; they are re-exported here, where the
 # settings file is read and written.
-from listener import (COOLDOWN_SEC, HOTKEY, MIC_DEVICE, MIN_CONFIDENCE,
-                      MODEL_PATH, PHRASE, Command, command_phrases,
-                      default_commands)
+from listener import (COOLDOWN_SEC, DEFAULT_SILENCE_DELAY_SEC, HOTKEY,
+                      MAX_SILENCE_DELAY_SEC, MIC_DEVICE, MIN_CONFIDENCE,
+                      MIN_SILENCE_DELAY_SEC, MODEL_PATH, PHRASE, Command,
+                      command_phrases, default_commands)
 
 DEFAULT_VERSION = 1
 # The window's appearance (v2-01). CustomTkinter stores a mode, and
@@ -167,6 +169,27 @@ def _enabled_problem(value):
     if isinstance(value, bool):
         return None
     return "must be true or false"
+
+
+def validate_silence_refire(refire_on_silence, silence_delay_sec):
+    """Every problem with one command's silence re-fire settings; [] = usable.
+
+    The ONE rule load(), validate_command() (Save) and the v3-21 editor share:
+    refire_on_silence is a JSON boolean (never 0/1 or "true") and
+    silence_delay_sec is a finite number (never a bool, which is an int in
+    Python) in [MIN_SILENCE_DELAY_SEC, MAX_SILENCE_DELAY_SEC]. The delay is
+    checked even when the feature is off, so a stored value can never be
+    silently unusable later. Problems are field-prefixed (the v3-11 shape).
+    """
+    problems = []
+    if not isinstance(refire_on_silence, bool):
+        problems.append("refire_on_silence: must be true or false")
+    if not _is_number(silence_delay_sec) or not math.isfinite(silence_delay_sec):
+        problems.append("silence_delay_sec: must be a number of seconds")
+    elif not MIN_SILENCE_DELAY_SEC <= silence_delay_sec <= MAX_SILENCE_DELAY_SEC:
+        problems.append(f"silence_delay_sec: must be between "
+                        f"{MIN_SILENCE_DELAY_SEC} and {MAX_SILENCE_DELAY_SEC}")
+    return problems
 
 
 def validate_aliases(aliases, primary_phrase=None):
@@ -334,6 +357,13 @@ def _parse_command(index, entry):
     problems = validate_aliases(aliases, entry["phrase"])
     if problems:
         return None, f"commands[{index}]: aliases {problems[0]}"
+    # v3-20: both keys are optional; an old file without them never re-fires.
+    refire_on_silence = entry.get("refire_on_silence", False)
+    silence_delay_sec = entry.get("silence_delay_sec", DEFAULT_SILENCE_DELAY_SEC)
+    problems = validate_silence_refire(refire_on_silence, silence_delay_sec)
+    if problems:
+        field, reason = problems[0].split(": ", 1)
+        return None, f"commands[{index}]: {field} {reason}"
     # "apps" is optional: an old file without the key (or with []) is ().
     apps = entry.get("apps", [])
     reason = _apps_problem(apps)
@@ -344,7 +374,9 @@ def _parse_command(index, entry):
                    cooldown_sec=entry["cooldown_sec"],
                    apps=tuple(apps), action_type=action_type,
                    action_value=action_value, action_args=action_args,
-                   enabled=enabled, aliases=tuple(aliases)), None
+                   enabled=enabled, aliases=tuple(aliases),
+                   refire_on_silence=refire_on_silence,
+                   silence_delay_sec=silence_delay_sec), None
 
 
 def validate_command(command, others=(), *, check_exists=True):
@@ -369,6 +401,8 @@ def validate_command(command, others=(), *, check_exists=True):
     problems.extend(validate_action(command.action_type, command.hotkey,
                                     command.action_value, command.action_args,
                                     check_exists=check_exists))
+    problems.extend(validate_silence_refire(command.refire_on_silence,
+                                            command.silence_delay_sec))
     checks = (("min_confidence", _confidence_problem, command.min_confidence),
               ("cooldown_sec", _cooldown_problem, command.cooldown_sec),
               ("apps", _apps_problem, command.apps))

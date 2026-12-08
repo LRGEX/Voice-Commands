@@ -79,6 +79,16 @@ LEVEL_FRAMES = MIC_BLOCK_FRAMES
 LEVEL_BYTES = LEVEL_FRAMES * 2         # 3200 bytes: one level block
 RECOGNIZER_BYTES = MIC_BLOCKSIZE * 2   # 16000 bytes: one AcceptWaveform chunk
 FULL_SCALE = 32768                     # int16 samples: -32768..32767
+# v3-20: the per-command automatic re-fire after a stretch of microphone
+# silence. LEVEL_SEC is the length of one level block (the only clock the
+# state machine uses: a WAV fixture decodes ~46x faster than real time, so a
+# wall clock would make it untestable, L49).
+LEVEL_SEC = LEVEL_FRAMES / 16000       # 0.1 s per LEVEL_BYTES block
+DEFAULT_SILENCE_DELAY_SEC = 2.0
+MIN_SILENCE_DELAY_SEC = 0.5
+MAX_SILENCE_DELAY_SEC = 10.0
+# A quiet room measures well below this; speech and most music above it.
+SILENCE_RMS_THRESHOLD = 0.02
 
 
 def input_level(chunk):
@@ -158,6 +168,11 @@ class Command:
     # cooldown. Defaults keep every old caller correct.
     enabled: bool = True
     aliases: tuple[str, ...] = ()
+    # v3-20: fire the action ONE more time after the microphone stays quiet for
+    # silence_delay_sec (a toggle such as dictation stops without the user
+    # saying the phrase again). Off by default, so every old caller is unchanged.
+    refire_on_silence: bool = False
+    silence_delay_sec: float = DEFAULT_SILENCE_DELAY_SEC
 
 
 def command_phrases(command):
@@ -249,8 +264,10 @@ class Listener:
     events: queue.Queue of plain dicts:
       {"type": "listening", "commands": [{"phrase": str, "hotkey": str}, ...]}
       {"type": "triggered", "phrase": str, "hotkey": str, "confidence": float,
-       "action_type": str, "action_label": str}   (action_label: the card's
-       short label, e.g. "Play / Pause"; the action's own error is a warning)
+       "action_type": str, "action_label": str}[, "auto_refire": True]
+       (action_label: the card's
+       short label, e.g. "Play / Pause"; the action's own error is a warning;
+       auto_refire marks the v3-20 automatic re-fire after silence)
       {"type": "ignored", "phrase": str, "hotkey": str, "confidence": float,
        "reason": "low-confidence" | "cooldown" | "wrong-app"}
       {"type": "warning", "phrase": str | absent, "message": str}   (a
@@ -276,12 +293,15 @@ class Listener:
     mic_device / model_path: the real microphone (None = Windows default, a
     device name, or a legacy index -- resolved at every start) and the model
     directory (settings.py supplies them per run; the defaults are today's values).
+    silence_threshold: the RMS below which a 0.1 s block counts as silence
+    (v3-20); the default is the production one, the tests pass a fixed value.
     """
 
     def __init__(self, events=None, stop_event=None, send_key=None,
                  audio_source=None, model=None, commands=None,
                  mic_device=MIC_DEVICE, model_path=MODEL_PATH,
-                 foreground_app=None, run_action=None):
+                 foreground_app=None, run_action=None,
+                 silence_threshold=SILENCE_RMS_THRESHOLD):
         self.events = events if events is not None else queue.Queue()
         self.stop_event = stop_event if stop_event is not None else threading.Event()
         self._send_key = send_key if send_key is not None else keyboard.press_and_release
@@ -297,6 +317,7 @@ class Listener:
         self.commands = list(default_commands() if commands is None else commands)
         self.mic_device = mic_device
         self.model_path = resolve_model_path(model_path)
+        self._silence_threshold = silence_threshold
 
     def run(self):
         """Run the loop until the stop event is set, the source ends, or an error."""
@@ -335,6 +356,10 @@ class Listener:
                                               for command, _ in active]})
                 level_tail = b""
                 chunk_tail = b""
+                # v3-20: ONE pending automatic re-fire, run-local, so a stop or
+                # the end of the audio discards it for free. It is armed only by
+                # a command with refire_on_silence, and it is single-shot.
+                refire = {"command": None, "quiet_blocks": 0, "target_blocks": 0}
                 while True:
                     if self.stop_event.is_set():
                         break
@@ -348,7 +373,8 @@ class Listener:
                         # real mic in 8000-frame blocks and handed the last
                         # partial chunk to AcceptWaveform too.
                         if chunk_tail:
-                            self._accept(rec, chunk_tail, by_phrase, last_fire)
+                            self._accept(rec, chunk_tail, by_phrase, last_fire,
+                                         refire)
                         break
                     # The level of each 0.1 s block, on the SAME bytes that go
                     # to AcceptWaveform below: no second stream, no extra mic
@@ -357,8 +383,26 @@ class Listener:
                     while len(level_tail) >= LEVEL_BYTES:
                         block = level_tail[:LEVEL_BYTES]
                         level_tail = level_tail[LEVEL_BYTES:]
-                        self.events.put({"type": "level",
-                                         "rms": input_level(block)})
+                        rms = input_level(block)
+                        self.events.put({"type": "level", "rms": rms})
+                        # The silence re-fire counts these blocks, never a clock:
+                        # a fixture decoding faster than real time stays exact.
+                        if refire["command"] is not None:
+                            if rms < self._silence_threshold:
+                                refire["quiet_blocks"] += 1
+                            else:
+                                refire["quiet_blocks"] = 0
+                            if refire["quiet_blocks"] >= refire["target_blocks"]:
+                                # A stop arriving mid-chunk wins: the pending
+                                # re-fire is dropped, never fired.
+                                if self.stop_event.is_set():
+                                    break
+                                command = refire["command"]
+                                # Disarm FIRST: one re-fire per arm, never a loop.
+                                refire["command"] = None
+                                refire["quiet_blocks"] = 0
+                                refire["target_blocks"] = 0
+                                self._refire(command, last_fire)
                     # Rejoin the blocks into the recognizer's 0.5 s chunks, so
                     # its input (bytes AND boundaries) is what the 8000-frame
                     # stream gave before.
@@ -366,13 +410,13 @@ class Listener:
                     while len(chunk_tail) >= RECOGNIZER_BYTES:
                         piece = chunk_tail[:RECOGNIZER_BYTES]
                         chunk_tail = chunk_tail[RECOGNIZER_BYTES:]
-                        self._accept(rec, piece, by_phrase, last_fire)
+                        self._accept(rec, piece, by_phrase, last_fire, refire)
         except Exception as exc:                      # noqa: BLE001 - reported as an event
             self.events.put({"type": "error", "message": str(exc)})
         finally:
             self.events.put({"type": "stopped"})
 
-    def _accept(self, rec, chunk, by_phrase, last_fire):
+    def _accept(self, rec, chunk, by_phrase, last_fire, refire):
         """Feed ONE recognizer chunk and run today's fire path on its result."""
         if not rec.AcceptWaveform(chunk):
             return
@@ -415,6 +459,43 @@ class Listener:
                          "hotkey": command.hotkey, "confidence": conf,
                          "action_type": command.action_type,
                          "action_label": actions.action_summary(command)})
+        # v3-20 arm/cancel. A second manual fire of the SAME command before the
+        # silence delay expires CANCELS the pending re-fire and never re-arms
+        # it, so a manual toggle-off can never be toggled back ON by silence.
+        # A command without refire_on_silence never arms and never clears
+        # another command's pending re-fire (its speech resets the counter).
+        if command.refire_on_silence:
+            if refire["command"] is command:
+                refire["command"] = None
+                refire["quiet_blocks"] = 0
+                refire["target_blocks"] = 0
+            else:
+                refire["command"] = command
+                refire["quiet_blocks"] = 0
+                refire["target_blocks"] = max(
+                    1, round(command.silence_delay_sec / LEVEL_SEC))
+
+    def _refire(self, command, last_fire):
+        """Fire `command` ONE more time after a stretch of microphone silence.
+
+        Deliberately ignores `command.apps` and the cooldown: this is the other
+        half of a toggle (stop dictation after the user switched windows), so it
+        must reach the action their own trigger reached. Same warning handling as
+        the normal fire path: a broken action warns instead of stopping the loop.
+        """
+        try:
+            self._run_action(command)
+        except Exception as exc:                      # noqa: BLE001 - a bad action is data
+            last_fire[command.phrase] = time.time()
+            self.events.put({"type": "warning", "phrase": command.phrase,
+                             "message": str(exc)})
+            return
+        last_fire[command.phrase] = time.time()
+        self.events.put({"type": "triggered", "phrase": command.phrase,
+                         "hotkey": command.hotkey, "confidence": 1.0,
+                         "action_type": command.action_type,
+                         "action_label": actions.action_summary(command),
+                         "auto_refire": True})
 
     def _known_commands(self, model):
         """The enabled commands with at least one known phrase/alias.

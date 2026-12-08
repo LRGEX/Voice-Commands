@@ -44,7 +44,8 @@ MIC_DEFAULT = "Windows default"
 ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3, "apps": [],
                 "action_type": "hotkey", "action_value": "", "action_args": "",
-                "enabled": True, "aliases": []}]
+                "enabled": True, "aliases": [],
+                "refire_on_silence": False, "silence_delay_sec": 2.0}]
 MIC_COLUMNS = ("mic_menu", "mic_refresh_button", "mic_notice_label")
 
 
