@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.3 full auto in progress (I56)** (`v3-19`..`v3-22` all accepted first-pass; `v3-23-mic-auto-reconnect` written and starting → spot check `v3-23` → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.3 full auto in progress (I56)** (`v3-19`..`v3-22` all accepted first-pass; `v3-23-mic-auto-reconnect` escalated on 1 remaining major `was_reconnecting` in `apply_settings`/`refresh_input_devices` → `v3-23-mic-auto-reconnect-r` reusing `73d2da6a` → spot check → silent install → `v3.3.CP`). Released `v2.2.0` (`main` = `f58ad4a`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -237,3 +237,4 @@
 - 2026-12-08 · v3-20-silence-refire-core · 510 pass + 2 slow skipped (runner 605 s under load; test hygiene due > 560 s, skipped per I55) · 38 min wall · gates agy `gemini-4-neon-high` G1 110 s (146.7k tok) + G2 88 s (67.9k tok) · DeepSeek $0.085 (4 runs, 106 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-21-commands-v33-ui · 515 pass + 2 slow skipped (runner 628 s under load; new UI file ~9 s via L68) · 39 min wall · gates agy `gemini-4-neon-high` G1 160 s + G2 129 s · DeepSeek ~$0.08 (3 runs; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-22-import-export-settings · 527 pass + 2 slow skipped (runner 660 s under load) · 33 min wall · gates agy `gemini-4-neon-medium` G1 38 s + G2 30 s · DeepSeek $0.050 (3 runs, 99 calls; first-pass, 0 audit rounds).
+- 2026-12-08 · v3-23-mic-auto-reconnect · ESCALATED (3 audit REJECTs, converging to 1 remaining major: `apply_settings`/`refresh_input_devices` while reconnecting disarmed auto-reconnect) · 1 h 38 min wall · re-run `v3-23-mic-auto-reconnect-r` reusing `73d2da6a`.
