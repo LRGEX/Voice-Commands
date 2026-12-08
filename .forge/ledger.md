@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **Releasing `v2.3.0`** (`v3.1` + `v3.2` + `v3.3` + `v3-24-v33-polish`; `v3.3.CP` passed, `553 passed, 2 skipped`, user approved release `I58`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **Released `v2.3.0`** (`main` = `bf48a27`, GitHub Release `v2.3.0` + `VoiceCommandsSetup-2.3.0.exe` live; CI passed in `10m23s`; `v3.1` + `v3.2` + `v3.3` + `v3-24-v33-polish` complete, `553 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (private). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -188,7 +188,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Watch GitHub Actions `release.yml` for tag `v2.3.0` to finish and confirm GitHub Release `v2.3.0` with `VoiceCommandsSetup-2.3.0.exe` attached.
+1. Clean resting state after `v2.3.0`. Wait for the user's next request (optional: plan `v3.4`, or install the `2.3.0`-numbered setup locally so About shows `2.3.0`).
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
