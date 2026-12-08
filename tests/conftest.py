@@ -119,6 +119,14 @@ def no_real_filedialog(monkeypatch):
         raise AssertionError("tests must inject the browse_executable seam")
 
     monkeypatch.setattr(tkinter.filedialog, "askopenfilename", forbidden)
+    # v3-22: the About card's Export dialog uses the SAVE dialog; without this
+    # the one test that forgets to inject `browse_export_path` would open a
+    # real OS Save dialog (stdlib tkinter/filedialog.py, asksaveasfilename).
+    def forbidden_save(*args, **kwargs):
+        raise AssertionError("tests must inject the browse_export_path seam")
+
+    monkeypatch.setattr(tkinter.filedialog, "asksaveasfilename",
+                        forbidden_save)
 
 
 TCL_INIT_ATTEMPTS = 5

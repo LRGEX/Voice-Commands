@@ -133,6 +133,7 @@ TOGGLE_THREAD = "vcv-toggle"
 AUTOSTART_THREAD = "vcv-autostart"   # the Run-key write, never on Tk (L31)
 APPLY_THREAD = "vcv-apply"
 DEVICES_THREAD = "vcv-devices"
+SETTINGS_THREAD = "vcv-settings"   # export/import file I/O, never on Tk
 MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
 
 ACTIVITY_TAB = "Activity"
@@ -361,6 +362,12 @@ ABOUT_MODEL_TITLE = "Speech model"
 ABOUT_SETTINGS_TITLE = "Settings file"
 ABOUT_OFFLINE = " \u00b7 offline"      # the design's `.v`: "<model> \u00b7 offline"
 OPEN_SETTINGS = "Open"
+EXPORT_SETTINGS = "Export\u2026"
+IMPORT_SETTINGS = "Import\u2026"
+SETTINGS_EXPORTED = "settings exported to "
+SETTINGS_IMPORTED = "settings imported"
+SETTINGS_EXPORT_FAILED = "could not export the settings: "
+SETTINGS_IMPORT_FAILED = "could not import the settings: "
 # The .kv grid's value column, in DESIGN pixels (CTkFont sizes are unscaled
 # pixels, ctk_font.py:38-43; the widget scales both the column and the text).
 ABOUT_PATH_WIDTH = 240
@@ -409,6 +416,8 @@ REQUEST_OPEN = "open"
 REQUEST_EXIT = "exit"
 REQUEST_APPLIED = "applied"      # (REQUEST_APPLIED, ok, message) from APPLY_THREAD
 REQUEST_DEVICES = "devices"      # (REQUEST_DEVICES, names, message) from DEVICES_THREAD
+REQUEST_EXPORTED = "exported"    # (REQUEST_EXPORTED, ok, message) from SETTINGS_THREAD
+REQUEST_IMPORTED = "imported"    # (REQUEST_IMPORTED, ok, message) from SETTINGS_THREAD
 _KEEP_MIC = object()             # "use the loaded mic_device" for _start_apply
 
 # The Microphone section's labels; only "Windows default" and a real device name
@@ -445,7 +454,8 @@ class StatusWindow:
 
     def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS,
                  open_settings=None, list_running_apps=None,
-                 browse_executable=None, read_modifiers=None):
+                 browse_executable=None, read_modifiers=None,
+                 browse_export_path=None, browse_import_path=None):
         self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self._assert_main_thread()
         self.controller = controller
@@ -466,6 +476,11 @@ class StatusWindow:
         # `tkinter.filedialog.askopenfilename` in the click handler (L67), so a
         # test injects its own and no test can open an OS dialog.
         self._browse_executable = browse_executable
+        # v3-22: the About card's Export/Import file dialogs. Stored raw and
+        # resolved in the click handlers (L67), so a test injects its own and no
+        # test can open a real OS dialog.
+        self._browse_export_path = browse_export_path
+        self._browse_import_path = browse_import_path
         # v3-17: the Win32 modifier state the recorders read. Resolved in the
         # body (L67) so a test injects a deterministic set and no test touches
         # the real OS key state.
@@ -605,6 +620,13 @@ class StatusWindow:
         self.about_developer_image = None   # the CTkImage (an Image per theme)
         self._about_logo_sources = None      # (light, dark) PIL images, until shown
         self.open_settings_button = None
+        # v3-22: the About card's Export/Import buttons and their one notice.
+        self.export_settings_button = None
+        self.import_settings_button = None
+        self.settings_notice_label = None
+        self.settings_transfer_running = False
+        self.settings_notice = ""
+        self._settings_transfer_path = None
         self.settings_file = None       # the full path the About card names
         self._visible = False
         self._listening = False
@@ -734,6 +756,9 @@ class StatusWindow:
                         self._finish_apply(kind[1], kind[2])
                     elif kind[0] == REQUEST_DEVICES:
                         self._finish_refresh(kind[1], kind[2])
+                    elif kind[0] in (REQUEST_EXPORTED, REQUEST_IMPORTED):
+                        self._finish_settings_transfer(kind[0], kind[1],
+                                                       kind[2])
                 elif kind == REQUEST_OPEN:
                     self.show()
                 elif kind == REQUEST_EXIT:
@@ -1361,6 +1386,28 @@ class StatusWindow:
                                        pady=(2, 14))
         # v3-05 fold I37: "Developed by" + the LRGEX logo (one image per theme).
         self._build_about_developer(about, 4)
+        # v3-22: back up / restore the whole settings file (a worker thread each).
+        self.export_settings_button = ctk.CTkButton(
+            about, text=EXPORT_SETTINGS, width=84, height=24,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.ACCENT, border_width=0,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.export_settings_clicked)
+        self.export_settings_button.grid(row=5, column=0, columnspan=2,
+                                         sticky="w", padx=(14, 6), pady=(0, 4))
+        self.import_settings_button = ctk.CTkButton(
+            about, text=IMPORT_SETTINGS, width=84, height=24,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.ACCENT, border_width=0,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.import_settings_clicked)
+        self.import_settings_button.grid(row=6, column=0, columnspan=2,
+                                         sticky="w", padx=(14, 6), pady=(0, 4))
+        self.settings_notice_label = ctk.CTkLabel(
+            about, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
+        self.settings_notice_label.grid(row=7, column=0, columnspan=2,
+                                        sticky="ew", padx=14, pady=(0, 12))
 
     def _build_about_developer(self, parent, row):
         """The About card's last row: the text and the shipped LRGEX logo.
@@ -4701,6 +4748,105 @@ class StatusWindow:
         self.settings_file = path
         folder = os.path.dirname(path) or path
         self._open_settings(folder)
+
+    # ---- export / import the whole settings file (v3-22) -------------------
+    def export_settings_clicked(self):
+        """About's Export: pick a file, then write it on a worker thread.
+
+        The seam is resolved HERE (not in __init__), so a monkeypatch of
+        `tkinter.filedialog.asksaveasfilename` is intercepted too (L67). A
+        cancelled dialog ("" / None) is a clean no-op.
+        """
+        self._assert_main_thread()
+        choose = (self._browse_export_path
+                  or tkinter.filedialog.asksaveasfilename)
+        path = choose(defaultextension=".json",
+                      filetypes=[("JSON files", "*.json")])
+        if not path:
+            return
+        self._start_settings_transfer(REQUEST_EXPORTED, self._export_worker,
+                                      os.fspath(path))
+
+    def import_settings_clicked(self):
+        """About's Import: pick a file, then validate/apply it off the Tk thread."""
+        self._assert_main_thread()
+        choose = (self._browse_import_path
+                  or tkinter.filedialog.askopenfilename)
+        path = choose(filetypes=[("JSON files", "*.json")])
+        if not path:
+            return
+        self._start_settings_transfer(REQUEST_IMPORTED, self._import_worker,
+                                      os.fspath(path))
+
+    def _start_settings_transfer(self, kind, worker, path):
+        """Disable both buttons and run `worker(path)` on SETTINGS_THREAD."""
+        self._assert_main_thread()
+        self.settings_transfer_running = True
+        self._settings_transfer_path = path
+        self.settings_notice = ""
+        self._render_settings_notice(MUTED)
+        for button in (self.export_settings_button,
+                       self.import_settings_button):
+            if button is not None:
+                button.configure(state="disabled")
+        threading.Thread(target=worker, args=(path,), name=SETTINGS_THREAD,
+                         daemon=True).start()
+
+    def _export_worker(self, path):
+        """On SETTINGS_THREAD: no Tk; the result goes through the queue."""
+        try:
+            ok, message = self.controller.export_settings(path)
+        except Exception as exc:               # noqa: BLE001 - shown in the tab
+            ok, message = False, str(exc)
+        self.requests.put((REQUEST_EXPORTED, ok, message))
+
+    def _import_worker(self, path):
+        """On SETTINGS_THREAD: no Tk; apply_settings may join a listener run."""
+        try:
+            ok, message = self.controller.import_settings(path)
+        except Exception as exc:               # noqa: BLE001 - shown in the tab
+            ok, message = False, str(exc)
+        self.requests.put((REQUEST_IMPORTED, ok, message))
+
+    def _finish_settings_transfer(self, kind, ok, message):
+        """On the main thread: re-enable the buttons and show the outcome."""
+        self._assert_main_thread()
+        self.settings_transfer_running = False
+        for button in (self.export_settings_button,
+                       self.import_settings_button):
+            if button is not None:
+                button.configure(state="normal")
+        if kind == REQUEST_EXPORTED:
+            if ok:
+                self.settings_notice = (SETTINGS_EXPORTED
+                                        + (self._settings_transfer_path or ""))
+            else:
+                self.settings_notice = (SETTINGS_EXPORT_FAILED
+                                        + (message or "unknown error"))
+        elif ok:
+            # Adopt the imported theme BEFORE the next repaint, so _render_theme
+            # does not report a theme change the file does not hold.
+            theme = self.controller.theme
+            if theme is not None:
+                self.apply_theme(theme)
+            self._editor_key = None
+            self.settings_notice = SETTINGS_IMPORTED
+        else:
+            self.settings_notice = (SETTINGS_IMPORT_FAILED
+                                    + (message or "unknown error"))
+        self._render_settings_notice(MUTED if ok else WARNING)
+        if kind == REQUEST_IMPORTED and ok:
+            self._paint_editor()
+            self._paint_settings()
+        self._dirty = True
+
+    def _render_settings_notice(self, color):
+        """The one Export/Import notice line (success muted, failure warned)."""
+        self._assert_main_thread()
+        if self.settings_notice_label is None:
+            return
+        self.settings_notice_label.configure(text=self.settings_notice,
+                                             text_color=color)
 
     def apply_theme(self, theme):
         """Apply an appearance mode now; the widgets read tuple colours.

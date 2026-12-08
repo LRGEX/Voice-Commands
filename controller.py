@@ -578,6 +578,43 @@ class AppController:
         # Outside _run_lock (the hotkey swap takes its own lock; gate 1 site).
         self._apply_hotkey(loaded)
 
+    def export_settings(self, path):
+        """Back up the loaded settings to `path`; (ok, message).
+
+        Refuses while the loaded file has errors: exporting the DEFAULTS a
+        broken file fell back to would silently replace the user's backup with
+        something the app never displayed. The current settings are loaded
+        first (without the model) when nothing has been read yet.
+        """
+        if self.settings is None:
+            self.ensure_settings_ready()
+        with self._run_lock:
+            config = self.settings
+            errors = list(self.settings_errors)
+        if errors:
+            return False, "the settings file has errors: " + "; ".join(errors)
+        if config is None:
+            return False, "the settings are not loaded"
+        try:
+            settings.export_settings(config, path)
+        except (OSError, ValueError) as exc:
+            return False, str(exc)
+        return True, ""
+
+    def import_settings(self, path):
+        """Import validated settings from `path`; (ok, message).
+
+        Validation runs FIRST: a missing/corrupt/invalid file leaves the active
+        settings, settings.json and the running listener completely untouched.
+        Only a fully valid file reaches apply_settings (atomic save + restart
+        when listening, stay paused while paused).
+        """
+        imported, errors = settings.import_settings(path)
+        if imported is None:
+            return False, "; ".join(errors)
+        ok, message = self.apply_settings(imported)
+        return ok, message or ""
+
     @property
     def settings_file(self):
         """The settings path this app reads and writes (the About card).

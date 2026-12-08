@@ -529,6 +529,71 @@ def save(settings, path=None):
                 pass
 
 
+def _settings_problem(config):
+    """Every problem with a Settings about to be EXPORTED; [] means usable.
+
+    The SAME rules load() applies to a file: each command is checked with
+    validate_command (its own fields, and its phrase/aliases against every
+    earlier command) and each scalar field with load()'s own field rule. A
+    launch path is NOT required to exist (check_exists=False), because moving
+    an exe must not make a settings file that loaded fine impossible to back up.
+    """
+    if not isinstance(config, Settings):
+        return ["the settings must be a Settings object"]
+    commands = config.commands
+    if not isinstance(commands, (list, tuple)) or not commands:
+        return ["commands: must be a non-empty list of commands"]
+    problems = []
+    accepted = []
+    for index, command in enumerate(commands):
+        if not isinstance(command, Command):
+            problems.append(f"commands[{index}]: must be a Command")
+            continue
+        problems.extend(f"commands[{index}]: {problem}" for problem in
+                        validate_command(command, accepted, check_exists=False))
+        accepted.append(command)
+    checks = (("theme", _theme_problem(config.theme)),
+              ("sound_on_trigger", _sound_problem(config.sound_on_trigger)),
+              ("mic_device", _mic_problem(config.mic_device)),
+              ("pause_hotkey", validate_pause_hotkey(config.pause_hotkey)))
+    for name, reason in checks:
+        if reason is not None:
+            problems.append(f"{name}: {reason}")
+    if not isinstance(config.model_path, str) or not config.model_path:
+        problems.append("model_path: must be a non-empty string")
+    return problems
+
+
+def export_settings(config, path):
+    """Validate `config` and write it atomically to `path` (save's temp swap).
+
+    Raises ValueError, WITHOUT writing anything, when `config` is not a valid
+    Settings (see _settings_problem): an export must never hand the user a
+    file this app would load with errors.
+    """
+    problems = _settings_problem(config)
+    if problems:
+        raise ValueError("; ".join(problems))
+    save(config, path)
+
+
+def import_settings(path):
+    """(Settings, []) for a fully valid file, else (None, errors).
+
+    A MISSING file is an error here: load() would CREATE it with defaults,
+    which would turn "I picked the wrong file" into "import the defaults".
+    The picked file is only read -- nothing is written and no active settings
+    change; the caller decides what to do with the validated Settings.
+    """
+    target = os.fspath(path)
+    if not os.path.exists(target):
+        return None, [f"{target}: no such file"]
+    config, errors = load(target)
+    if errors:
+        return None, errors
+    return config, []
+
+
 def _as_dict(settings):
     return {
         "version": settings.version,
