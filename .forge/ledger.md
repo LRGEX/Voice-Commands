@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **v3.4 full auto in progress (`I59`)** (`v3-25-self-update-core` accepted first-pass in `43m`, DeepSeek `$0.080`; `v3-26-self-update-ui` written and starting → silent install → `v3.4.CP`). Released `v2.3.0` (`main` = `bf48a27`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-08: **v3.4 complete on `dev` (`v3-25-self-update-core` + `v3-26-self-update-ui` both accepted first-pass; `585 passed, 2 skipped`).** Building installer + silent per-user install + `--self-test` before `v3.4.CP`. Released `v2.3.0` (`main` = `bf48a27`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -196,7 +196,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Full auto (`I59`): run `v3-26-self-update-ui` → build & silent per-user install + installed `--self-test` (do NOT launch exe from `agy`) → stop at `v3.4.CP` (no auto-release per `I47`).
+1. `v3.4.CP` (user verifies Settings **UPDATES** card + Check for updates + ready for `v2.4.0` release whenever user says `release`). No auto-release per `I47`.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
@@ -254,3 +254,4 @@
 - 2026-12-08 · v3-23-mic-auto-reconnect-r-r-r · 549 pass + 2 slow skipped (runner 761 s under load) · 1 h 03 min wall · gates agy `gemini-4-neon-high` G1 37 s + G2 53 s · DeepSeek $0.100 (5 runs; 1 audit correction round; $0.464 total across v3-23) · spot-checked clean.
 - 2026-12-08 · v3-24-v33-polish · 553 pass + 2 slow skipped (runner 788 s under load) · 35 min wall · gates agy `gemini-4-neon-medium` G1 43 s + G2 21 s · DeepSeek $0.040 (3 runs; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-25-self-update-core · 580 pass + 2 slow skipped (runner 818 s under load) · 43 min wall · gates agy `gemini-4-neon-high` G1 111 s + G2 86 s · DeepSeek $0.080 (4 runs; first-pass, 0 audit rounds).
+- 2026-12-08 · v3-26-self-update-ui · 585 pass + 2 slow skipped (runner 840 s under load) · 41 min wall · gates agy `gemini-4-neon-high` G1 146 s + G2 93 s · DeepSeek $0.072 (3 runs, 97 calls; first-pass, 0 audit rounds).
