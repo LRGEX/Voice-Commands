@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-08: **Released `v2.4.1`** (`main` = `b542d53`, GitHub Release `v2.4.1` + `VoiceCommandsSetup-2.4.1.exe` live; CI passed in `8m 35s`; `v3-28-v241-fixes` complete, `591 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-09: **Released & verified `v2.4.1`** (`main` = `b542d53`, GitHub Release `v2.4.1` + `VoiceCommandsSetup-2.4.1.exe` live; live `2.4.0` → `2.4.1` one-click self-update verified clean by user, `I64`; `591 passed, 2 skipped`). Roles on DeepSeek; gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -92,6 +92,7 @@
 - I61 2026-12-08 user (`v3.4.CP` passed): "all works, relaese" → release `v2.4.0` (`main` ff to `dev`, tag `v2.4.0` → `release.yml`), enabling live end-to-end self-update test from installed `2.3.0` to `2.4.0`.
 - I62 2026-12-08 user (live `2.3.0` → `2.4.0` self-update test): self-update downloaded/installed/relaunched cleanly, exposing 3 real bugs → "approved full auto and install" for `v3-28-v241-fixes` (Tier 1): (1) `[InstallDelete]` `{app}\_internal` in `installer/VoiceCommands.iss` so upgrades never leave stale packages (`_internal\backports\zstd` broke `urllib3`), (2) fix tray startup race (`icon.visible = True` before force-refreshing icon/title under a lock), (3) `grid_remove()` empty `banners_frame` on Activity tab to remove the 200 px gap above Last trigger.
 - I63 2026-12-08 user: "gap fixed , release so i can test 1 click update" → release `v2.4.1` (`main` ff to `dev`, tag `v2.4.1` → `release.yml`).
+- I64 2026-12-09 user: "no issues after update" — live `2.4.0` → `2.4.1` one-click self-update verified clean.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -202,7 +203,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Clean resting state after `v2.4.1`. User can test live `2.4.0` → `2.4.1` auto-notification & clean `[InstallDelete]` one-click self-update.
+1. Clean resting state after `v2.4.1` (live `2.4.0` → `2.4.1` one-click self-update verified clean, `I64`). Awaiting next user request.
 2. Leave `v3-02-parallel-tests` state untouched until `forge` adds an official drop state.
 
 ## Metrics
