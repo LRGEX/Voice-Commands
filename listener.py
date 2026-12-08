@@ -276,7 +276,10 @@ class Listener:
       {"type": "level", "rms": float}   (the input level of the 0.1 s block
        just read, 0..1, at most 10 times per second; the meter only, it changes
        no decision and every other consumer ignores it)
-      {"type": "error", "message": str}
+      {"type": "error", "message": str[, "recoverable": True]}
+       ("recoverable" marks a microphone/stream failure the controller may
+       retry; a missing model, no enabled command and no known phrase stay
+       plain)
       {"type": "stopped"}                (always the last event of a run)
 
     commands: the voice commands (settings.Command is this class). None means
@@ -318,11 +321,15 @@ class Listener:
         self.mic_device = mic_device
         self.model_path = resolve_model_path(model_path)
         self._silence_threshold = silence_threshold
+        # The real stream's finished_callback event (set by _open_source); None
+        # for an injected iterable source or a test that overrides _open_source.
+        self._stream_finished = None
 
     def run(self):
         """Run the loop until the stop event is set, the source ends, or an error."""
         audio = queue.Queue()
         source_done = threading.Event()
+        self._stream_finished = None
         try:
             model = self.model if self.model is not None else Model(self.model_path)
             if not any(command.enabled for command in self.commands):
@@ -349,7 +356,7 @@ class Listener:
             # One cooldown per command: an alias and the primary phrase share it.
             last_fire = {command.phrase: 0.0 for command, _ in active}
 
-            with self._open_source(audio, source_done):
+            with self._open_source(audio, source_done) as source:
                 self.events.put({"type": "listening",
                                  "commands": [{"phrase": command.phrase,
                                                "hotkey": command.hotkey}
@@ -366,6 +373,13 @@ class Listener:
                     try:
                         chunk = audio.get(timeout=READ_TIMEOUT)
                     except queue.Empty:
+                        # A real stream PortAudio has shut down (an unplugged
+                        # or out-of-range microphone) never delivers again:
+                        # raise the ONE error this run reports, recoverable
+                        # while the user did not ask to stop (v3-23).
+                        if not self.stop_event.is_set() and self._stream_dead(source):
+                            raise sd.PortAudioError(
+                                "audio input stream stopped unexpectedly")
                         continue
                     if chunk is END_OF_AUDIO:
                         # A short tail (< 0.5 s) is passed to the recognizer
@@ -411,10 +425,35 @@ class Listener:
                         piece = chunk_tail[:RECOGNIZER_BYTES]
                         chunk_tail = chunk_tail[RECOGNIZER_BYTES:]
                         self._accept(rec, piece, by_phrase, last_fire, refire)
+        except sd.PortAudioError as exc:
+            # The microphone failed (open or mid-run). It is RECOVERABLE only
+            # when the user did not ask to stop: the controller may retry it.
+            # A missing model / no command / no known phrase never reaches here.
+            event = {"type": "error", "message": str(exc)}
+            if not self.stop_event.is_set():
+                event["recoverable"] = True
+            self.events.put(event)
         except Exception as exc:                      # noqa: BLE001 - reported as an event
             self.events.put({"type": "error", "message": str(exc)})
         finally:
             self.events.put({"type": "stopped"})
+
+    def _stream_dead(self, source):
+        """Has the real input stream ended while we did not ask it to?
+
+        sounddevice's RawInputStream sets `.active` False once the stream
+        stops on its own (sounddevice.py:1022-1035) and calls
+        `finished_callback` when PortAudio finishes it (:936-948); a device
+        removal is exactly one of those. `_IterableSource` (and a test
+        subclass) has neither attribute, so it is never reported as dead.
+        """
+        finished = getattr(self, "_stream_finished", None)
+        if finished is not None and finished.is_set():
+            return True
+        try:
+            return getattr(source, "active", None) is False
+        except Exception:                      # noqa: BLE001 - a closed stream
+            return True
 
     def _accept(self, rec, chunk, by_phrase, last_fire, refire):
         """Feed ONE recognizer chunk and run today's fire path on its result."""
@@ -536,8 +575,14 @@ class Listener:
             device, warning = resolve_input_device(self.mic_device)
             if warning is not None:
                 self.events.put({"type": "warning", "message": warning})
+            # finished_callback (sounddevice.py:936-948, installed 0.5.6) fires
+            # when PortAudio ends the stream itself (e.g. the mic was removed),
+            # so run() can tell a device loss from the user's own stop.
+            finished = threading.Event()
+            self._stream_finished = finished
             return sd.RawInputStream(samplerate=16000, blocksize=MIC_BLOCK_FRAMES,
                                      dtype="int16", channels=1, device=device,
+                                     finished_callback=finished.set,
                                      callback=lambda indata, frames, time_info, status:
                                      audio.put(bytes(indata)))
         return _IterableSource(self.audio_source, audio, source_done)

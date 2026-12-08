@@ -215,7 +215,8 @@ def test_the_short_final_block_reaches_the_recognizer(model, monkeypatch):
 
 # ---- the stream's block size (the only fake: an allow-list recorder) --------
 
-STREAM_API = ("samplerate", "blocksize", "dtype", "channels", "device", "callback")
+STREAM_API = ("samplerate", "blocksize", "dtype", "channels", "device",
+              "callback", "finished_callback")
 
 
 class RecordingStream:
@@ -247,6 +248,8 @@ def test_the_mic_stream_opens_with_a_1600_frame_block(monkeypatch):
     assert kwargs["dtype"] == "int16"
     assert kwargs["channels"] == 1
     assert kwargs["device"] is None
+    # v3-23: PortAudio reports a device loss through this callback.
+    assert callable(kwargs["finished_callback"])
     # The callback stays tiny: it only queues the block's bytes.
     kwargs["callback"](bytes(BLOCK_BYTES), BLOCK_FRAMES, None, None)
     assert audio.get_nowait() == bytes(BLOCK_BYTES)

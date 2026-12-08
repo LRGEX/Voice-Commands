@@ -1,0 +1,321 @@
+"""Microphone auto-reconnect (v3-23, user I56).
+
+A USB/wireless headset that is unplugged, switched off or out of range stops the
+stream with a PortAudio failure. The listener classifies that as RECOVERABLE, and
+the controller polls `reinitialize_audio` / `input_device_names` (both INJECTED
+here: the real functions are never reached) until the configured microphone is
+back, then resumes listening by itself.
+
+No test opens a microphone: every Listener subclass below overrides
+`_open_source` with a plain fake stream, and the controller seams replace
+`reinitialize_audio` and `input_device_names`. Barriers are `threading.Event`s,
+never fixed sleeps (tests/app_helpers.py:live listener/thread helpers). The
+pre-fix tree has no `reconnecting` key at all, so the regression's first
+assertion is a plain boolean (L18/RL10).
+"""
+
+import threading
+
+import pytest
+
+import app_helpers
+from listener import Listener
+
+WAITING = "Waiting for microphone\u2026"
+RECONNECT_THREAD = "vcv-reconnect"
+
+
+class FakeStream:
+    """A minimal input stream: `active` is the ONE death signal run() reads.
+
+    Mirrors the installed sounddevice RawInputStream API
+    (%APPDATA%\\Python\\Python312\\site-packages\\sounddevice.py:1022-1035):
+    `active` is False once the stream stops on its own (a removed device).
+    `__enter__`/`__exit__` keep the `with self._open_source(...)` contract.
+    """
+
+    def __init__(self):
+        self.active = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.active = False
+        return False
+
+    def kill(self):
+        """Simulate the device disappearing (PortAudio ends the stream)."""
+        self.active = False
+
+
+class DropListener(Listener):
+    """A real Listener whose microphone is `FakeStream` instead of PortAudio."""
+
+    def __init__(self, stream, **kwargs):
+        super().__init__(**kwargs)
+        self._fake_stream = stream
+
+    def _open_source(self, audio, source_done):
+        return self._fake_stream
+
+
+class PermanentListener:
+    """A run that fails for a reason a retry cannot fix (missing model etc.)."""
+
+    def __init__(self, events, stop_event):
+        self.events = events
+        self.stop_event = stop_event
+
+    def run(self):
+        self.events.put({"type": "error",
+                         "message": "no enabled command: enable at least one"})
+        self.events.put({"type": "stopped"})
+
+
+class MicSeams:
+    """The injected microphone seams of the reconnect loop, recording calls."""
+
+    def __init__(self):
+        self.present = threading.Event()
+        self.reinitialize_calls = 0
+        self.listener_alive_at_reinit = []
+
+    def reinitialize(self):
+        self.reinitialize_calls += 1
+        # The previous run's `vcv-listener` thread must be gone: PortAudio may
+        # never be re-initialized under an open stream.
+        self.listener_alive_at_reinit.append(bool(app_helpers.listener_threads()))
+
+    def list_devices(self):
+        return ["Headset Mic (USB)"] if self.present.is_set() else []
+
+
+def drop_factory(model, sender, streams, used):
+    """A listener_factory handing out FakeStream backing, recording each one."""
+    def factory(config, events, stop_event):
+        stream = streams.pop(0)
+        used.append(stream)
+        return DropListener(stream, events=events, stop_event=stop_event,
+                            send_key=sender, model=model,
+                            commands=config.commands)
+    return factory
+
+
+def make_reconnect_controller(settings_path, model, factory, **seams):
+    """A real AppController with the v3-23 seams, or the pre-fix constructor.
+
+    The `try/except TypeError` keeps the fail-before run an ASSERTION: the old
+    constructor rejects the new keywords instead of the test failing to build
+    its subject (L18).
+    """
+    controller_module = app_helpers.tray_module("controller")
+    try:
+        controller = controller_module.AppController(
+            settings_path=settings_path, listener_factory=factory, **seams)
+    except TypeError:
+        controller = controller_module.AppController(
+            settings_path=settings_path, listener_factory=factory)
+    if hasattr(controller, "use_model"):
+        controller.use_model(model)          # never load a second Vosk model
+    return controller
+
+
+def reconnect_threads():
+    return [thread for thread in threading.enumerate()
+            if thread.name == RECONNECT_THREAD and thread.is_alive()]
+
+
+def drained(window, predicate, timeout=10.0):
+    """Drain on the main thread until `predicate()` holds."""
+    def check():
+        window.drain()
+        return predicate()
+
+    return app_helpers.wait_until(check, timeout=timeout, step=0.02)
+
+
+def snapshot_flag(controller):
+    """`snapshot()["reconnecting"]`, False when the key does not exist yet."""
+    return controller.snapshot().get("reconnecting") is True
+
+
+@pytest.fixture
+def reconnect(tmp_path, model):
+    """A controller whose streams and microphone seams the test drives."""
+    path = app_helpers.write_settings(tmp_path / "settings.json")
+    seams = MicSeams()
+    streams = [FakeStream(), FakeStream(), FakeStream()]
+    used = []
+    started = []
+
+    sender = app_helpers.Sender()
+    base = drop_factory(model, sender, streams, used)
+
+    def factory(config, events, stop_event):
+        started.append(config)
+        return base(config, events, stop_event)
+
+    controller = make_reconnect_controller(
+        path, model, factory, reinitialize_audio=seams.reinitialize,
+        list_input_devices=seams.list_devices, reconnect_interval=0.02)
+    try:
+        yield controller, seams, used, started, path
+    finally:
+        app_helpers.close_controller(controller)
+
+
+def test_V323_REG_recoverable_disconnect_reconnects_then_pause_cancels(reconnect):
+    """REGRESSION: V323_REG -- a gone mic reconnects by itself; Pause cancels it.
+
+    Pre-fix nothing polls: `snapshot()["reconnecting"]` does not exist and the
+    controller stays in STATE_ERROR forever after the stream dies, so the first
+    wait fails as an assertion -- never a load error.
+    """
+    controller, seams, used, started, _ = reconnect
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+
+    # (a) the microphone disappears while listening.
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller)), \
+        "a recoverable PortAudio failure never entered the reconnecting state"
+    assert app_helpers.wait_until(lambda: seams.reinitialize_calls >= 1), \
+        "the poll never re-read PortAudio"
+    assert seams.listener_alive_at_reinit and not any(seams.listener_alive_at_reinit), \
+        "reinitialize_audio ran while the previous listener was still alive"
+
+    # The device is still missing: no restart yet (one poll at a time).
+    assert controller.listening is False
+    assert len(app_helpers.listener_threads()) == 0
+
+    # The microphone comes back: the controller resumes listening with no click.
+    seams.present.set()
+    assert app_helpers.wait_until(lambda: controller.listening is True), \
+        "the listener did not restart after the microphone returned"
+    assert app_helpers.wait_until(lambda: not snapshot_flag(controller))
+    assert len(app_helpers.listener_threads()) == 1
+    assert len(started) == 2, "the reconnect start count is not exactly one"
+
+    # A SECOND disconnect, then the user pauses: reconnect is cancelled for good.
+    used[1].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller))
+    assert controller.stop_listener() is True
+    assert snapshot_flag(controller) is False
+    assert reconnect_threads() == []
+    assert app_helpers.wait_until(lambda: app_helpers.listener_threads() == [])
+    assert len(started) == 2, "a pause must never be turned into a new start"
+    assert len(app_helpers.listener_threads()) == 0
+
+
+def test_a_permanent_error_never_starts_the_reconnect_loop(tmp_path, model):
+    """(b) missing model / no enabled command is not a recoverable mic failure."""
+    controller_module = app_helpers.tray_module("controller")
+    seams = MicSeams()
+
+    def factory(config, events, stop_event):
+        return PermanentListener(events, stop_event)
+
+    path = app_helpers.write_settings(tmp_path / "settings.json")
+    controller = make_reconnect_controller(
+        path, model, factory,
+        reinitialize_audio=seams.reinitialize,
+        list_input_devices=seams.list_devices, reconnect_interval=0.02)
+    try:
+        assert controller.start_listener() is True
+        assert app_helpers.wait_until(lambda: controller.state == "error")
+        assert app_helpers.wait_until(
+            lambda: app_helpers.listener_threads() == [])
+        assert snapshot_flag(controller) is False
+        assert reconnect_threads() == []
+        assert seams.reinitialize_calls == 0, \
+            "a permanent error must not poll the microphone"
+        assert controller_module.STATE_ERROR == controller.state
+    finally:
+        app_helpers.close_controller(controller)
+
+
+def test_toggle_while_reconnecting_cancels_and_never_restarts(reconnect):
+    """(c) the global pause hotkey / Listening switch cancels the pending poll."""
+    controller, seams, used, started, _ = reconnect
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller))
+
+    assert controller.toggle() is False
+    assert snapshot_flag(controller) is False
+    assert reconnect_threads() == []
+    assert app_helpers.wait_until(lambda: app_helpers.listener_threads() == [])
+
+    # The device returns AFTER the pause: nothing may start again.
+    seams.present.set()
+    assert reconnect_threads() == []
+    assert controller.listening is False
+    assert app_helpers.listener_threads() == []
+    assert len(started) == 1
+
+
+def test_exit_cancels_and_joins_the_reconnect_thread(reconnect):
+    """(d) exit() leaves no `vcv-reconnect` (or listener) thread behind."""
+    controller, seams, used, started, _ = reconnect
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller))
+
+    controller.exit()
+
+    assert snapshot_flag(controller) is False
+    assert reconnect_threads() == [], "exit leaked a vcv-reconnect thread"
+    assert app_helpers.listener_threads() == []
+    assert len(started) == 1
+
+
+@pytest.fixture(scope="module")
+def reconnect_ui(shared_root, model, tmp_path_factory):
+    """ONE real StatusWindow + one tray icon on the shared root (L68)."""
+    folder = tmp_path_factory.mktemp("v323-ui")
+    path = app_helpers.write_settings(folder / "settings.json")
+    seams = MicSeams()
+    streams = [FakeStream()]
+    used = []
+    sender = app_helpers.Sender()
+    controller = make_reconnect_controller(
+        path, model, drop_factory(model, sender, streams, used),
+        reinitialize_audio=seams.reinitialize,
+        list_input_devices=seams.list_devices, reconnect_interval=0.02)
+    window = app_helpers.make_window(controller, root=shared_root)
+    tray = app_helpers.make_tray(controller)
+    try:
+        yield controller, window, tray, seams, used
+    finally:
+        tray.stop()
+        app_helpers.close_controller(controller)
+        app_helpers.discard_window(window, shared_root)
+
+
+def test_the_ui_and_the_tray_say_they_wait_for_the_microphone(reconnect_ui):
+    """(e) banner, header subtitle and tray tooltip show the waiting line."""
+    controller, window, tray, seams, used = reconnect_ui
+
+    assert controller.start_listener() is True
+    assert app_helpers.wait_until(lambda: controller.state == "listening")
+    used[0].kill()
+    assert app_helpers.wait_until(lambda: snapshot_flag(controller))
+
+    assert drained(window, lambda: any(WAITING in text
+                                       for text in window.banner_texts))
+    error = [banner for banner in window.banners if banner["kind"] == "bad"]
+    assert error and error[0]["retry"] is not None, "Try again must stay usable"
+    assert drained(window, lambda: window.header_subtitle.cget("text") == WAITING)
+
+    tray.refresh()
+    assert WAITING in tray.icon.title, tray.icon.title
+
+    # Leave the module fixtures paused, not reconnecting.
+    assert controller.stop_listener() is True
+    assert snapshot_flag(controller) is False

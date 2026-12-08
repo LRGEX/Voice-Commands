@@ -46,6 +46,7 @@ DISPATCH_THREAD = "vcv-dispatch"
 MODEL_THREAD = "vcv-model"
 SOUND_THREAD = "vcv-sound"     # the click: blocking SND_MEMORY, never the listener
 ACTION_TEST_THREAD = "vcv-action-test"   # the Test button's one action, never Tk
+RECONNECT_THREAD = "vcv-reconnect"       # the ONE microphone auto-reconnect poll
 HISTORY_SIZE = 50     # the window shows the newest 20 of these
 
 STATE_LISTENING = "listening"
@@ -55,6 +56,8 @@ AUTOSTART_FAILED = "could not change Start with Windows: {error}"
 ENDED_MESSAGE = "listener ended"
 RESTART_MESSAGE = "could not restart, try again"
 CLOSED_MESSAGE = "the app is closing"
+RECONNECT_MESSAGE = "Waiting for microphone\u2026"
+RECONNECT_INTERVAL = 3.0  # seconds between microphone presence polls
 _ANY_MODEL = object()          # the key of a model the tests supplied ready-made
 
 
@@ -104,13 +107,23 @@ class AppController:
     action_runner: (command) -> None for the commands' Test button (v3-15);
     None runs actions.execute(command) with the real seams, so the tests inject
     a recorder and never fire a real action (tests/conftest.py guards the rest).
+    reinitialize_audio / list_input_devices: the microphone seams of the
+    reconnect loop (v3-23); None resolves listener.reinitialize_audio /
+    listener.input_device_names at CALL time (L67), so existing monkeypatches
+    keep working.
+    reconnect_interval: seconds between polls while waiting for the mic.
     """
 
     def __init__(self, settings_path=None, listener_factory=None, model=None,
                  autostart_key_path=None, autostart_value_name=None,
-                 hotkey_factory=None, action_runner=None):
+                 hotkey_factory=None, action_runner=None,
+                 reinitialize_audio=None, list_input_devices=None,
+                 reconnect_interval=RECONNECT_INTERVAL):
         self.settings_path = settings_path
         self._factory = listener_factory
+        self._reinitialize_audio = reinitialize_audio
+        self._list_input_devices = list_input_devices
+        self.reconnect_interval = reconnect_interval
         self.events = queue.Queue()
         self.state = STATE_PAUSED
         self.listening = False
@@ -162,6 +175,14 @@ class AppController:
         self._listener = None
         self._listener_thread = None
         self._closed = False
+        # v3-23: the microphone auto-reconnect. `reconnecting` is the UI flag
+        # (snapshot()["reconnecting"]); the policy flags say whether a run may
+        # be retried at all, and are all written under _run_lock.
+        self.reconnecting = False
+        self._reconnect_thread = None
+        self._reconnect_cancel = None
+        self._allow_reconnect = False
+        self._recoverable_error = False
         self._done = threading.Event()
         # The ONE Vosk model (0.5 s to load, 121 MB more working set: never two)
         self._model = model
@@ -201,6 +222,8 @@ class AppController:
     @property
     def status_text(self):
         """The disabled menu line and the first part of the tooltip."""
+        if self.reconnecting:
+            return RECONNECT_MESSAGE
         if self.state == STATE_ERROR:
             return "error: " + (self.message or "listener stopped")
         if self.state == STATE_LISTENING:
@@ -298,8 +321,12 @@ class AppController:
         False once exited, and while a run that missed its stop budget is still
         alive: a second listener would press the same hotkey twice.
         """
+        with self._run_lock:
+            # "Try again" cancels a pending poll: a manual start always wins.
+            pending = self._cancel_reconnect_locked()
         with self._toggle_lock:
             started = self._start_locked()
+        self._join_reconnect(pending)
         # Outside _toggle_lock: applying the pause hotkey may join the
         # `vcv-hotkey` thread, and that thread reaches this very method
         # through toggle() (gate 1 note 2). Before _notify(), so a refused
@@ -366,6 +393,13 @@ class AppController:
             self.sound_on_trigger = bool(config.sound_on_trigger)
             self._started_settings = config
             self._restart_pending = False
+            # A fresh run owns the reconnect state; the handle of an unwinding
+            # vcv-reconnect thread must not collide with it (v3-23).
+            self._reconnect_thread = None
+            self._reconnect_cancel = None
+            self.reconnecting = False
+            self._recoverable_error = False
+            self._allow_reconnect = True
         thread.start()
         return True
 
@@ -383,9 +417,18 @@ class AppController:
         Runs under the toggle lock, so a start can never interleave with it: at
         most one listener thread exists at any time.
         """
+        with self._run_lock:
+            # A user pause always wins over the automatic retry (v3-23).
+            was_reconnecting = self.reconnecting
+            pending = self._cancel_reconnect_locked()
         with self._toggle_lock:
             stopped = self._stop_locked()
             self._restart_pending = False    # the user asked for paused
+        self._join_reconnect(pending)
+        if was_reconnecting:
+            # There is no listener left to report the change: the banner, the
+            # header subtitle and the tray must leave "Waiting ..." now.
+            self._notify()
         return stopped
 
     def _stop_locked(self):
@@ -420,7 +463,10 @@ class AppController:
         """Pause or resume the listener; returns the new `listening` value."""
         with self._run_lock:              # every write of `listening` holds this
             listening = self.listening
-        if listening:
+            reconnecting = self.reconnecting
+        # While reconnecting `listening` is False; pause must CANCEL the poll
+        # instead of starting a second listener (v3-23).
+        if listening or reconnecting:
             self.stop_listener()
         else:
             self.start_listener()
@@ -449,12 +495,17 @@ class AppController:
     def exit(self):
         """Stop the listener and the dispatcher; safe from any thread but their own."""
         current = threading.current_thread()
-        self._closed = True
+        with self._run_lock:
+            # Under the lock, BEFORE disarming, so no new vcv-reconnect can
+            # spawn after this point (v3-23).
+            self._closed = True
+            pending = self._cancel_reconnect_locked()
         # The pause hotkey goes FIRST (gate 1 note 2): its thread may be
         # inside toggle() -> start_listener(), and a trigger arriving while
         # the controller is half-closed must find _closed already set.
         self._stop_hotkey()
         self.stop_listener()
+        self._join_reconnect(pending)
         self._done.set()
         if current is not self._dispatcher:
             self._dispatcher.join(timeout=JOIN_TIMEOUT)
@@ -764,50 +815,57 @@ class AppController:
         a retry after a failed restart still starts once the old run is gone.
         _notify() runs after the lock (L19).
         """
-        with self._toggle_lock:
-            if self._closed:
-                return False, CLOSED_MESSAGE
-            try:
-                settings.save(new_settings, self.settings_path)
-            except OSError as exc:
-                return False, f"could not save the settings: {exc}"
-            with self._run_lock:
-                listening = self.listening
-                # A stop that missed its budget (v0-04) left the run registered
-                # while `listening` went False: a retry must stop it too, or it
-                # keeps pressing the OLD hotkeys while the apply says success.
-                stale = (not listening and self._listener_thread is not None
-                         and self._listener_thread.is_alive())
-                # Compare against what the RUNNING run started with: `settings`
-                # is overwritten below even when the restart then fails.
-                restart = (self._restart_fields(new_settings)
-                           != self._restart_fields(self._started_settings))
-                self.settings = new_settings
-                self.settings_errors = []
-                self.sound_on_trigger = bool(new_settings.sound_on_trigger)
-                # The file changed, so the window's list follows it right away
-                # (gate: the Status tab agrees with the file after every apply).
-                self.commands = _command_rows(new_settings.commands)
-            failed = False
-            if listening and restart:
-                if not self._stop_locked():
-                    self._restart_pending = True
-                    failed = True
-                elif not self._start_locked(new_settings):
-                    self._restart_pending = True
-                    failed = True
-            elif stale:
-                # Always stop a stale run, whatever the diff (gate 1 note 1).
-                if not self._stop_locked():
-                    failed = True
+        with self._run_lock:
+            pending = self._cancel_reconnect_locked()
+        try:
+            with self._toggle_lock:
+                if self._closed:
+                    return False, CLOSED_MESSAGE
+                try:
+                    settings.save(new_settings, self.settings_path)
+                except OSError as exc:
+                    return False, f"could not save the settings: {exc}"
+                with self._run_lock:
+                    listening = self.listening
+                    # A stop that missed its budget (v0-04) left the run registered
+                    # while `listening` went False: a retry must stop it too, or it
+                    # keeps pressing the OLD hotkeys while the apply says success.
+                    stale = (not listening and self._listener_thread is not None
+                             and self._listener_thread.is_alive())
+                    # Compare against what the RUNNING run started with: `settings`
+                    # is overwritten below even when the restart then fails.
+                    restart = (self._restart_fields(new_settings)
+                               != self._restart_fields(self._started_settings))
+                    self.settings = new_settings
+                    self.settings_errors = []
+                    self.sound_on_trigger = bool(new_settings.sound_on_trigger)
+                    # The file changed, so the window's list follows it right away
+                    # (gate: the Status tab agrees with the file after every apply).
+                    self.commands = _command_rows(new_settings.commands)
+                failed = False
+                if listening and restart:
+                    if not self._stop_locked():
+                        self._restart_pending = True
+                        failed = True
+                    elif not self._start_locked(new_settings):
+                        self._restart_pending = True
+                        failed = True
+                elif stale:
+                    # Always stop a stale run, whatever the diff (gate 1 note 1).
+                    if not self._stop_locked():
+                        failed = True
+                    elif restart and self._restart_pending:
+                        if not self._start_locked(new_settings):
+                            failed = True
                 elif restart and self._restart_pending:
+                    # The failed restart's run ended on its own: retrying the same
+                    # settings must start a run, not claim what does not listen.
                     if not self._start_locked(new_settings):
                         failed = True
-            elif restart and self._restart_pending:
-                # The failed restart's run ended on its own: retrying the same
-                # settings must start a run, not claim what does not listen.
-                if not self._start_locked(new_settings):
-                    failed = True
+        finally:
+            # After _toggle_lock is released: the poll thread may be waiting for
+            # that same lock (v3-23, the deadlock trap).
+            self._join_reconnect(pending)
         # Outside _toggle_lock (it may join the hotkey thread), before
         # _notify() so subscribers see the registration result (gate 1 site).
         self._apply_hotkey(new_settings)
@@ -850,20 +908,25 @@ class AppController:
         window calls it on a worker thread (a cold re-init is measured 57 ms to
         262 ms).
         """
-        with self._toggle_lock:
-            if self._closed:
-                return None, CLOSED_MESSAGE
-            with self._run_lock:
-                listening = self.listening
-                # A stop that missed its budget (v0-04) leaves a run registered
-                # and its stream possibly open: never re-initialize under it.
-                stale = (not listening and self._listener_thread is not None
-                         and self._listener_thread.is_alive())
-            if (listening or stale) and not self._stop_locked():
-                return None, RESTART_MESSAGE
-            reinitialize_audio()
-            names = input_device_names()
-            failed = listening and not self._start_locked()
+        with self._run_lock:
+            pending = self._cancel_reconnect_locked()
+        try:
+            with self._toggle_lock:
+                if self._closed:
+                    return None, CLOSED_MESSAGE
+                with self._run_lock:
+                    listening = self.listening
+                    # A stop that missed its budget (v0-04) leaves a run registered
+                    # and its stream possibly open: never re-initialize under it.
+                    stale = (not listening and self._listener_thread is not None
+                             and self._listener_thread.is_alive())
+                if (listening or stale) and not self._stop_locked():
+                    return None, RESTART_MESSAGE
+                self._reinitialize_audio_seam()
+                names = self._input_device_names_seam()
+                failed = listening and not self._start_locked()
+        finally:
+            self._join_reconnect(pending)
         self._notify()
         return names, (RESTART_MESSAGE if failed else None)
 
@@ -887,11 +950,125 @@ class AppController:
             if self.state == STATE_LISTENING:
                 self.state = STATE_PAUSED
                 self.message = ENDED_MESSAGE
+            # A recoverable error THIS run reported, but no reconnect is armed
+            # yet (the error event may still be queued): arm it now that no
+            # stream is open -- or the dispatcher arm it when it arrives
+            # (v3-23; the run-end/error order is measured to be racy).
+            if (self._recoverable_error and self._allow_reconnect
+                    and not self._closed and not self.reconnecting):
+                self._arm_reconnect_locked(threading.current_thread())
         # The run's last event ("stopped") was dispatched while the state was
         # still "listening", so nothing else carries this change to the UI:
         # without it the tray shows listening forever. Outside _run_lock, so a
         # subscriber may call back into the controller.
         self._notify()
+
+    # ---- the microphone auto-reconnect (v3-23) ----------------------------
+    def _reinitialize_audio_seam(self):
+        """Re-read PortAudio's devices: the injected seam, or the real one."""
+        seam = self._reinitialize_audio
+        (seam if seam is not None else reinitialize_audio)()
+
+    def _input_device_names_seam(self):
+        """The current input device names: the injected seam, or the real one."""
+        seam = self._list_input_devices
+        return (seam if seam is not None else input_device_names)()
+
+    @staticmethod
+    def _device_present(mic_device, names):
+        """Is the CONFIGURED microphone in `names` (the reconnect gate)?"""
+        if isinstance(mic_device, str):
+            return mic_device in names
+        # None (Windows default) or a legacy index: any input device will do.
+        return bool(names)
+
+    def _cancel_reconnect_locked(self):
+        """Disarm the retry poll; returns the thread to join (holds _run_lock)."""
+        thread = self._reconnect_thread
+        self._reconnect_thread = None
+        cancel = self._reconnect_cancel
+        self._reconnect_cancel = None
+        if cancel is not None:
+            cancel.set()
+        self.reconnecting = False
+        self._allow_reconnect = False
+        self._recoverable_error = False
+        return thread
+
+    def _join_reconnect(self, thread):
+        """Join a cancelled poll, bounded; NEVER the caller's own thread."""
+        if thread is None or thread is threading.current_thread():
+            return
+        thread.join(timeout=JOIN_TIMEOUT)
+
+    def _arm_reconnect_locked(self, prior=None):
+        """Spawn the ONE `vcv-reconnect` poll (caller holds _run_lock)."""
+        if (self._closed or not self._allow_reconnect
+                or not self._recoverable_error):
+            return
+        thread = self._reconnect_thread
+        if thread is not None and thread.is_alive():
+            return
+        cancel = threading.Event()
+        self.reconnecting = True
+        self._reconnect_cancel = cancel
+        thread = threading.Thread(target=self._reconnect_loop,
+                                  args=(prior, cancel),
+                                  name=RECONNECT_THREAD, daemon=True)
+        self._reconnect_thread = thread
+        thread.start()
+
+    def _reconnect_loop(self, prior, cancel):
+        """On `vcv-reconnect`: poll for the microphone, then resume listening.
+
+        One poll at a time; the cancel event wakes the wait immediately. PortAudio
+        is re-initialized ONLY with no listener (or stream) alive, and the cancel
+        event is re-checked INSIDE _toggle_lock before the restart, so a manual
+        Pause or "Try again" always wins. Seam failures are swallowed: the poll
+        simply comes round again.
+        """
+        try:
+            while True:
+                if cancel.wait(self.reconnect_interval):
+                    return
+                if self._closed:
+                    return
+                if prior is not None and prior.is_alive():
+                    prior.join(timeout=JOIN_TIMEOUT)
+                    if prior.is_alive():
+                        continue           # never re-init under an open stream
+                with self._toggle_lock:
+                    with self._run_lock:
+                        if cancel.is_set() or self._closed:
+                            return
+                        busy = (self._listener is not None
+                                or (self._listener_thread is not None
+                                    and self._listener_thread.is_alive()))
+                        config = self.settings
+                    if busy:
+                        return
+                    try:
+                        self._reinitialize_audio_seam()
+                        names = self._input_device_names_seam()
+                    except Exception:      # noqa: BLE001 - keep polling
+                        continue
+                    mic = None if config is None else config.mic_device
+                    if not self._device_present(mic, names):
+                        continue
+                    with self._run_lock:
+                        if cancel.is_set() or self._closed:
+                            return
+                    if self._start_locked():
+                        return
+                # A refused start (a stale run, a settings error): poll again.
+        finally:
+            with self._run_lock:
+                if self._reconnect_thread is threading.current_thread():
+                    self._reconnect_thread = None
+                if self._reconnect_cancel is cancel:
+                    self._reconnect_cancel = None
+                    self.reconnecting = False
+            self._notify()
 
     # ---- the one event reader --------------------------------------------
     def _dispatch(self):
@@ -962,6 +1139,15 @@ class AppController:
             self.state = STATE_ERROR
             self.message = event["message"]
             self.level = None                  # the meter reads "off"
+            # v3-23: a recoverable microphone error may arm the ONE retry
+            # poll. The run-end may be recorded already (_note_end) or still
+            # ahead of us, so BOTH sites arm -- _arm is idempotent.
+            with self._run_lock:
+                self._recoverable_error = bool(event.get("recoverable"))
+                if (self._recoverable_error and self._allow_reconnect
+                        and not self._closed and not self.listening
+                        and not self.reconnecting):
+                    self._arm_reconnect_locked()
         elif kind == "warning":
             # Not every warning names a command: the microphone warning has no
             # "phrase" key, so the prefix is added only when there is one.
@@ -1076,6 +1262,7 @@ class AppController:
             return {"state": self.state,
                     "status_text": self.status_text,
                     "listening": self.listening,
+                    "reconnecting": self.reconnecting,
                     "command_count": self.command_count,
                     "commands": self.commands,
                     "history": tuple(self.history),
