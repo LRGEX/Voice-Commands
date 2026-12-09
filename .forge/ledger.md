@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-09: **Released & verified `v2.4.1`** (`main` = `b542d53`, GitHub Release `v2.4.1` + `VoiceCommandsSetup-2.4.1.exe` live; live `2.4.0` → `2.4.1` one-click self-update verified clean by user, `I64`; `591 passed, 2 skipped`). Roles on DeepSeek via `opencode-go` (2026-12-09); gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-09: `v3-29-model-path-reuse` accepted (`07f5251`), the first item on `opencode-go/deepseek-v4.1-flash`: first-pass, 35 min. `main` = `b542d53` (`v2.4.1`); `dev` has 1 unreleased fix. Gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -207,7 +207,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Clean resting state after `v2.4.1` (live `2.4.0` → `2.4.1` one-click self-update verified clean, `I64`). Awaiting next user request.
+1. Resting after `v3-29` (opencode-go trial passed first-pass). Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -267,3 +267,4 @@
 - 2026-12-08 · v3-26-self-update-ui · 585 pass + 2 slow skipped (runner 840 s under load) · 41 min wall · gates agy `gemini-4-neon-high` G1 146 s + G2 93 s · DeepSeek $0.072 (3 runs, 97 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-27-v34-polish · 588 pass + 2 slow skipped (runner 857 s under load) · 39 min wall · gates agy `gemini-4-neon-medium` G1 42 s + G2 37 s · DeepSeek $0.076 (3 runs, 116 calls; first-pass, 0 audit rounds).
 - 2026-12-08 · v3-28-v241-fixes · 591 pass + 2 slow skipped (runner 864 s under load) · 37 min wall · gates agy `gemini-4-neon-medium` G1 28 s + G2 21 s · DeepSeek $0.050 (3 runs, 75 calls; first-pass, 0 audit rounds) · `v3-25` spot-checked clean.
+- 2026-12-09 · v3-29-model-path-reuse · narrow TEST-CMD 31 pass (75 s) · 35 min wall (inv 10 min, build 17 min, audit + rerun 7 min) · gates agy `gemini-4-neon-medium` G1 64 s + G2 29 s · roles `opencode-go/deepseek-v4.1-flash` (cost not measured yet) · first-pass, 0 audit rounds, no timeouts/stalls.
