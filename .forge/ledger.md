@@ -140,7 +140,7 @@
 | v2.5 | item | v2-05-mic-error-on-settings | v2.CP | | a failed mic save shows on the Settings tab and the picker reverts. Tier 1, risk: high. |
 | v2.6 | item | v2-06-smooth-meter | v2.5 | | 0.1 s mic blocks for the level, rejoined to 8000-frame chunks for Vosk (byte-identical), smoothed bar. Tier 2, risk: high, hard. |
 | v2.7 | item | v2-07-audible-sound | v2.6 | | ~150 ms audible cue + Test button. Tier 1. |
-| v2.8 | release | (Architect) | v2.7 | | version 2.1.0, release.yml, install here (user OK, not while gaming), user in-game test, merge dev → main, tag v2.1.0 → GitHub Release. |
+| v2.8 | user | | v2.7 | done | release: version 2.1.0, release.yml, install here (user OK, not while gaming), user in-game test, merge dev → main, tag v2.1.0 → GitHub Release. |
 | v2.1.CP | checkpoint | | v2.8 | done | USER: hear the new cue, see the smooth meter, clips still trigger in game. |
 
 ### v3.0 — quality: leaner tests, a responsive window (user I19, I22)
@@ -194,10 +194,14 @@
 | v3.4.CP | checkpoint | | v3.27 | done | USER: "all works, relaese" (`I61`); release `v2.4.0` approved. |
 | v3.28 | item | v3-28-v241-fixes | v3.4.CP | | Clean upgrade `[InstallDelete]` `{app}\_internal`, tray startup race fix, collapse empty 200 px Activity `banners_frame` (`I62`). Tier 1. |
 
+### v3.5 — opencode-go provider trial (user 2026-12-09)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.29 | item | v3-29-model-path-reuse | | | `_request_model` returns an in-flight load for a DIFFERENT model path (backlog, v1-01a); first item on `opencode-go/deepseek-v4.1-flash`. Tier 1. |
+
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
-- controller._request_model reuses an in-flight load for a DIFFERENT model path (model_path not editable yet; v1-01a note).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
 - Actions other than hotkeys (start a program, type text, media keys) — user idea I4, after v1.
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
