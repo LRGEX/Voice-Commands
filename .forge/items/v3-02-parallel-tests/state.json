@@ -1,5 +1,5 @@
 {
-  "state": "escalated",
+  "state": "closed",
   "tier": 1,
   "mode": "full",
   "attempts": {
@@ -66,6 +66,12 @@
       "from": "investigating",
       "to": "escalated",
       "why": "role timeout (investigator): timed out (exit 124), no usable result after 3 attempts (1750s each)"
+    },
+    {
+      "ts": "2026-12-09T01:20:58.182Z",
+      "from": "escalated",
+      "to": "closed",
+      "why": "closed by the Architect: dropped per I30 (user 2026-12-06): xdist gains ~11 % and adds load flakes; replaced by v3-02b-slow-tests"
     }
   ]
 }
