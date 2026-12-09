@@ -198,6 +198,7 @@
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
 | v3.29 | item | v3-29-model-path-reuse | | | `_request_model` returns an in-flight load for a DIFFERENT model path (backlog, v1-01a); first item on `opencode-go/deepseek-v4.1-flash`. Tier 1. |
+| v3.29b | item | v3-29b-real-vosk-test | v3.29 | | v3-29 tests on the REAL Vosk model (timing hold only; Architect item error: asked for a pure fake). Tier 0, tests only. |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
