@@ -1,0 +1,71 @@
+{
+  "state": "escalated",
+  "tier": 0,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-09T02:31:31.891Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-09T02:31:31.895Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-09T02:31:31.974Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 3e972854ecc232075d244a48c51c4bbef52d7f9f"
+    },
+    {
+      "ts": "2026-12-09T02:31:31.981Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-09T02:31:31.983Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline c791aabfb1cc97d6746a0b8d8be1d84981a60b6235017244d29c7c6eee1346c3"
+    },
+    {
+      "ts": "2026-12-09T02:38:22.008Z",
+      "from": "investigating",
+      "to": "building",
+      "why": "tier 0: no gates, straight to builder"
+    },
+    {
+      "ts": "2026-12-09T02:38:22.046Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 3e972854ecc232075d244a48c51c4bbef52d7f9f"
+    },
+    {
+      "ts": "2026-12-09T02:38:22.083Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 02-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-09T02:38:22.085Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline c791aabfb1cc97d6746a0b8d8be1d84981a60b6235017244d29c7c6eee1346c3"
+    },
+    {
+      "ts": "2026-12-09T02:55:43.606Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "test cannot fail (REGRESSION-CMD passed at the pre-fix commit 3e972854)"
+    }
+  ]
+}
