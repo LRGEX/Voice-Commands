@@ -1007,6 +1007,13 @@ class AppController:
                 return None
             thread = self._model_thread
             if thread is not None and thread.is_alive():
+                if self._model_path != model_path:
+                    # A load for another path is running: retarget IT instead of
+                    # handing its result to this request (never a second load).
+                    self._model_path = model_path
+                    self._model = None
+                    self._model_error = None
+                    self._model_loaded = False
                 return thread
             self._model_path = model_path
             self._model = None
@@ -1020,34 +1027,68 @@ class AppController:
             return thread
 
     def _load_model_in_background(self, model_path):
-        """On `vcv-model`: the real load; the outcome is state, never an exception."""
-        try:
-            model = Model(resolve_model_path(model_path))
-        except Exception as exc:            # noqa: BLE001 - shown, not raised
+        """On `vcv-model`: the real load; the outcome is state, never an exception.
+
+        A request for another path retargets this SAME thread (`_request_model`),
+        so after every load the path is checked again under the lock: a superseded
+        result is discarded and the new path is loaded. The thread registration is
+        cleared only when this loop exits, never between loads.
+        """
+        while True:
+            try:
+                model = Model(resolve_model_path(model_path))
+            except Exception as exc:        # noqa: BLE001 - shown, not raised
+                with self._model_lock:
+                    if self._model_path != model_path:
+                        # `use_model` adopted one ready-made: drop this outcome.
+                        if self._model_path is _ANY_MODEL:
+                            if self._model_thread is threading.current_thread():
+                                self._model_thread = None
+                            return
+                        model_path = self._model_path
+                        continue
+                    self._model = None
+                    self._model_error = str(exc)
+                    self._model_loaded = False   # a later request retries it
+                    if self._model_thread is threading.current_thread():
+                        self._model_thread = None
+                    return
             with self._model_lock:
-                self._model = None
-                self._model_error = str(exc)
-                self._model_loaded = False   # a later request retries it
-            return
-        with self._model_lock:
-            self._model = model
-            self._model_error = None
-            self._model_loaded = True
+                if self._model_path != model_path:
+                    if self._model_path is _ANY_MODEL:
+                        if self._model_thread is threading.current_thread():
+                            self._model_thread = None
+                        return
+                    model_path = self._model_path
+                    continue
+                self._model = model
+                self._model_error = None
+                self._model_loaded = True
+                if self._model_thread is threading.current_thread():
+                    self._model_thread = None
+                return
 
     def _load_model(self, model_path):
         """The shared Model for `model_path`, waited for; raises when it failed.
 
         Only a caller that may block uses this (a listener start on `vcv-start` /
         `vcv-apply`, never the Tk thread): it joins the ONE `vcv-model` thread, so
-        the object a start hands the listener is the one the editor checks.
+        the object a start hands the listener is the one the editor checks. A
+        request that another caller superseded mid-join is asked for again, so
+        the caller always gets the model (or the error) of ITS path.
         """
-        thread = self._request_model(model_path)
-        if thread is not None and thread is not threading.current_thread():
-            thread.join()
-        with self._model_lock:
-            if self._model is not None:
-                return self._model
-            raise RuntimeError(f"{model_path}: {self._model_error}")
+        while True:
+            thread = self._request_model(model_path)
+            if thread is not None and thread is not threading.current_thread():
+                thread.join()
+            with self._model_lock:
+                if self._model_path in (model_path, _ANY_MODEL):
+                    if self._model is not None:
+                        return self._model
+                    thread = self._model_thread
+                    if thread is None or not thread.is_alive():
+                        raise RuntimeError(f"{model_path}: {self._model_error}")
+                # Superseded while it waited: ask for THIS path again.
 
     @staticmethod
     def _restart_fields(config):
