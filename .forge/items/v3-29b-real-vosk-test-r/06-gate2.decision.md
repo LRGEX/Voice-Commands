@@ -1,0 +1,5 @@
+APPROVE — all 5 tests in `tests/test_model_path_reuse.py` now drive the real Vosk model via a timing-only wrapper within budget, with verified pre-fix/mutation failure and clean scope.
+
+- **Acceptance criteria met:** `RealModelLoad` wraps the real `vosk.Model` (no fake objects, no sleeps), preserves all 5 tests and `V329REG` on the single regression test, pins stored-model identity against per-call `load.loaded[i]` + `load.calls`, and runs in ~4.2–6.3 s (≤ 10 s target; runner rerun PASS in 6297 ms).
+- **Proof & scope:** Substituted fail-before against `ab59987~1` failed 3/5 at the defect assertion; error-branch mutation failed the targeted test cleanly. Diff touches only `tests/test_model_path_reuse.py`; no product files, `CLAUDE.md`, or `.forge/**` modified.
+- **Follow-ups for Architect after accept:** update/retire `L69` in `.forge/lessons.md` (its ~60 s real-load / pure-fake premise is now disproven at ~0.5 s per load); minor `load.started[PATH_A]` key-creation race is non-blocking (6/6 green).
