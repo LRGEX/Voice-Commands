@@ -89,7 +89,7 @@ def test_a_load_for_another_path_is_never_reused_V329REG(tmp_path, monkeypatch):
         app_helpers.close_controller(controller)
 
 
-def test_a_failed_load_for_another_path_is_not_reported_V329REG(tmp_path, monkeypatch):
+def test_a_failed_load_for_another_path_is_not_reported(tmp_path, monkeypatch):
     """A's failure while B is requested must never become the current error."""
     controller_module = app_helpers.tray_module("controller")
     controller, fake = make_controller(controller_module, tmp_path, monkeypatch)
@@ -110,7 +110,7 @@ def test_a_failed_load_for_another_path_is_not_reported_V329REG(tmp_path, monkey
         app_helpers.close_controller(controller)
 
 
-def test_load_model_for_a_new_path_returns_that_path_V329REG(tmp_path, monkeypatch):
+def test_load_model_for_a_new_path_returns_that_path(tmp_path, monkeypatch):
     """A blocking `_load_model(B)` must return B's model, not A's in-flight one."""
     controller_module = app_helpers.tray_module("controller")
     controller, fake = make_controller(controller_module, tmp_path, monkeypatch)
