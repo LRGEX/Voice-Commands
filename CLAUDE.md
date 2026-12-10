@@ -28,9 +28,12 @@ An offline voice trigger: saying **"discord clip that"** presses **Alt+C**, Disc
 - INSTALLED APP: 2.4.1 setup built from dev `v3-28` (2026-12-08; released 2.4.1 = GitHub Release v2.4.1, see BUILD.md "Release"): `%LOCALAPPDATA%\Programs\VoiceCommands\VoiceCommands.exe`, Start-menu "Voice Commands", Apps & features entry (unins000.exe), Run value on. UPDATE = in-app Settings → Updates (or `py -3 build_installer.py` + setup). UNINSTALL = Apps & features.
 - Never run two listeners at once. The single-instance mutex blocks a second app instance.
 
-## Test hygiene
-- Measure suite TIME, not test count. `forge status` says `test hygiene due` above `testHygiene.maxSuiteSec` (560 s): write a hygiene item or raise the limit.
-- Hygiene item: `SYMPTOM: test hygiene …`, `TEST-ONLY: true`, tier 1-2 (Opus gates). Remove a test only with a mutation proof; never a REGRESSION test without one.
+## Tests and test hygiene
+- Test radius (forge F167/F168): per item = a NARROW `TEST-CMD` (test files near the change + their importers' tests + guard tests). The FULL suite runs via `forge suite` at each batch end and before every release, and stays green; a red full suite = a new item (`SUITE-FIX: true`).
+- Gate 1 REJECTS when the `TEST-CMD` misses part of the packet's test radius (touched modules, their importers, guard tests), naming the missing files. Name a new test file in the item so the provisional `TEST-CMD` covers it.
+- Test levels: follow the builder template ("Test levels"). Tests that touch the model use the REAL Vosk model (~0.5 s/load) and control only timing (L69).
+- Measure suite TIME, not test count. `forge status` says `test hygiene due` above `testHygiene.maxSuiteSec` (560 s): write a hygiene item. Before/after = the MEDIAN of 3 full-suite runs. Raise the limit only with the user's OK and a measured reason (forge A8: do not raise 560 s).
+- Hygiene item: `SYMPTOM: test hygiene …`, `TEST-ONLY: true`, tier 1-2. Remove a test only with a mutation proof; never a REGRESSION test without one. A tests-only item is ALWAYS tier 1-2 + `TEST-ONLY: true` (tier 0 escalates `test cannot fail`, v3-29b).
 - Timing checks: same-run ratios or Event barriers, never fixed ms. Time tests serially; xdist is not used (~11 %, v3-02).
 - Most suite time is real model loads and windows; v3-00 / v3-02b found little else.
 
