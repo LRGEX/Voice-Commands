@@ -33,7 +33,8 @@ EXPECTED:
 4. Tests run with no real mic, no real keys, no settings write outside tmp, and test-only event/lock names (L46).
    New modules must be registered in `self_test.py` and `tests/test_packaging.py` (L63).
 SCOPE: window.py, app.py, quit_request.py or a new small module for the show event, a new small error-log module (if
-  any), self_test.py + tests/test_packaging.py (registration only), tests/test_window_loop_resilience.py (new).
+  any), conftest.py (show-event guard only, like its quit-event guard), self_test.py + tests/test_packaging.py
+  (registration only), tests/test_window_loop_resilience.py (new).
   Existing tests only where an assertion conflicts. Do NOT touch listener.py, controller.py, settings.py,
   actions.py, updater.py, installer/, CLAUDE.md, or .forge/**.
-TEST-CMD: py -3 -m pytest -q tests/test_window_loop_resilience.py tests/test_window.py tests/test_app.py tests/test_quit.py tests/test_self_test.py tests/test_packaging.py
+TEST-CMD: py -3 -m pytest -q tests/test_window_loop_resilience.py tests/test_window.py tests/test_app.py tests/test_quit.py tests/test_self_test.py tests/test_packaging.py tests/test_window_responsiveness.py tests/test_lock.py tests/test_logo_mark.py tests/test_commands_editor.py

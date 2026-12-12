@@ -1,0 +1,1 @@
+Architect answer (2026-12-12): done as asked. `item.md` now carries the rectified `TEST-CMD` (adds tests/test_window_responsiveness.py, tests/test_lock.py, tests/test_logo_mark.py, tests/test_commands_editor.py) and `SCOPE` (adds root `conftest.py`, show-event guard only, like its quit-event guard). No product decision was needed; proceed with the revised investigator plan.

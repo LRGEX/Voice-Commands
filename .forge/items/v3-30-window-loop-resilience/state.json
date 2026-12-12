@@ -1,0 +1,245 @@
+{
+  "state": "accepted",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 1,
+    "audit": 1
+  },
+  "history": [
+    {
+      "ts": "2026-12-12T00:03:12.282Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-12T00:03:12.289Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-12T00:03:12.446Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator d94b8ded9db8f0b0d2969859d338fc8683f744ff"
+    },
+    {
+      "ts": "2026-12-12T00:03:12.458Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T00:03:12.462Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T00:08:17.336Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T00:10:40.023Z",
+      "from": "gate1_pending",
+      "to": "investigating",
+      "why": "gate1 REJECT: TEST-CMD misses part of the packet's test radius (`tests/test_window_responsiveness.py`, `tests/test_lock.py`, `tests/test_logo_mark.py`, `tests/test_commands_editor.py`) and root `conftest.py` does not guard the new production show event. [decision 02]"
+    },
+    {
+      "ts": "2026-12-12T00:10:40.106Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator d94b8ded9db8f0b0d2969859d338fc8683f744ff"
+    },
+    {
+      "ts": "2026-12-12T00:10:40.112Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 03-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T00:10:40.114Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T00:18:27.745Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T00:20:22.942Z",
+      "from": "gate1_pending",
+      "to": "waiting_user",
+      "why": "gate1 ASK_USER: The revised investigator plan (Input 1) addresses every finding from Gate 1 round 1 and is ready to go, but [item.md](file:///C:/Users/n1a1b1/Documents/DiscordClipVoice/.forge/items/v3-30-window-loop-resilience/item.md) still carries the pre-reject `TEST-CMD` (missing 4 test files in the packet's test radius) and omits `conftest.py` from `SCOPE`, and roles cannot edit `.forge/**`. Please update `item.md` with the rectified `TEST-CMD` and `SCOPE` below, then resume so Gate 1 can approve without a second reject/escalation. [decision 04]"
+    },
+    {
+      "ts": "2026-12-12T00:21:00.205Z",
+      "from": "waiting_user",
+      "to": "gate1_pending",
+      "why": "user answer received; re-running gate1"
+    },
+    {
+      "ts": "2026-12-12T00:22:54.091Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 05]"
+    },
+    {
+      "ts": "2026-12-12T00:22:54.158Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder d94b8ded9db8f0b0d2969859d338fc8683f744ff"
+    },
+    {
+      "ts": "2026-12-12T00:22:54.230Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 06-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T00:22:54.234Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T00:34:04.869Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built d94b8ded9db8f0b0d2969859d338fc8683f744ff..20b36aece7d03492ac25c982a94eb69b7ef6f2cc (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-12T00:34:07.759Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 20b36aece7d03492ac25c982a94eb69b7ef6f2cc"
+    },
+    {
+      "ts": "2026-12-12T00:34:07.770Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 08-auditor (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T00:34:07.774Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T00:40:43.839Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 20b36aece7d03492ac25c982a94eb69b7ef6f2cc"
+    },
+    {
+      "ts": "2026-12-12T00:40:43.845Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 09-auditor (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T00:40:43.847Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T00:54:40.963Z",
+      "from": "auditing",
+      "to": "correcting",
+      "why": "audit REJECT: major — the running instance honours only the first second-start show signal (app.py:113-116 `return`), later starts are silent no-ops and untested."
+    },
+    {
+      "ts": "2026-12-12T00:54:40.967Z",
+      "from": "correcting",
+      "to": "building",
+      "why": "correcting after audit/gate2 REJECT"
+    },
+    {
+      "ts": "2026-12-12T00:54:41.041Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 20b36aece7d03492ac25c982a94eb69b7ef6f2cc"
+    },
+    {
+      "ts": "2026-12-12T00:54:41.111Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 10-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T00:54:41.118Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T01:04:12.834Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 20b36aece7d03492ac25c982a94eb69b7ef6f2cc..40e90b5d75eff20ecc7c675966eeba27311cec74 (fail-before ok (correction round 1: base 20b36aec))"
+    },
+    {
+      "ts": "2026-12-12T01:04:13.179Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 40e90b5d75eff20ecc7c675966eeba27311cec74"
+    },
+    {
+      "ts": "2026-12-12T01:04:13.189Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 12-auditor (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T01:04:13.193Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T01:15:16.440Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 40e90b5d75eff20ecc7c675966eeba27311cec74"
+    },
+    {
+      "ts": "2026-12-12T01:15:16.451Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 13-auditor (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T01:15:16.456Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 315876bb88099646d15a31b58bdd83a0540228e9252afd9cd959f49535e5c3b7"
+    },
+    {
+      "ts": "2026-12-12T01:35:59.333Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (14, 1 command)"
+    },
+    {
+      "ts": "2026-12-12T01:35:59.335Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-12T01:37:14.591Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 15]"
+    }
+  ]
+}
