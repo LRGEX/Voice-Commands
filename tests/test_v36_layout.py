@@ -99,12 +99,13 @@ def test_V336_REG_layout_gaps_are_closed(tmp_path, model, windows):
 
     Pre-fix, on the base commit: five empty Settings notice labels are `grid`ped
     (35 px each), the Commands header reads "Commands" + a separate "1", the
-    version appears three times, every setting row has its own control columns
-    (the Sound switch 73 px left of the others), the pause field's inner frame
-    sits at pady 0 (the border notch), "Type it instead" is MUTED, Clear is
-    gridded on an empty history, the About path ends in an ellipsis, the
-    Commands scrollbar is gridded with a full-height thumb, and the editor's
-    empty message rows and left-aligned button row are unchanged.
+    version appears three times, the pause row keeps its Save/Clear in columns
+    2-3 so its field ends 48 design px left of every other row's control (and
+    the Appearance column measures 182 px behind a 170 px minsize), the pause
+    field's inner frame sits at pady 0 (the border notch), "Type it instead" is
+    MUTED, Clear is gridded on an empty history, the About path ends in an
+    ellipsis, the Commands scrollbar is gridded with a full-height thumb, and
+    the editor's empty message rows and left-aligned button row are unchanged.
     """
     window_module = app_helpers.tray_module("window")
     path = settings_file(tmp_path)
@@ -115,34 +116,31 @@ def test_V336_REG_layout_gaps_are_closed(tmp_path, model, windows):
         window.drain()
         window.root.update_idletasks()
 
-        # F11 -- an empty notice takes no row at all
-        for name in EMPTY_NOTICES:
-            label = getattr(window, name)
-            assert label.cget("text") == "", name
-            assert label.winfo_manager() == "", f"{name} still reserves its row"
-
-        # F38 -- from source the reason reads as a sentence and stays shown
-        assert window.autostart_reason_label.cget("text") == (
-            "Only in the installed app")
-        assert window.autostart_reason_label.winfo_manager() == "grid"
-
-        # F14 -- the version appears ONCE, in About
-        texts = find_label_texts(window.settings_tab)
-        assert [text for text in texts if version.VERSION in text] == [
-            version.VERSION], [text for text in texts if version.VERSION in text]
-        assert window.update_status_label.cget("text") == UPDATE_IDLE
-
-        # F17 -- ONE right-aligned control column, the same width on every row
-        widths = {int(window.setting_rows[key][0].master.grid_columnconfigure(1)
-                      ["minsize"])
-                  for key in ("autostart", "sound", "appearance", "pause_hotkey")}
-        assert len(widths) == 1, widths
-        assert widths.pop() > 0, "the control column has no width of its own"
-        for control in (window.autostart_switch, window.sound_switch,
-                        window.theme_selector, window.pause_recorder_field):
-            info = control.grid_info()
-            assert int(info["column"]) == 1, (control, info)
-            assert "e" in str(info["sticky"]), (control, info)
+        # F17 -- ONE right-aligned control column, the same width on every row,
+        # read from the LIVE geometry (grid_bbox / winfo_x), never from the
+        # configured minsize/sticky: a trailing column that only one row owned
+        # moved the pause field 48 design px left while `sticky="e"` still read
+        # as "right-aligned" (audit r2).
+        frames = {key: window.setting_rows[key][0].master
+                  for key in ("autostart", "sound", "appearance",
+                              "pause_hotkey")}
+        columns = {}
+        for key, row in frames.items():
+            column = row.grid_bbox(1, 0)
+            trailing = [row.grid_bbox(index, 0) for index in range(2, 5)]
+            assert [box[2] for box in trailing] == [0, 0, 0], (
+                f"{key} still keeps a column right of its control: {trailing}")
+            columns[key] = column[0] + column[2]
+        assert len(set(columns.values())) == 1, columns
+        assert columns["autostart"] > 0, "the control column has no width"
+        for key, control in (("autostart", window.autostart_switch),
+                             ("sound", window.sound_switch),
+                             ("appearance", window.theme_selector),
+                             ("pause_hotkey", window.pause_recorder_field)):
+            right = control.winfo_x() + control.winfo_width()
+            assert right == columns[key], (
+                f"{key}'s control ends at {right} px, its column at "
+                f"{columns[key]} px")
         # the Sound Test is a link inside the Sound subtitle line now
         subtitle = window.setting_rows["sound"][1]
         assert window.sound_test_button.cget("text") == "Play sample"
@@ -161,6 +159,40 @@ def test_V336_REG_layout_gaps_are_closed(tmp_path, model, windows):
             assert info, (child, "the field's content is not gridded")
             assert int(info["pady"]) >= 2, (child, info)
         assert window.pause_recorder_placeholder.cget("text") == "Click to record"
+        # ... in every state, not just the empty placeholder (audit r2)
+        window.pause_hotkey_var.set("ctrl+alt+p")
+        window._refresh_pause_recorder()
+        window.root.update_idletasks()
+        keycaps = window.pause_recorder_field.winfo_children()[0]
+        assert int(keycaps.grid_info()["pady"]) >= 2, keycaps.grid_info()
+        assert int(keycaps.grid_info()["padx"]) >= 2, keycaps.grid_info()
+        window.start_pause_recording()
+        window.root.update_idletasks()
+        assert window.pause_recording is True
+        armed = window.pause_recorder_field.winfo_children()[0]
+        assert int(armed.grid_info()["pady"]) >= 2, armed.grid_info()
+        assert int(armed.grid_info()["padx"]) >= 2, armed.grid_info()
+        window._stop_pause_recording()
+        window.pause_hotkey_var.set("")
+        window._refresh_pause_recorder()
+        window.root.update_idletasks()
+
+        # F11 -- an empty notice takes no row at all
+        for name in EMPTY_NOTICES:
+            label = getattr(window, name)
+            assert label.cget("text") == "", name
+            assert label.winfo_manager() == "", f"{name} still reserves its row"
+
+        # F38 -- from source the reason reads as a sentence and stays shown
+        assert window.autostart_reason_label.cget("text") == (
+            "Only in the installed app")
+        assert window.autostart_reason_label.winfo_manager() == "grid"
+
+        # F14 -- the version appears ONCE, in About
+        texts = find_label_texts(window.settings_tab)
+        assert [text for text in texts if version.VERSION in text] == [
+            version.VERSION], [text for text in texts if version.VERSION in text]
+        assert window.update_status_label.cget("text") == UPDATE_IDLE
 
         # F16 -- the link is ACCENT text on the field's left edge
         link = window.pause_type_instead_button

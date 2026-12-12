@@ -16,8 +16,8 @@ the Tk thread may ever spend (v1-01a L31).
 
 `sys.executable` is the running .exe ONLY when PyInstaller froze the app; from
 source it is python.exe. A Run key must never point at python.exe + app.py, so
-`frozen()` gates the switch: from source it is shown disabled ("available in
-VoiceCommands.exe") and `enable()` refuses.
+`frozen()` gates the switch: from source it is shown disabled ("Only in the
+installed app") and `enable()` refuses.
 
 Every function takes `key_path` / `value_name`, so the tests use their own key
 under `HKCU\\Software\\VoiceCommandsTest\\...`: the real Run key and the real

@@ -371,9 +371,11 @@ ABOUT_SETTINGS_TITLE = "Settings file"
 ABOUT_OFFLINE = " \u00b7 offline"      # the design's `.v`: "<model> \u00b7 offline"
 OPEN_SETTINGS = "Show in folder"
 # v3-33 (F17): ONE right-aligned control column of the mockup's `.set` row
-# (design/ui-v3-refine.html:194 `grid-template-columns: 1fr 150px`), wide enough
-# for the widest control it holds -- the Appearance selector measures 167 px.
-SETTING_CONTROL_WIDTH = 170
+# (design/ui-v3-refine.html:194 `grid-template-columns: 1fr 150px`). The column
+# must fit the widest control PLUS that control's own leading pad: the
+# Appearance selector measures 167 px and its `padx=(12, 0)` scales to 15 px,
+# so a 170 px column let it push itself to 182 and the column went unequal.
+SETTING_CONTROL_WIDTH = 182
 EXPORT_SETTINGS = "Export\u2026"
 IMPORT_SETTINGS = "Import\u2026"
 SETTINGS_BACKUP_HELP = "Save or restore your commands and settings as JSON"
@@ -1475,7 +1477,7 @@ class StatusWindow:
             pause_row, width=110, height=32, fg_color=ui_theme.SURFACE_2,
             corner_radius=ui_theme.RADIUS_S, border_width=1,
             border_color=ui_theme.BORDER)
-        self.pause_recorder_field.grid(row=0, column=1, rowspan=2, sticky="ew",
+        self.pause_recorder_field.grid(row=0, column=1, sticky="ew",
                                        padx=(12, 0))
         self.pause_recorder_field.grid_propagate(False)
         self.pause_recorder_field.grid_columnconfigure(0, weight=1)
@@ -1491,24 +1493,29 @@ class StatusWindow:
             pause_row, textvariable=self.pause_hotkey_var, width=110, height=32,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
-        self.pause_hotkey_entry.grid(row=0, column=1, rowspan=2, sticky="ew",
+        self.pause_hotkey_entry.grid(row=0, column=1, sticky="ew",
                                      padx=(12, 0))
+        # v3-33 (F17, audit r2): Save/Clear sit UNDER the field, inside the one
+        # control column and right-aligned. Gridded beside it they were columns
+        # 2 and 3 of this row alone, which put the field 48 design px left of
+        # every other row's control (two right edges on one card).
+        pause_actions = ctk.CTkFrame(pause_row, fg_color="transparent")
+        pause_actions.grid(row=1, column=1, sticky="e")
         self.pause_hotkey_save_button = ctk.CTkButton(
-            pause_row, text=PAUSE_SAVE, width=52, height=28,
+            pause_actions, text=PAUSE_SAVE, width=52, height=28,
             fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
             text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
             border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
             command=self._on_pause_hotkey_save)
-        self.pause_hotkey_save_button.grid(row=0, column=2, rowspan=2,
-                                           sticky="e", padx=(8, 0))
+        self.pause_hotkey_save_button.grid(row=0, column=0, sticky="e",
+                                           padx=(0, 4))
         self.pause_hotkey_clear_button = ctk.CTkButton(
-            pause_row, text=PAUSE_CLEAR, width=44, height=28,
+            pause_actions, text=PAUSE_CLEAR, width=44, height=28,
             fg_color="transparent", hover_color=ui_theme.SURFACE_2,
             text_color=ui_theme.MUTED, corner_radius=ui_theme.RADIUS_S,
             border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
             command=self._on_pause_hotkey_clear)
-        self.pause_hotkey_clear_button.grid(row=0, column=3, rowspan=2,
-                                            sticky="e", padx=(4, 0))
+        self.pause_hotkey_clear_button.grid(row=0, column=1, sticky="e")
         self.pause_type_instead_button = self._link_button(
             pause_row, TYPE_INSTEAD, self.pause_type_instead_clicked)
         self.pause_type_instead_button.grid(row=2, column=1,
@@ -1692,8 +1699,9 @@ class StatusWindow:
                    pady=(8, 4))
         frame.grid_columnconfigure(0, weight=1)
         # v3-33 (F17): ONE control column of equal width on every row, its
-        # control right-aligned; an extra button (the pause row's Save/Clear)
-        # goes to column 2, never into the main column's place.
+        # control right-aligned. Nothing is gridded right of it: a trailing
+        # column (the pause row's old Clear) moved that row's control off the
+        # common edge, so a row's extra buttons go UNDER its control instead.
         frame.grid_columnconfigure(1, minsize=SETTING_CONTROL_WIDTH)
         title_label = ctk.CTkLabel(frame, text=title, anchor="w",
                                    font=ui_theme.font(),
@@ -5469,10 +5477,7 @@ class StatusWindow:
         self._assert_main_thread()
         if self.settings_notice_label is None:
             return
-        self.settings_notice_label.configure(text=self.settings_notice,
-                                             text_color=color)
-        self._update_visible(self.settings_notice_label,
-                             bool(self.settings_notice))
+        self._notice(self.settings_notice_label, self.settings_notice, color)
 
     def apply_theme(self, theme):
         """Apply an appearance mode now; the widgets read tuple colours.
