@@ -186,3 +186,8 @@
 - L59 Prefer a deterministic count (appearance observers, Tk windows) to a same-run timing ratio when the work is countable:
   a theme ratio spiked to 2.22 under load and escalated v3-03. CTkSwitch's default border_width=3 paints a ring in the
   parent bg (knob overhangs onto the card) — use 0. A Tk canvas moves embedded windows only on the next idle pass. (v3-03)
+
+## Retired 2026-12-12 (v3-33 curation)
+- L61 Animation items: pin BOTH directions of a transition with intermediate frames; count live Tk `after` jobs whose script
+  names the tick (not `_anim_job is None`) across forward/reverse/hide; cancel before arming at EVERY scheduling site
+  (grep them). Pre-render frames at size × DPI scaling and swap cached CTkImages (0.09 ms/frame). (v3-05)

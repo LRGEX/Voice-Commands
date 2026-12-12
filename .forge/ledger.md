@@ -224,7 +224,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. v3.6 refine (I66) in full auto (v3-31, v3-32 accepted 2026-12-12): v3-33 -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works").
+1. v3.6 refine (I66) in full auto (v3-31..v3-33 accepted 2026-12-12): v3-34 -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works").
 2. v3.6 BATCH END (user 2026-12-12): after v3-37 accept, run `forge suite`, then TELL the Forge Architect that DiscordClipVoice runs no item; it pulls `main` into E:/forge-runner (F183 included; the 42 inbox bullets went to dev via PR #202) and reports. Only AFTER that report run A9: `forge testmap build` -> `.forge/testmap-known.json` (v3-13, v3-05: tests/test_commands_editor.py) -> `forge testmap replay`; 0 misses -> `testMap.enabled: true`, else keep off and report the miss to the runner inbox. Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
@@ -293,3 +293,4 @@
 - 2026-12-12 · v3-31-state-paused-cues-r · ESCALATED gate1 rejected twice (Architect item error: 4 more window test files reached via shared fixtures) · 15 min · measured 41/49 test files touch the window -> window.py items use the full suite as TEST-CMD · re-run `-r-r`.
 - 2026-12-12 · v3-31-state-paused-cues-r-r · full suite TEST-CMD ok · 62 min wall · gates agy `gemini-4-neon-medium` · opencode-go · first-pass, 0 audit rounds · v3-31 chain total ~1 h 40 min (2 Architect item errors).
 - 2026-12-12 · v3-32-contrast-tokens · full suite TEST-CMD ok · 64 min wall · opencode-go · first-pass, 0 audit rounds · builder corrected 2 Architect hexes that missed AA on SURFACE_2 (BAD_TEXT dark, ACCENT_TEXT light).
+- 2026-12-12 · v3-33-layout-gaps · full suite TEST-CMD ok · 128 min wall · opencode-go · 1 audit correction (pause row 60 px off the control column; config-only pins) · L73.
