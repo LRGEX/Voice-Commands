@@ -233,7 +233,8 @@ def test_invalid_input_shows_the_parser_error_and_saves_nothing(
             expected = settings.validate_pause_hotkey(bad)
             assert expected is not None
             assert window.pause_hotkey_message_label.cget("text") == expected
-            assert window.pause_hotkey_message_label.cget("text_color") == ui_theme.BAD
+            assert window.pause_hotkey_message_label.cget("text_color") == \
+                ui_theme.BAD_TEXT
             assert window.apply_running is False
             assert path.read_bytes() == before
             assert controller.editor_state()["pause_hotkey"] == "ctrl+alt+p"
@@ -254,6 +255,7 @@ def test_a_refused_registration_is_surfaced_on_the_row(tmp_path, model, windows)
         assert controller.snapshot()["pause_hotkey"] == ""
         text = window.pause_hotkey_message_label.cget("text")
         assert "could not register pause hotkey" in text
-        assert window.pause_hotkey_message_label.cget("text_color") == ui_theme.BAD
+        assert window.pause_hotkey_message_label.cget("text_color") == \
+            ui_theme.BAD_TEXT
     finally:
         app_helpers.close_controller(controller)

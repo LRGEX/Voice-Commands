@@ -331,7 +331,10 @@ def test_the_shell_paints_the_design_tokens(tmp_path, model, windows):
         assert window.theme_selector.cget("fg_color") == tokens.SURFACE_2
         assert window.theme_selector.cget("selected_color") == tokens.SURFACE_3
         assert window.theme_selector.cget("corner_radius") == tokens.RADIUS_S
-        assert window.add_button.cget("hover_color") == tokens.ACCENT_2
+        # v3-32 (F20): a primary button's fill is PRIMARY, not ACCENT (white
+        # on ACCENT is only 2.75:1); the switch's ON track still uses SWITCH_ON.
+        assert window.add_button.cget("fg_color") == tokens.PRIMARY
+        assert window.add_button.cget("hover_color") == tokens.PRIMARY_HOVER
     finally:
         app_helpers.close_controller(controller)
 

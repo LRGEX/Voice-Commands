@@ -522,7 +522,8 @@ def test_a_fired_wav_fills_the_last_trigger_card(tmp_path, model, windows):
         assert window.last_detail.grid_info() != {}
         assert window.last_phrase_label.cget("text") == PHRASE
         assert window.last_pct_label.cget("text") == "100%"
-        assert window.last_pct_label.cget("text_color") == ui_theme.OK
+        # v3-32 (F7): the confidence figure is TEXT, so it uses the ok TEXT token
+        assert window.last_pct_label.cget("text_color") == ui_theme.OK_TEXT
         assert re.match(r"pressed at \d\d:\d\d:\d\d",
                         window.last_time_label.cget("text"))
         assert window.keys_frame is not None
@@ -576,7 +577,8 @@ def test_the_recent_chips_name_the_outcome_and_its_colour(controller, windows):
     for row, token in zip(rows, ("ok", "warn", "bad")):
         canvas = row["chip"].canvas
         assert canvas.itemcget("inner_parts", "fill") == ui_theme.CHIP_BG[token][mode]
-        assert canvas.itemcget("chip_text", "fill") == ui_theme.TOKENS[token][mode]
+        assert canvas.itemcget("chip_text", "fill") == \
+            ui_theme.TEXT_TOKENS[token][mode]
     # An ignored row's phrase is muted, a fired one is normal text (the plain
     # Tk label reports its RESOLVED colour, v3-03).
     assert rows[0]["phrase"].cget("fg") == ui_theme.TEXT[mode]

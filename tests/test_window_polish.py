@@ -372,6 +372,6 @@ def test_every_recent_row_recolours_with_the_appearance_mode(controller,
                 assert (canvas.itemcget("inner_parts", "fill")
                         == ui_theme.CHIP_BG[token][index])
                 assert (canvas.itemcget("chip_text", "fill")
-                        == ui_theme.TOKENS[token][index])
+                        == ui_theme.TEXT_TOKENS[token][index])
     finally:
         ctk.set_appearance_mode("dark")

@@ -125,7 +125,7 @@ def test_an_unknown_word_gets_the_warn_outline_and_the_skip_line(tmp_path, model
         assert card["card"].cget("border_color") == tokens.CMD_WARN_OUTLINE
         assert card["warn"].cget("text") == \
             "Skipped: the model does not know \u201czzqx\u201d"
-        assert card["warn"].cget("text_color") == tokens.WARN
+        assert card["warn"].cget("text_color") == tokens.WARN_TEXT
         # the SAME phrase in the activity banner rule, one wording
         assert window_module.SKIPPED_PREFIX in card["warn"].cget("text")
     finally:
@@ -362,7 +362,7 @@ def test_a_stored_cooldown_above_the_cap_is_an_error_on_open(tmp_path, model,
         assert window.cooldown_var.get() == "90"
         assert window.cooldown_problem_label.cget("text") == \
             window_module.COOLDOWN_EXTRA
-        assert window.cooldown_problem_label.cget("text_color") == tokens.BAD
+        assert window.cooldown_problem_label.cget("text_color") == tokens.BAD_TEXT
         assert window.form_save_button.cget("state") == "disabled"
         assert written(path)["commands"][0]["cooldown_sec"] == 90
 

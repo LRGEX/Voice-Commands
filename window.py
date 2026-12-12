@@ -254,7 +254,9 @@ ABOUT_LOGO_HEIGHT = 16     # <= the FONT_SUB value line (~16 px)
 
 # The design's state colours (ui_theme), as (light, dark) tuples.
 MUTED = ui_theme.MUTED
-WARNING = ui_theme.WARN
+# v3-32 (F7): the form/notice WARN line is TEXT, so it uses the
+# "warning" text token (WARN itself stays the fill a meter or a chip paints).
+WARNING = ui_theme.WARN_TEXT
 MARK_COLOURS = {STATE_LISTENING: ui_theme.MARK_ON,
                 STATE_PAUSED: ui_theme.MARK_OFF,
                 STATE_ERROR: ui_theme.MARK_ERROR}
@@ -1001,9 +1003,12 @@ class StatusWindow:
         MEASURED (customtkinter 6.0.0): a new CTkSegmentedButton has
         `_current_value == ""` (ctk_segmented_button.py:60) and nothing is drawn
         selected until a `set()`, so the start tab is selected here explicitly.
+        v3-32 (F19): `widgets.SelectedTextSegmented` gives the SELECTED segment
+        TEXT + bold, so the current tab reads by its text, not only by the
+        1.22:1 (light) / 1.27:1 (dark) fill.
         """
         self._assert_main_thread()
-        self.tabs = ctk.CTkSegmentedButton(
+        self.tabs = widgets.SelectedTextSegmented(
             parent,
             values=[ACTIVITY_TAB, self._commands_label(0), SETTINGS_TAB],
             command=self._on_tab_changed,
@@ -1063,8 +1068,8 @@ class StatusWindow:
         # same guards (disabled on an error, synced in _render_status).
         self.last_start_button = ctk.CTkButton(
             last_card, text=START_LISTENING, height=30,
-            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.ACCENT,
-            hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.PRIMARY,
+            hover_color=ui_theme.PRIMARY_HOVER, text_color="#ffffff",
             border_width=0, font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
             command=self._on_switch)
         self.last_start_button.grid(row=2, column=0, columnspan=2,
@@ -1076,7 +1081,7 @@ class StatusWindow:
         self.last_phrase_label.grid(row=0, column=0, sticky="w")
         self.last_pct_label = ctk.CTkLabel(
             self.last_detail, text="", anchor="e",
-            font=ui_theme.font(22, "bold"), text_color=ui_theme.OK)
+            font=ui_theme.font(22, "bold"), text_color=ui_theme.OK_TEXT)
         self.last_pct_label.grid(row=0, column=1, rowspan=2, sticky="ne",
                                  padx=(8, 0))
         self.last_conf_caption = ctk.CTkLabel(
@@ -1200,8 +1205,8 @@ class StatusWindow:
         self.commands_count_label.grid(row=0, column=1, sticky="w", padx=(6, 0))
         self.add_button = ctk.CTkButton(
             header, text="+  Add command", width=116, height=28,
-            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.ACCENT,
-            hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.PRIMARY,
+            hover_color=ui_theme.PRIMARY_HOVER, text_color="#ffffff",
             font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
             command=self.add_command_clicked)
         self.add_button.grid(row=0, column=2, sticky="e")
@@ -1392,7 +1397,8 @@ class StatusWindow:
         # serialised apply path (L32) so the file can never interleave.
         appearance_row = self._setting_row(general, 7, APPEARANCE_TITLE,
                                            key="appearance")
-        self.theme_selector = ctk.CTkSegmentedButton(
+        # v3-32 (F37): same selected-segment cue as the tab rail above.
+        self.theme_selector = widgets.SelectedTextSegmented(
             appearance_row, values=list(THEME_VALUES),
             command=self._on_theme_selected,
             font=ui_theme.font(ui_theme.FONT_SUB),
@@ -1540,8 +1546,8 @@ class StatusWindow:
                                        pady=(0, 12))
         self.install_update_button = ctk.CTkButton(
             updates, text=UPDATE_INSTALL.format(version=""), width=120,
-            height=28, fg_color=ui_theme.ACCENT,
-            hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+            height=28, fg_color=ui_theme.PRIMARY,
+            hover_color=ui_theme.PRIMARY_HOVER, text_color="#ffffff",
             corner_radius=ui_theme.RADIUS_S, border_width=0,
             font=ui_theme.font(ui_theme.FONT_SUB),
             command=self.install_update_clicked)
@@ -1561,7 +1567,7 @@ class StatusWindow:
         self.open_settings_button = ctk.CTkButton(
             about, text=OPEN_SETTINGS, width=44, height=22,
             fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-            text_color=ui_theme.ACCENT, border_width=0,
+            text_color=ui_theme.ACCENT_TEXT, border_width=0,
             font=ui_theme.font(ui_theme.FONT_SUB),
             command=self.open_settings_folder_clicked)
         self.open_settings_button.grid(row=3, column=2, sticky="e", padx=(6, 14),
@@ -1885,7 +1891,7 @@ class StatusWindow:
             text, color = UPDATE_INSTALLING, ui_theme.TEXT
         elif status == "error":
             text = update["message"] or UPDATE_FAILED
-            color = ui_theme.BAD
+            color = ui_theme.BAD_TEXT
         else:
             text = UPDATE_CURRENT.format(version=current)
             color = ui_theme.MUTED
@@ -2073,7 +2079,7 @@ class StatusWindow:
             # what it does (the empty keycap frame stays for CARD_KEYS).
             action_badge = ctk.CTkLabel(
                 meta, text=actions.action_summary(command), anchor="w",
-                font=ui_theme.font(11, "bold"), text_color=ui_theme.ACCENT)
+                font=ui_theme.font(11, "bold"), text_color=ui_theme.ACCENT_TEXT)
             action_badge.grid(row=0, column=0)
         column = 1
         confidence_label = None
@@ -2107,7 +2113,7 @@ class StatusWindow:
             warn = ctk.CTkLabel(card, text=skipped, anchor="w",
                                 justify="left", wraplength=300,
                                 font=ui_theme.font(11),
-                                text_color=ui_theme.WARN)
+                                text_color=ui_theme.WARN_TEXT)
             warn.grid(row=3 if command.apps else 2, column=0, sticky="w",
                       padx=(14, 6), pady=(0, 10))
         aliases_badge = None
@@ -2379,7 +2385,8 @@ class StatusWindow:
                                pady=(4, 0))
         self.recorder_hint_label = ctk.CTkLabel(
             self.hotkey_panel, text="", anchor="w", justify="left",
-            wraplength=380, font=ui_theme.font(11), text_color=ui_theme.WARN)
+            wraplength=380, font=ui_theme.font(11),
+            text_color=ui_theme.WARN_TEXT)
         self.recorder_hint_label.grid(row=3, column=0, sticky="ew", padx=14,
                                       pady=(4, 0))
         self.hotkey_problem_label = self._form_message_label(self.hotkey_panel,
@@ -2501,7 +2508,7 @@ class StatusWindow:
         self.confidence_problem_label = self._form_message_label(card, 13)
         self.confidence_notice_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
-            font=ui_theme.font(11), text_color=ui_theme.WARN)
+            font=ui_theme.font(11), text_color=ui_theme.WARN_TEXT)
         self.confidence_notice_label.grid(row=14, column=0, sticky="ew",
                                           padx=14, pady=(4, 0))
         self.confidence_notice_label.grid_remove()
@@ -2623,7 +2630,7 @@ class StatusWindow:
         self.form_save_button = ctk.CTkButton(
             buttons, text=ADD_BUTTON if index is None else FORM_SAVE_TITLE,
             width=100, height=30, corner_radius=ui_theme.RADIUS_S,
-            fg_color=ui_theme.ACCENT, hover_color=ui_theme.ACCENT_2,
+            fg_color=ui_theme.PRIMARY, hover_color=ui_theme.PRIMARY_HOVER,
             text_color="#ffffff", font=ui_theme.font(12, "bold"),
             command=self.form_save_clicked)
         self.form_save_button.grid(row=0, column=1)
@@ -2900,11 +2907,11 @@ class StatusWindow:
         """One field's line: error in bad once touched, ok in ok, else help."""
         if problem:
             if self.touched.get(field):
-                label.configure(text=problem, text_color=ui_theme.BAD)
+                label.configure(text=problem, text_color=ui_theme.BAD_TEXT)
             else:
                 label.configure(text=help_text, text_color=ui_theme.FAINT)
         elif ok_text:
-            label.configure(text=ok_text, text_color=ui_theme.OK)
+            label.configure(text=ok_text, text_color=ui_theme.OK_TEXT)
         else:
             label.configure(text=help_text, text_color=ui_theme.FAINT)
 
@@ -2963,7 +2970,7 @@ class StatusWindow:
             # A stored value the window cannot use is an error at once (a moved
             # launch exe), never only after the field is touched (gate 1 note 3).
             self.action_problem_label.configure(text=action_problem,
-                                                text_color=ui_theme.BAD)
+                                                text_color=ui_theme.BAD_TEXT)
         else:
             self._set_field_message(self.action_problem_label, action_problem,
                                     "action_value", help_text=ACTION_HELP)
@@ -2973,7 +2980,7 @@ class StatusWindow:
             # at once, not only once the field is touched; the file is never
             # rewritten for it (settings.py keeps its own 0-or-more rule).
             self.cooldown_problem_label.configure(text=cooldown_problem,
-                                                 text_color=ui_theme.BAD)
+                                                 text_color=ui_theme.BAD_TEXT)
         else:
             self._set_field_message(self.cooldown_problem_label,
                                     cooldown_problem, "cooldown_sec",
@@ -2996,7 +3003,7 @@ class StatusWindow:
                            or (self.editing_index is not None
                                and alias_problem)):
             self.aliases_problem_label.configure(text=alias_full,
-                                                text_color=ui_theme.BAD)
+                                                text_color=ui_theme.BAD_TEXT)
         else:
             self.aliases_problem_label.configure(text=ALIASES_HELP,
                                                 text_color=ui_theme.FAINT)
@@ -3012,7 +3019,7 @@ class StatusWindow:
             if delay_problem and (self.touched.get("silence_delay_sec")
                                   or self.editing_index is not None):
                 self.silence_delay_problem_label.configure(
-                    text=delay_problem, text_color=ui_theme.BAD)
+                    text=delay_problem, text_color=ui_theme.BAD_TEXT)
             else:
                 self.silence_delay_problem_label.configure(
                     text="", text_color=ui_theme.FAINT)
@@ -3399,7 +3406,7 @@ class StatusWindow:
                 text = "\u25cf  " + RECORDER_ARMED
             created = ctk.CTkLabel(
                 self.recorder_body, text=text,
-                anchor="w", font=ui_theme.font(12), text_color=ui_theme.BAD)
+                anchor="w", font=ui_theme.font(12), text_color=ui_theme.BAD_TEXT)
             created.grid(row=0, column=0, sticky="w")
             self.recorder_placeholder = None
         elif hotkey and self.hotkey_mode == "record":
@@ -3604,7 +3611,7 @@ class StatusWindow:
         """Show the rule's own sentence, disarm, and save nothing."""
         self._stop_pause_recording()
         self._pause_hotkey_input_error = True
-        self._render_pause_hotkey_message(message, ui_theme.BAD)
+        self._render_pause_hotkey_message(message, ui_theme.BAD_TEXT)
         return "break"
 
     def _refresh_pause_recorder(self):
@@ -3626,7 +3633,7 @@ class StatusWindow:
                     else "\u25cf  " + PAUSE_RECORDER_ARMED)
             created = ctk.CTkLabel(
                 self.pause_recorder_body, text=text,
-                anchor="w", font=ui_theme.font(11), text_color=ui_theme.BAD)
+                anchor="w", font=ui_theme.font(11), text_color=ui_theme.BAD_TEXT)
             created.grid(row=0, column=0, sticky="w")
             self.pause_recorder_placeholder = None
         elif hotkey and self.pause_hotkey_mode == "record":
@@ -4528,8 +4535,8 @@ class StatusWindow:
         if spec.get("install"):
             install = ctk.CTkButton(
                 banner, text=UPDATE_ACTION, width=64, height=20,
-                corner_radius=5, fg_color=ui_theme.ACCENT,
-                hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+                corner_radius=5, fg_color=ui_theme.PRIMARY,
+                hover_color=ui_theme.PRIMARY_HOVER, text_color="#ffffff",
                 border_width=0, font=ui_theme.font(ui_theme.FONT_LABEL),
                 command=self.install_update_clicked)
             install.grid(row=0, column=2, sticky="e", padx=(4, 4), pady=10)
@@ -4537,7 +4544,7 @@ class StatusWindow:
             retry = ctk.CTkButton(
                 banner, text=TRY_AGAIN, width=64, height=20, corner_radius=5,
                 fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-                text_color=ui_theme.ACCENT_2, border_width=0,
+                text_color=ui_theme.ACCENT_TEXT, border_width=0,
                 font=ui_theme.font(ui_theme.FONT_LABEL),
                 command=self.try_again_clicked)
             retry.grid(row=0, column=2, sticky="e", padx=(4, 10), pady=10)
@@ -4647,7 +4654,7 @@ class StatusWindow:
                 self.keys_frame = ctk.CTkLabel(
                     self.keys_holder, text=text, anchor="w",
                     font=ui_theme.font(ui_theme.FONT_SUB),
-                    text_color=ui_theme.ACCENT)
+                    text_color=ui_theme.ACCENT_TEXT)
                 self.keys_frame.grid(row=0, column=0, sticky="w")
             else:
                 self.keys_frame = None
@@ -5117,7 +5124,7 @@ class StatusWindow:
         """Validate and save one pause hotkey through the ONE apply path.
 
         Invalid text never reaches the file: the REAL settings rule's own
-        sentence is shown in ui_theme.BAD. The same guards as the sound switch
+        sentence is shown in ui_theme.BAD_TEXT. The same guards as the sound switch
         (broken file, a save already running, settings still loading) keep the
         serialised writes and never write over a broken file.
         """
@@ -5125,7 +5132,7 @@ class StatusWindow:
         problem = settings.validate_pause_hotkey(wanted)
         if problem is not None:
             self._pause_hotkey_input_error = True
-            self._render_pause_hotkey_message(problem, ui_theme.BAD)
+            self._render_pause_hotkey_message(problem, ui_theme.BAD_TEXT)
             return
         self.controller.ensure_settings_ready()   # the commands a save must keep
         state = self.controller.editor_state()
@@ -5139,7 +5146,7 @@ class StatusWindow:
             reason = None
         if reason is not None:
             self._pause_hotkey_input_error = False
-            self._render_pause_hotkey_message(reason, ui_theme.BAD)
+            self._render_pause_hotkey_message(reason, ui_theme.BAD_TEXT)
             return
         self._pause_hotkey_input_error = False
         self._pause_hotkey_requested = wanted
@@ -5169,7 +5176,8 @@ class StatusWindow:
                 self._pause_hotkey_requested, None
             self._pause_hotkey_input_error = False
             if requested != saved:
-                self._render_pause_hotkey_message(PAUSE_NOT_SAVED, ui_theme.BAD)
+                self._render_pause_hotkey_message(PAUSE_NOT_SAVED,
+                                                  ui_theme.BAD_TEXT)
             else:
                 self._render_pause_hotkey_message("", MUTED)
         if saved != self._pause_hotkey_shown:
@@ -5185,7 +5193,7 @@ class StatusWindow:
             line = next((error for error in snapshot["errors"]
                          if "pause hotkey" in error), PAUSE_NOT_ACTIVE)
             self._pause_hotkey_shown_error = line
-            self._render_pause_hotkey_message(line, ui_theme.BAD)
+            self._render_pause_hotkey_message(line, ui_theme.BAD_TEXT)
         elif self._pause_hotkey_shown_error is not None:
             if self.pause_hotkey_message == self._pause_hotkey_shown_error:
                 self._render_pause_hotkey_message("", MUTED)

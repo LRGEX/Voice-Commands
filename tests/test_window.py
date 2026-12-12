@@ -203,7 +203,8 @@ def test_a_trigger_shows_the_newest_recent_row_as_fired(tmp_path, model, windows
         chip = row["chip"].canvas
         assert chip.itemcget("chip_text", "text") == "Pressed Alt+C"
         assert chip.itemcget("inner_parts", "fill") == ui_theme.CHIP_BG["ok"][mode]
-        assert chip.itemcget("chip_text", "fill") == ui_theme.OK[mode]
+        assert chip.itemcget("chip_text", "fill") == \
+            ui_theme.TEXT_TOKENS["ok"][mode]
         assert row["phrase"].cget("fg") == ui_theme.TEXT[mode]
     finally:
         app_helpers.close_controller(controller)
@@ -232,7 +233,7 @@ def test_a_cooldown_repeat_shows_as_an_ignored_row(tmp_path, model, windows):
         assert (rows[0]["chip"].canvas.itemcget("inner_parts", "fill")
                 == ui_theme.CHIP_BG["warn"][mode])
         assert (rows[0]["chip"].canvas.itemcget("chip_text", "fill")
-                == ui_theme.WARN[mode])
+                == ui_theme.TEXT_TOKENS["warn"][mode])
         assert rows[0]["phrase"].cget("fg") == ui_theme.MUTED[mode]
         assert (rows[1]["chip"].canvas.itemcget("chip_text", "text")
                 == "Pressed Alt+C")

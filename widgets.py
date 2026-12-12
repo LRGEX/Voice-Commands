@@ -297,7 +297,7 @@ def chip(parent, text, token):
     return ctk.CTkLabel(parent, text=text, height=CHIP_HEIGHT,
                         corner_radius=CHIP_RADIUS,
                         fg_color=ui_theme.CHIP_BG[token],
-                        text_color=ui_theme.TOKENS[token],
+                        text_color=ui_theme.TEXT_TOKENS[token],
                         font=ui_theme.font(11, "bold"))
 
 
@@ -352,7 +352,7 @@ class Chip:
         self.canvas.configure(bg=surface)
         self.canvas.itemconfig("inner_parts", fill=fill, outline=fill)
         self.canvas.itemconfig("chip_text",
-                               fill=ui_theme.TOKENS[token][index])
+                               fill=ui_theme.TEXT_TOKENS[token][index])
 
     def _draw(self):
         scale = ScalingTracker.get_widget_scaling(self.canvas)
@@ -373,7 +373,7 @@ class Chip:
         fill = ui_theme.CHIP_BG[self._token][
             0 if ctk.get_appearance_mode() == "Light" else 1]
         self.canvas.itemconfig("inner_parts", fill=fill, outline=fill)
-        colour = ui_theme.TOKENS[self._token][
+        colour = ui_theme.TEXT_TOKENS[self._token][
             0 if ctk.get_appearance_mode() == "Light" else 1]
         if not self.canvas.find_withtag("chip_text"):
             self.canvas.create_text(0, 0, text=self._text, anchor="center",
@@ -382,6 +382,65 @@ class Chip:
                                fill=colour)
         self.canvas.coords("chip_text", width / 2, height / 2)
         self.canvas.tag_raise("chip_text")
+
+
+class SelectedTextSegmented(ctk.CTkSegmentedButton):
+    """A segmented control whose SELECTED segment reads by text, not by fill.
+
+    v3-32 (F19, F37): the tab rail and the Appearance selector painted every
+    segment in MUTED, so selection showed only through the selected segment's
+    fill -- 1.22:1 (light) / 1.27:1 (dark) against the rail, far below WCAG's
+    3:1 for a non-text cue. The design (design/ui-v3-refine.html:72,200) locks
+    `color: var(--text); font-weight: 600`, so the selected segment gets TEXT and
+    bold (CTkFont has only normal/bold, font/ctk_font.py:30) and the others keep
+    the `text_color` this widget was built with (MUTED).
+
+    CustomTkinter 6.0.0 gives a CTkSegmentedButton ONE `text_color` for every
+    segment (`ctk_segmented_button.py:57`, handed to each CTkButton in
+    `_create_button` :176), so the state must be written per button. The only
+    two places that change a segment's fill are
+    `_unselect_button_by_value` (:153) and `_select_button_by_value` (:158);
+    overriding them covers every path: the build, a click/`set()`
+    (`set` -> `_select_button_by_value` :378), an appearance switch (CTk
+    resolves the tuple on its own) and `configure(values=...)`, which destroys
+    and re-creates every segment and then re-selects the current value
+    (:298-318). A repeated `set()` of the same value early-returns (:377-379)
+    without touching the already-painted state.
+
+    The drawn colour is read through the CTkButton's own text label
+    (`_text_label`, `ctk_button.py:74,225,242`); the overrides are pinned by
+    tests/test_v36_contrast.py, so a customtkinter upgrade that renames them
+    fails loudly instead of silently losing the cue.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._bold_font = None
+        super().__init__(*args, **kwargs)
+
+    def _selected_font(self):
+        """The selected segment's font: the widget's own, in bold."""
+        if self._bold_font is None:
+            self._bold_font = (ui_theme.font(self._font.cget("size"), "bold")
+                               if isinstance(self._font, ctk.CTkFont)
+                               else self._font)
+        return self._bold_font
+
+    def _paint_text(self, value, selected):
+        """Point one segment's drawn text at TEXT/bold or the idle MUTED."""
+        button = self._buttons_dict.get(value)
+        if button is None:
+            return
+        button.configure(
+            text_color=ui_theme.TEXT if selected else self._sb_text_color,
+            font=self._selected_font() if selected else self._font)
+
+    def _select_button_by_value(self, value: str):
+        super()._select_button_by_value(value)
+        self._paint_text(value, True)
+
+    def _unselect_button_by_value(self, value: str):
+        super()._unselect_button_by_value(value)
+        self._paint_text(value, False)
 
 
 # A Windows wheel notch reports delta 120; CustomTkinter's own handler turns it

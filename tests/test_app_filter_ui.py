@@ -226,13 +226,13 @@ def test_apps_live_validation_blocks_bad_input_and_saves_the_good(tmp_path, mode
         window.apps_var.set("C:\\Wow.exe")
         assert "must be a plain executable name" in \
             window.apps_problem_label.cget("text")
-        assert window.apps_problem_label.cget("text_color") == tokens.BAD
+        assert window.apps_problem_label.cget("text_color") == tokens.BAD_TEXT
         assert window.form_save_button.cget("state") == "disabled"
 
         # case-insensitive duplicates are one app
         window.apps_var.set("Wow.exe, wow.exe")
         assert "duplicate app" in window.apps_problem_label.cget("text")
-        assert window.apps_problem_label.cget("text_color") == tokens.BAD
+        assert window.apps_problem_label.cget("text_color") == tokens.BAD_TEXT
         assert window.form_save_button.cget("state") == "disabled"
 
         # a good list: the help line, Save enabled

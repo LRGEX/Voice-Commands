@@ -261,7 +261,8 @@ def test_a_bare_key_shows_the_rules_error_and_saves_nothing(make_window):
     assert expected is not None
     assert window.pause_recording is False
     assert window.pause_hotkey_message_label.cget("text") == expected
-    assert window.pause_hotkey_message_label.cget("text_color") == ui_theme.BAD
+    assert window.pause_hotkey_message_label.cget("text_color") == \
+        ui_theme.BAD_TEXT
     assert path.read_bytes() == before
     assert controller.editor_state()["pause_hotkey"] == "ctrl+alt+p"
     assert len(hotkeys) == made_before

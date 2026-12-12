@@ -35,9 +35,20 @@ SURFACE_3 = ("#e6e9ee", "#2c313c")
 BORDER = ("#dde1e7", "#2f3440")
 TEXT = ("#1b1e24", "#e9ebf0")
 MUTED = ("#5d6573", "#9ba2ae")
-FAINT = ("#8a919c", "#6b7280")
+# v3-32 (F6, I66): the design's FAINT text was 3.18:1 (light) / 3.41:1 (dark) on
+# SURFACE, below WCAG AA's 4.5:1 for body text; it is a text colour in 18 places.
+# Darkened/lightened until it passes on every surface it sits on -- measured
+# with the WCAG 2.x relative luminance: WIN 5.06 / SURFACE 5.43 / SURFACE_2 4.84
+# (light), 5.79 / 5.33 / 4.76 (dark).
+FAINT = ("#646a77", "#8b93a1")
 ACCENT = ("#4c9eff", "#4c9eff")
 ACCENT_2 = ("#3a86e8", "#3a86e8")
+# v3-32 (F20, I66): a primary BUTTON's fill. White on ACCENT is only 2.75:1, so
+# the primary buttons use this darker blue instead: white on PRIMARY is 4.87:1
+# and white on PRIMARY_HOVER 5.53:1 (WCAG 2.x). Sliders, the progress bar and
+# the level meter keep ACCENT -- they are fills, not text.
+PRIMARY = ("#2f6fd1", "#2f6fd1")
+PRIMARY_HOVER = ("#2a66c4", "#2a66c4")
 # Switch tracks (v3-01, user I24): the design's white knob on surface-3 is only
 # 1.22:1 against a light card. These tracks keep the white knob and the accent
 # on-state and reach WCAG's 3:1 non-text minimum in BOTH modes (measured from
@@ -53,6 +64,20 @@ SWITCH_KNOB = ("#ffffff", "#ffffff")
 OK = ("#35c97a", "#35c97a")
 WARN = ("#f2b13e", "#f2b13e")
 BAD = ("#ef5d5d", "#ef5d5d")
+# v3-32 (F7, I66): OK/WARN/BAD/ACCENT above are FILLS; as TEXT on a light
+# SURFACE they read 2.15 / 1.89 / 3.28 / 2.75:1, far below WCAG AA's 4.5:1 (the
+# dark values already pass). These are the text variants of the same meaning;
+# measured (WCAG 2.x relative luminance) on WIN / SURFACE / SURFACE_2:
+#   OK_TEXT   5.02 / 5.38 / 4.80 light  (dark by design: 8.36 / 7.69 / 6.87)
+#   WARN_TEXT 5.30 / 5.68 / 5.06 light  (9.51 / 8.74 / 7.82)
+#   BAD_TEXT  5.07 / 5.44 / 4.85 light  (6.02 / 5.53 / 4.95)
+#   ACCENT_TEXT 5.18 / 5.55 / 4.95 light (6.52 / 6.00 / 5.36)
+# BAD_TEXT/ACCENT_TEXT are darker than the mockup's hexes on purpose: those two
+# missed 4.5:1 on SURFACE_2 (4.49 / 4.35), where real labels really are drawn.
+OK_TEXT = ("#187a43", "#35c97a")
+WARN_TEXT = ("#8f5c00", "#f2b13e")
+BAD_TEXT = ("#c0392b", "#f26a6a")
+ACCENT_TEXT = ("#1c66c8", "#4c9eff")
 # The "E . Solid key" mark (v3-05, design/Listening mode animation-html.zip):
 # theme-INDEPENDENT (one hex, not a light/dark tuple), so the header has ONE
 # frame cache, not one per theme. ON (listening) = the design's green bars,
@@ -107,6 +132,10 @@ TOKENS = {"win": WIN, "surface": SURFACE, "surface-2": SURFACE_2,
           "surface-3": SURFACE_3, "border": BORDER, "text": TEXT,
           "muted": MUTED, "faint": FAINT, "accent": ACCENT,
           "accent-2": ACCENT_2, "ok": OK, "warn": WARN, "bad": BAD}
+# The SAME state tokens as TEXT (v3-32, F7). TOKENS above keeps the bright
+# values: it is the tint source of BANNER_*_BG and CHIP_*_BG, whose arithmetic
+# tests/test_activity.py pins -- a text colour must never move a fill.
+TEXT_TOKENS = {"ok": OK_TEXT, "warn": WARN_TEXT, "bad": BAD_TEXT}
 
 _family = None
 
