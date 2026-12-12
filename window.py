@@ -151,6 +151,16 @@ FORM_ADD_TITLE = "New command"
 FORM_EDIT_TITLE = "Edit command"
 FORM_SAVE_TITLE = "Save"
 ADD_BUTTON = "Add command"
+# v3-34 (F4): phrase and action first, everything else behind a disclosure
+# (design/ui-v3-refine.html scene 4, user I66 "Everything").
+MORE_OPTIONS_CLOSED = "\u25b8  More options"          # closed: chevron right
+MORE_OPTIONS_OPEN = "\u25be  More options"            # open: chevron down
+MORE_SUMMARY = "\u00b7 fires at {percent}%+ \u00b7 {cooldown} s cooldown \u00b7 {apps}"
+MORE_ANY_APP = "any app"
+# The hidden fields' defaults: any other value opens the section at once.
+MORE_DEFAULT_CONFIDENCE = 0.9
+MORE_DEFAULT_COOLDOWN = "3"
+MORE_DEFAULT_SILENCE_DELAY = "2"
 
 # ---- the Commands tab (v2-03, design #p-commands) -------------------------
 PHRASE_HELP = ("Two or more English words. Longer, unusual phrases trigger by "
@@ -691,6 +701,15 @@ class StatusWindow:
         self._update_dismissed = None   # the latest_version the user dismissed
         self._update_checked_at = None  # v3-33 (F14): when a check finished here
         self._visible = False
+        # v3-34 (F4): the "More options" disclosure's state lives on the
+        # window, not on the card, so a structural rebuild keeps it (the gate 1
+        # note: only the destroyed widget references are nulled there).
+        self.more_open = False
+        self.more_frame = None
+        self.more_options_button = None
+        self.more_summary_label = None
+        # v3-34 (F23): the root accelerators installed while the window lives.
+        self._accelerator_bindings = []
         self._listening = False
         self._state = STATE_PAUSED
         self._minimised = False         # <Unmap> with wm_state() == "iconic"
@@ -745,6 +764,8 @@ class StatusWindow:
         except tkinter.TclError:
             pass                        # an icon is cosmetic, never fatal
         self._set_titlebar_colour(self.current_theme)
+        # v3-34 (F5): ONE focus-ring dispatcher for the whole window.
+        self.focus_rings = widgets.FocusRings(self.root)
         self._build()
         # v3-05: a minimise must stop the header animation at once. Tk's
         # <Map>/<Unmap> fire for CHILD widgets too (the root is in every child's
@@ -752,6 +773,15 @@ class StatusWindow:
         self.root.bind("<Map>", self._on_root_map, add="+")
         self.root.bind("<Unmap>", self._on_root_unmap, add="+")
         self.root.withdraw()
+        # v3-34 (F23): the window's keyboard accelerators; each handler acts only
+        # while `_visible`. The body's <Destroy> takes them off a shared root
+        # when a discarded window (tests) never calls close().
+        self._bind_window_keys()
+        # MEASURED: CTkFrame.bind forwards to the internal `_canvas`
+        # (ctk_frame.py:185-190), so the body's own <Destroy> is bound through
+        # the tkinter base -- otherwise the discarded test window's root
+        # bindings would survive on a shared root.
+        tkinter.Frame.bind(self.body, "<Destroy>", self._on_body_destroy)
         controller.subscribe(self.on_state_changed)
 
     # ---- read-only view (used by the tests too) ---------------------------
@@ -936,6 +966,8 @@ class StatusWindow:
         self._running = False
         self.refreshing = False          # a refresh in flight will never report back
         self._unbind_recorder()          # a stale root KeyPress binding is fatal
+        self._unbind_window_keys()       # v3-34: so are stale accelerators
+        self.focus_rings.unbind()
         self.pause_recording = False
         self._unbind_pause_recorder()
         self._forget_recent_appearance()
@@ -974,6 +1006,9 @@ class StatusWindow:
         self._build_editor(self.commands_tab)
         self._build_settings(self.settings_tab)
         self._show_frame(ACTIVITY_TAB)
+        # v3-34 (F5): every CTk control the build created becomes Tab-reachable
+        # and gets its focus ring (a rebuilt subtree re-runs this).
+        self.focus_rings.register_tree(self.root)
         # Settle the layout ONCE, here: the v2 tree is bigger, and a later widget
         # configure (e.g. the picker's state during Refresh) would otherwise pay
         # the whole pending geometry pass inside a Tk callback (measured: 88 ms).
@@ -1037,6 +1072,9 @@ class StatusWindow:
             unselected_hover_color=ui_theme.SURFACE_2,
             text_color=ui_theme.MUTED)
         self.tabs.grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 4))
+        # v3-34 (F5): `configure(values=...)` rebuilds every segment, so the
+        # segmented button re-applies the ring itself (widgets.py).
+        self.tabs.focus_rings = self.focus_rings
         self.tabs.set(ACTIVITY_TAB)
 
     def _build_status(self, tab):
@@ -1349,8 +1387,10 @@ class StatusWindow:
 
         # ---- Microphone --------------------------------------------------
         microphone = self._settings_card(scroller, 0, "MICROPHONE")
+        mic_menu_carrier = self._focus_carrier(microphone)
+        mic_menu_carrier.grid(row=1, column=0, sticky="ew", padx=(14, 6))
         self.mic_menu = ctk.CTkOptionMenu(
-            microphone, values=[MIC_DEFAULT], dynamic_resizing=False,
+            mic_menu_carrier, values=[MIC_DEFAULT], dynamic_resizing=False,
             command=self._on_mic_selected,
             font=ui_theme.font(ui_theme.FONT_SUB),
             corner_radius=ui_theme.RADIUS_S,
@@ -1359,7 +1399,8 @@ class StatusWindow:
             dropdown_fg_color=ui_theme.SURFACE_2,
             dropdown_hover_color=ui_theme.SURFACE_3,
             dropdown_text_color=ui_theme.TEXT)
-        self.mic_menu.grid(row=1, column=0, sticky="ew", padx=(14, 6))
+        self.mic_menu.grid(row=0, column=0, sticky="ew")
+        self.focus_rings.register(self.mic_menu, carrier=mic_menu_carrier)
         # The design's .icon-btn: the refresh arrow, icon-only (no label).
         self.mic_refresh_button = ctk.CTkButton(
             microphone, text="\u21bb", width=28, height=28,
@@ -1460,6 +1501,7 @@ class StatusWindow:
         self.theme_selector.grid(row=0, column=1, sticky="e", padx=(12, 0))
         self.theme_selector.set(THEME_LABELS.get(self.current_theme,
                                                  THEME_LABELS[settings.DEFAULT_THEME]))
+        self.theme_selector.focus_rings = self.focus_rings
         self.theme_notice_label = ctk.CTkLabel(
             general, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
@@ -1487,6 +1529,10 @@ class StatusWindow:
         # labels go straight into the field, inset on every side.
         self.pause_recorder_body = self.pause_recorder_field
         self._bind_pause_recorder_clicks(self.pause_recorder_field)
+        # v3-34 (F5): the recorder is a control: Tab reaches it and Space/Enter
+        # arms it, exactly like a click.
+        self.focus_rings.register(self.pause_recorder_field)
+        self._bind_recorder_arm_keys(self.pause_recorder_field, pause=True)
         self.pause_recorder_field.bind(
             "<FocusOut>", self._on_pause_recorder_focus_out)
         self.pause_hotkey_entry = ctk.CTkEntry(
@@ -1850,6 +1896,9 @@ class StatusWindow:
         values[1] = label
         self.tabs.configure(values=values)
         self.tabs.set(self._tab_label(self.current_tab))
+        # v3-34 (F5): `configure(values=...)` re-created every segment, so their
+        # focus rings and Tab reachability are applied again.
+        self.focus_rings.register_tree(self.tabs)
 
     def _paint_editor(self):
         """Repaint the rows, the picker and the form from the loaded settings."""
@@ -2065,6 +2114,11 @@ class StatusWindow:
         self.editor_rows = []                  # drop the old widgets FIRST
         self._clear(self.editor_list)          # so their fonts die in _clear
         self.form_frame = None
+        # v3-34 (F4): only the destroyed widgets are dropped here; `more_open`
+        # is the user's choice and survives a structural rebuild (gate 1 note 2).
+        self.more_frame = None
+        self.more_options_button = None
+        self.more_summary_label = None
         self.recorder_body = None
         self.recorder_placeholder = None
         self.recorder_hint_label = None
@@ -2115,6 +2169,8 @@ class StatusWindow:
         self._paint_editor_notice()
         if self.form_open:
             self._update_form()
+        # v3-34 (F5): the rebuilt cards' buttons and switches take focus too.
+        self.focus_rings.register_tree(self.editor_list)
 
     def _build_command_card(self, parent, row, index, command, broken, last_one):
         """One design .cmd card: quoted phrase, keycap meta, Edit/Delete."""
@@ -2402,15 +2458,19 @@ class StatusWindow:
         ctk.CTkLabel(action_head, text=ACTION_TYPE_FIELD_LABEL, anchor="w",
                      font=ui_theme.font(12),
                      text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w")
+        action_type_carrier = self._focus_carrier(action_head)
+        action_type_carrier.grid(row=0, column=1, sticky="e")
         self.action_type_menu = ctk.CTkOptionMenu(
-            action_head, values=list(ACTION_TYPE_CHOICES), width=130, height=28,
-            variable=self.action_type_var,
+            action_type_carrier, values=list(ACTION_TYPE_CHOICES), width=130,
+            height=28, variable=self.action_type_var,
             fg_color=ui_theme.SURFACE_2, button_color=ui_theme.SURFACE_3,
             button_hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
             dropdown_fg_color=ui_theme.SURFACE_2,
             dropdown_hover_color=ui_theme.SURFACE_3,
             dropdown_text_color=ui_theme.TEXT, font=ui_theme.font(11))
-        self.action_type_menu.grid(row=0, column=1, sticky="e")
+        self.action_type_menu.grid(row=0, column=0, sticky="e")
+        self.focus_rings.register(self.action_type_menu,
+                                  carrier=action_type_carrier)
 
         self.hotkey_panel = ctk.CTkFrame(card, fg_color="transparent")
         self.hotkey_panel.grid(row=5, column=0, sticky="ew")
@@ -2473,16 +2533,18 @@ class StatusWindow:
                      font=ui_theme.font(12),
                      text_color=ui_theme.MUTED).grid(row=0, column=0, sticky="w",
                                                      padx=14, pady=(10, 0))
+        media_carrier = self._focus_carrier(media_panel)
+        media_carrier.grid(row=1, column=0, sticky="w", padx=14, pady=(4, 0))
         self.media_key_menu = ctk.CTkOptionMenu(
-            media_panel, values=list(MEDIA_CHOICES), width=160, height=30,
+            media_carrier, values=list(MEDIA_CHOICES), width=160, height=30,
             variable=self.media_key_var,
             fg_color=ui_theme.SURFACE_2, button_color=ui_theme.SURFACE_3,
             button_hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
             dropdown_fg_color=ui_theme.SURFACE_2,
             dropdown_hover_color=ui_theme.SURFACE_3,
             dropdown_text_color=ui_theme.TEXT, font=ui_theme.font(11))
-        self.media_key_menu.grid(row=1, column=0, sticky="w", padx=14,
-                                 pady=(4, 0))
+        self.media_key_menu.grid(row=0, column=0, sticky="w")
+        self.focus_rings.register(self.media_key_menu, carrier=media_carrier)
         self.action_panels[actions.ACTION_MEDIA] = media_panel
 
         type_panel = ctk.CTkFrame(card, fg_color="transparent")
@@ -2550,8 +2612,28 @@ class StatusWindow:
 
         self.action_problem_label = self._form_message_label(card, 10)
 
-        confidence_head = ctk.CTkFrame(card, fg_color="transparent")
-        confidence_head.grid(row=11, column=0, sticky="ew", padx=14,
+        # v3-34 (F4): the "More options" disclosure. A first command needs only
+        # a phrase and an action, so the 19 advanced fields live in ONE container
+        # that starts grid_remove()d (L64): a fresh editor is short, and Tab skips
+        # the hidden fields for free (tk8.6/focus.tcl:143 walks viewable widgets
+        # only). Its state is the window's `more_open`, so a structural rebuild
+        # ("Type it instead") keeps whatever the user chose.
+        self.more_options_button = self._link_button(
+            card, MORE_OPTIONS_CLOSED, self._toggle_more_options)
+        self.more_options_button.grid(row=11, column=0, sticky="w", padx=14,
+                                      pady=(8, 0))
+        self.more_summary_label = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=380,
+            font=ui_theme.font(11), text_color=ui_theme.MUTED)
+        self.more_summary_label.grid(row=12, column=0, sticky="ew", padx=14,
+                                     pady=(2, 0))
+        self.more_frame = ctk.CTkFrame(card, fg_color="transparent")
+        self.more_frame.grid(row=13, column=0, sticky="ew")
+        self.more_frame.grid_columnconfigure(0, weight=1)
+        more = self.more_frame
+
+        confidence_head = ctk.CTkFrame(more, fg_color="transparent")
+        confidence_head.grid(row=0, column=0, sticky="ew", padx=14,
                              pady=(10, 0))
         confidence_head.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(confidence_head, text="Minimum confidence", anchor="w",
@@ -2563,27 +2645,27 @@ class StatusWindow:
             font=ui_theme.font(12, "bold"), text_color=ui_theme.TEXT)
         self.confidence_value_label.grid(row=0, column=1, sticky="e")
         self.confidence_slider = ctk.CTkSlider(
-            card, from_=50, to=100, number_of_steps=50, height=16,
+            more, from_=50, to=100, number_of_steps=50, height=16,
             variable=self.confidence_pct_var,
             fg_color=ui_theme.SURFACE_3, progress_color=ui_theme.ACCENT,
             button_color=ui_theme.ACCENT,
             button_hover_color=ui_theme.ACCENT_2)
-        self.confidence_slider.grid(row=12, column=0, sticky="ew", padx=14,
+        self.confidence_slider.grid(row=1, column=0, sticky="ew", padx=14,
                                     pady=(4, 0))
-        self.confidence_problem_label = self._form_message_label(card, 13)
+        self.confidence_problem_label = self._form_message_label(more, 2)
         self.confidence_notice_label = ctk.CTkLabel(
-            card, text="", anchor="w", justify="left", wraplength=380,
+            more, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(11), text_color=ui_theme.WARN_TEXT)
-        self.confidence_notice_label.grid(row=14, column=0, sticky="ew",
+        self.confidence_notice_label.grid(row=3, column=0, sticky="ew",
                                           padx=14, pady=(4, 0))
         self.confidence_notice_label.grid_remove()
 
-        ctk.CTkLabel(card, text="Cooldown", anchor="w",
+        ctk.CTkLabel(more, text="Cooldown", anchor="w",
                      font=ui_theme.font(12),
                      text_color=ui_theme.MUTED).grid(
-            row=15, column=0, sticky="w", padx=14, pady=(10, 0))
-        stepper = ctk.CTkFrame(card, fg_color="transparent")
-        stepper.grid(row=16, column=0, sticky="w", padx=14, pady=(4, 0))
+            row=4, column=0, sticky="w", padx=14, pady=(10, 0))
+        stepper = ctk.CTkFrame(more, fg_color="transparent")
+        stepper.grid(row=5, column=0, sticky="w", padx=14, pady=(4, 0))
         self.cooldown_minus_button = ctk.CTkButton(
             stepper, text="\u2212", width=30, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -2604,13 +2686,13 @@ class StatusWindow:
             font=ui_theme.font(14),
             command=lambda: self.step_cooldown(COOLDOWN_STEP))
         self.cooldown_plus_button.grid(row=0, column=2)
-        self.cooldown_problem_label = self._form_message_label(card, 17)
+        self.cooldown_problem_label = self._form_message_label(more, 6)
 
         # v3-11: the optional foreground app filter, between Cooldown and the
         # buttons: a comma-separated entry plus an inline running-app picker
         # (never a native popup menu: that posts a visible OS menu).
-        apps_head = ctk.CTkFrame(card, fg_color="transparent")
-        apps_head.grid(row=18, column=0, sticky="ew", padx=14, pady=(10, 0))
+        apps_head = ctk.CTkFrame(more, fg_color="transparent")
+        apps_head.grid(row=7, column=0, sticky="ew", padx=14, pady=(10, 0))
         apps_head.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(apps_head, text=APPS_FIELD_LABEL, anchor="w",
                      font=ui_theme.font(12),
@@ -2623,53 +2705,53 @@ class StatusWindow:
             font=ui_theme.font(11), command=self.pick_app_clicked)
         self.pick_app_button.grid(row=0, column=1, sticky="e")
         self.apps_entry = ctk.CTkEntry(
-            card, textvariable=self.apps_var, height=34,
+            more, textvariable=self.apps_var, height=34,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
-        self.apps_entry.grid(row=19, column=0, sticky="ew", padx=14,
+        self.apps_entry.grid(row=8, column=0, sticky="ew", padx=14,
                              pady=(4, 0))
         # The picker panel: one button per running app, hidden until asked for.
         self.app_picker_frame = ctk.CTkFrame(
-            card, fg_color=ui_theme.SURFACE_2, corner_radius=ui_theme.RADIUS_S,
+            more, fg_color=ui_theme.SURFACE_2, corner_radius=ui_theme.RADIUS_S,
             border_width=1, border_color=ui_theme.BORDER)
-        self.app_picker_frame.grid(row=20, column=0, sticky="ew", padx=14,
+        self.app_picker_frame.grid(row=9, column=0, sticky="ew", padx=14,
                                    pady=(4, 0))
         self.app_picker_frame.grid_columnconfigure(0, weight=1)
         self.app_picker_frame.grid_remove()
         self.app_picker_buttons = []
         self.app_picker_notice_label = ctk.CTkLabel(
-            card, text="", anchor="w", justify="left", wraplength=380,
+            more, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(11), text_color=ui_theme.MUTED)
-        self.app_picker_notice_label.grid(row=21, column=0, sticky="ew",
+        self.app_picker_notice_label.grid(row=10, column=0, sticky="ew",
                                           padx=14, pady=(4, 0))
         self.app_picker_notice_label.grid_remove()
-        self.apps_problem_label = self._form_message_label(card, 22)
+        self.apps_problem_label = self._form_message_label(more, 11)
 
         # v3-21: the optional extra trigger phrases, comma-separated.
-        ctk.CTkLabel(card, text=ALIASES_FIELD_LABEL, anchor="w",
+        ctk.CTkLabel(more, text=ALIASES_FIELD_LABEL, anchor="w",
                      font=ui_theme.font(12),
                      text_color=ui_theme.MUTED).grid(
-            row=23, column=0, sticky="w", padx=14, pady=(10, 0))
+            row=12, column=0, sticky="w", padx=14, pady=(10, 0))
         self.aliases_entry = ctk.CTkEntry(
-            card, textvariable=self.aliases_var, height=34,
+            more, textvariable=self.aliases_var, height=34,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
-        self.aliases_entry.grid(row=24, column=0, sticky="ew", padx=14,
+        self.aliases_entry.grid(row=13, column=0, sticky="ew", padx=14,
                                 pady=(4, 0))
-        self.aliases_problem_label = self._form_message_label(card, 25)
+        self.aliases_problem_label = self._form_message_label(more, 14)
 
         # v3-20's per-command automatic re-fire; the delay row is shown/hidden
         # with grid_remove()/grid() (L64), never by rebuilding this card.
         self.refire_checkbox = ctk.CTkCheckBox(
-            card, text=REFIRE_FIELD_LABEL, variable=self.refire_on_silence_var,
+            more, text=REFIRE_FIELD_LABEL, variable=self.refire_on_silence_var,
             onvalue=True, offvalue=False, font=ui_theme.font(12),
             text_color=ui_theme.TEXT, fg_color=ui_theme.ACCENT,
             hover_color=ui_theme.ACCENT_2, border_color=ui_theme.BORDER,
             corner_radius=4, checkbox_width=18, checkbox_height=18)
-        self.refire_checkbox.grid(row=26, column=0, sticky="w", padx=14,
+        self.refire_checkbox.grid(row=15, column=0, sticky="w", padx=14,
                                   pady=(10, 0))
-        self.silence_delay_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.silence_delay_row.grid(row=27, column=0, sticky="ew", padx=14,
+        self.silence_delay_row = ctk.CTkFrame(more, fg_color="transparent")
+        self.silence_delay_row.grid(row=16, column=0, sticky="ew", padx=14,
                                     pady=(4, 0))
         ctk.CTkLabel(self.silence_delay_row, text=SILENCE_DELAY_LABEL,
                      anchor="w", font=ui_theme.font(12),
@@ -2681,11 +2763,11 @@ class StatusWindow:
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
         self.silence_delay_entry.grid(row=0, column=1, sticky="w", padx=(8, 0))
-        self.refire_problem_label = self._form_message_label(card, 28)
-        self.silence_delay_problem_label = self._form_message_label(card, 29)
+        self.refire_problem_label = self._form_message_label(more, 17)
+        self.silence_delay_problem_label = self._form_message_label(more, 18)
 
         buttons = ctk.CTkFrame(card, fg_color="transparent")
-        buttons.grid(row=30, column=0, sticky="e", padx=14, pady=(10, 12))
+        buttons.grid(row=14, column=0, sticky="e", padx=14, pady=(10, 12))
         self.form_cancel_button = ctk.CTkButton(
             buttons, text="Cancel", width=80, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -2702,7 +2784,7 @@ class StatusWindow:
         self.form_message_label = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=380,
             text_color=WARNING)
-        self.form_message_label.grid(row=31, column=0, sticky="ew", padx=14,
+        self.form_message_label.grid(row=15, column=0, sticky="ew", padx=14,
                                      pady=(0, 10))
         self.form_message_label.grid_remove()          # v3-33: empty = no row
         if self.hotkey_mode == "type":
@@ -2716,6 +2798,19 @@ class StatusWindow:
         self._paint_action_panel()
         self._paint_silence_delay()
         self._refresh_recorder_ui()
+        # v3-34 (F5/F23): Tab reaches the recorder, Space/Enter arms it like a
+        # click, and Enter in a text entry saves.
+        self.focus_rings.register(self.recorder_field)
+        self._bind_recorder_arm_keys(self.recorder_field)
+        for entry in (self.phrase_entry, self.hotkey_entry,
+                      self.action_text_entry, self.action_path_entry,
+                      self.action_args_entry, self.action_url_entry,
+                      self.cooldown_entry, self.apps_entry, self.aliases_entry,
+                      self.silence_delay_entry):
+            for sequence in ("<Return>", "<KP_Enter>"):
+                entry.bind(sequence, self._on_form_enter)
+        self.focus_rings.register_tree(card)
+        self._paint_more_options()
 
     def _paint_silence_delay(self):
         """Show the delay row only while re-fire is on; never rebuild (L64)."""
@@ -2731,6 +2826,102 @@ class StatusWindow:
                     and self.silence_delay_problem_label.winfo_exists()):
                 self._notice(self.silence_delay_problem_label, "",
                              ui_theme.FAINT)
+
+    # ---- the "More options" disclosure (v3-34, F4) ------------------------
+    def _hidden_fields_changed(self):
+        """Is a hidden field away from its default? Then the section opens.
+
+        Defaults: confidence 0.9, cooldown 3, apps and aliases empty, re-fire
+        off, silence delay 2. Read from the FORM's variables (not from a label:
+        every hidden message line carries help text even when the value is
+        valid), so a typed or stored value opens the section at once.
+        """
+        self._assert_main_thread()
+        try:
+            confidence = float(self.confidence_var.get())
+        except (tkinter.TclError, ValueError):
+            confidence = MORE_DEFAULT_CONFIDENCE
+        return (abs(confidence - MORE_DEFAULT_CONFIDENCE) > 1e-9
+                or self.cooldown_var.get().strip() != MORE_DEFAULT_COOLDOWN
+                or self.silence_delay_var.get().strip()
+                != MORE_DEFAULT_SILENCE_DELAY
+                or bool(self.apps_var.get().strip())
+                or bool(self.aliases_var.get().strip())
+                or bool(self.refire_on_silence_var.get()))
+
+    def _more_summary_text(self):
+        """The closed section's one line: "· fires at 90%+ · 3 s cooldown · any app"."""
+        self._assert_main_thread()
+        try:
+            percent = round(float(self.confidence_var.get()) * 100)
+        except (tkinter.TclError, ValueError):
+            percent = round(MORE_DEFAULT_CONFIDENCE * 100)
+        cooldown = self.cooldown_var.get().strip() or MORE_DEFAULT_COOLDOWN
+        apps = self._parsed_apps()
+        return MORE_SUMMARY.format(
+            percent=percent, cooldown=cooldown,
+            apps=", ".join(apps) if apps else MORE_ANY_APP)
+
+    def _paint_more_options(self):
+        """Show the advanced fields or the summary line; never rebuild (L64)."""
+        self._assert_main_thread()
+        frame = self.more_frame
+        if frame is None or not frame.winfo_exists():
+            return
+        button = self.more_options_button
+        if button is not None and button.winfo_exists():
+            text = MORE_OPTIONS_OPEN if self.more_open else MORE_OPTIONS_CLOSED
+            if button.cget("text") != text:
+                button.configure(text=text)
+        if self.more_open:
+            frame.grid()
+        else:
+            frame.grid_remove()
+        summary = self.more_summary_label
+        if summary is not None and summary.winfo_exists():
+            # The summary stands in for the values only while they ARE hidden.
+            self._notice(summary,
+                         "" if self.more_open else self._more_summary_text())
+
+    def _focus_is_inside_more(self):
+        """Does the keyboard focus sit in the section that is about to hide?"""
+        self._assert_main_thread()
+        frame = self.more_frame
+        if frame is None or not frame.winfo_exists():
+            return False
+        try:
+            focused = self.root.focus_get()
+        except (KeyError, tkinter.TclError):
+            return False
+        if focused is None:
+            return False
+        path = str(focused)
+        return path == str(frame) or path.startswith(str(frame) + ".")
+
+    def _focus_more_options_button(self):
+        """Move the focus (and its ring) onto the visible disclosure button."""
+        self._assert_main_thread()
+        button = self.more_options_button
+        target = widgets.focus_target(button) if button is not None else None
+        try:
+            if target is not None and target.winfo_exists():
+                target.focus_set()
+        except tkinter.TclError:
+            pass
+
+    def _toggle_more_options(self):
+        """The disclosure's click: flip the section; no typed value is lost."""
+        self._assert_main_thread()
+        if not self.form_open:
+            return
+        self.more_open = not self.more_open
+        if not self.more_open and self._focus_is_inside_more():
+            # MEASURED: Tk keeps the focus on a widget whose parent is
+            # `grid_remove`d, so after the collapse every keystroke would land in
+            # a field the user cannot see. Move the keyboard (and its ring) onto
+            # the control that hid it. (v3-34 audit r2, F4/F5)
+            self._focus_more_options_button()
+        self._paint_more_options()
 
     def _refire_changed(self, *args):
         """The re-fire checkbox changed: show/hide the delay and re-validate."""
@@ -3054,8 +3245,9 @@ class StatusWindow:
         self._set_field_message(
             self.confidence_problem_label, confidence_problem, "min_confidence",
             help_text=CONFIDENCE_HELP)
+        apps_problem = " ".join(by_field["apps"])
         self._set_field_message(
-            self.apps_problem_label, " ".join(by_field["apps"]), "apps",
+            self.apps_problem_label, apps_problem, "apps",
             help_text=APPS_HELP)
         # v3-21: aliases (validation then vocabulary) and the silence re-fire
         # settings. A stored problem shows at once when editing (gate 1 note 3).
@@ -3105,6 +3297,15 @@ class StatusWindow:
         self.form_message_label.configure(text=self.apply_message)
         self._update_visible(self.form_message_label,
                              bool(self.apply_message))
+        # v3-34 (F4): a problem inside the hidden section opens it at once, and
+        # the closed summary follows every typed value. A section the user
+        # opened is never closed here.
+        hidden_problem = bool(confidence_problem or cooldown_problem
+                              or apps_problem or alias_full or refire_problem
+                              or delay_problem or note)
+        if hidden_problem:
+            self.more_open = True
+        self._paint_more_options()
 
     def _field_changed(self, field):
         """A field changed (trace): mark it touched and re-validate now."""
@@ -3158,6 +3359,9 @@ class StatusWindow:
         self.action_test_message = ""
         self.recording = False
         self._unbind_recorder()
+        # v3-34 (F4): a first command shows phrase + action only; a stored
+        # command whose advanced values differ from the defaults opens them.
+        self.more_open = self._hidden_fields_changed()
         self._paint_editor()
         self.check_model()
 
@@ -3166,6 +3370,7 @@ class StatusWindow:
         self.recording = False
         self._unbind_recorder()
         self.form_open = False
+        self.more_open = False
         self.editing_index = None
         self._stored_confidence = None
         self._stored_silence_delay = None
@@ -3366,7 +3571,8 @@ class StatusWindow:
                        self.pick_app_button, self.action_type_menu,
                        self.media_key_menu, self.action_text_entry,
                        self.action_path_entry, self.action_browse_button,
-                       self.action_args_entry, self.action_url_entry):
+                       self.action_args_entry, self.action_url_entry,
+                       self.aliases_entry, self.silence_delay_entry):
             if widget is not None and widget.winfo_exists():
                 widget.configure(state=state)
 
@@ -3380,6 +3586,10 @@ class StatusWindow:
         # keeps focus on the recorder until the real key arrives.
         self._recorder_release_binding = self.root.bind(
             "<KeyRelease>", self._on_recorder_release, add="+")
+        # v3-34 (F23): a root accelerator would shadow the recorder's own root
+        # <KeyPress> capture for that key, so Ctrl+N/Esc/Ctrl+1-3 leave while a
+        # recorder is armed (it must be able to record Ctrl+N as a hotkey).
+        self._unbind_window_keys()
 
     def _unbind_recorder(self):
         """Remove the window's key bindings; safe on every exit path."""
@@ -3394,6 +3604,8 @@ class StatusWindow:
             except tkinter.TclError:
                 pass
             setattr(self, attr, None)
+        if not self.recording and not self.pause_recording:
+            self._bind_window_keys()
 
     def _stop_recording(self):
         if (not self.recording and self._recorder_binding is None
@@ -3515,6 +3727,161 @@ class StatusWindow:
         self.hotkey_mode = "record"
         self._paint_editor()
 
+    # ---- the focus rings' carriers (v3-34, F5) --------------------------
+    def _focus_carrier(self, parent):
+        """A carrier frame that draws the focus ring of a control CTk cannot ring.
+
+        MEASURED (customtkinter 6.0.0): CTkOptionMenu and CTkSegmentedButton
+        reject `border_color` with a ValueError, so their 2 px ACCENT ring is
+        drawn on the frame that encloses them. The carrier is ALWAYS 2 px wide,
+        in the card's own SURFACE colour, so focusing never shifts the layout;
+        widgets.FocusRings turns it ACCENT on keyboard focus.
+        """
+        self._assert_main_thread()
+        return ctk.CTkFrame(parent, fg_color="transparent",
+                            border_width=widgets.FOCUS_RING_WIDTH,
+                            border_color=ui_theme.SURFACE)
+
+    def _bind_recorder_arm_keys(self, widget, pause=False):
+        """Space/Enter on a focused recorder arms it, exactly like a click (F5).
+
+        The binding is on the recorder frame's OWN tag (a CTkFrame is a
+        tkinter.Frame, ctk_frame.py:23), so it only arms the recorder that holds
+        the focus. While a recorder is ALREADY armed the handler returns None:
+        the key continues to the root <KeyPress> capture, so Space/Enter stay
+        recordable as hotkeys. It is the same `start_recording` code path as a
+        click, so the Alt/F10 focus guard is unchanged.
+        """
+        self._assert_main_thread()
+        start = self.start_pause_recording if pause else self.start_recording
+        for sequence in ("<space>", "<Return>", "<KP_Enter>"):
+            # MEASURED: CTkFrame.bind forwards to its `_canvas`
+            # (ctk_frame.py:185-190), so the key must be bound on the frame's OWN
+            # tag -- the widget that holds the focus -- via the tkinter base.
+            tkinter.Frame.bind(
+                widget, sequence,
+                lambda event, start=start: self._on_recorder_arm_key(event,
+                                                                    start))
+
+    def _on_recorder_arm_key(self, event=None, start=None):
+        """Space/Enter on an idle recorder: arm it, and swallow that key."""
+        self._assert_main_thread()
+        if self.recording or self.pause_recording:
+            return None                  # the armed recorder owns this key
+        try:
+            state = int(getattr(event, "state", 0) or 0)
+        except (TypeError, ValueError):
+            state = 0
+        if state & (widgets.MOD_CTRL | widgets.MOD_ALT):
+            return None                  # a Ctrl/Alt chord belongs to the window
+        start()
+        return "break"                   # the arming key is never the hotkey
+
+    # ---- the window's keyboard accelerators (v3-34, F23) ----------------
+    def _window_key_allowed(self):
+        """The accelerators act on a visible window with no recorder armed."""
+        return (self._visible and not self._closed and not self.recording
+                and not self.pause_recording)
+
+    def _bind_window_keys(self):
+        """Esc / Ctrl+N / Ctrl+1-3 on the root, live only while visible (F23).
+
+        MEASURED on a mapped root: Tk resolves keyboard bindings per bindtag and
+        runs only the most specific sequence, so a root <Control-Key-n> binding
+        makes the recorder's root <KeyPress> capture never fire for that key.
+        A recorder therefore unbinds these accelerators while it is armed
+        (`_bind_recorder`) and they come back when it is disarmed.
+        """
+        self._assert_main_thread()
+        if self._closed or self._accelerator_bindings:
+            return
+        pairs = (("<Escape>", self._on_window_escape),
+                 ("<Control-n>", self._on_window_new_command),
+                 ("<Control-N>", self._on_window_new_command))
+        for sequence, handler in pairs:
+            self._add_window_key(sequence, handler)
+        for index, name in enumerate((ACTIVITY_TAB, COMMANDS_TAB,
+                                      SETTINGS_TAB), start=1):
+            self._add_window_key(
+                f"<Control-Key-{index}>",
+                lambda event, name=name: self._on_window_tab(name, event))
+
+    def _add_window_key(self, sequence, handler):
+        """Bind one accelerator on the root; remember it for the unbind."""
+        self._assert_main_thread()
+        try:
+            binding = self.root.bind(sequence, handler, add="+")
+        except tkinter.TclError:
+            return
+        self._accelerator_bindings.append((sequence, binding))
+
+    def _unbind_window_keys(self):
+        """Remove this window's accelerators (a recorder or a destroyed body)."""
+        self._assert_main_thread()
+        bindings = self._accelerator_bindings
+        self._accelerator_bindings = []
+        for sequence, binding in bindings:
+            if not binding:
+                continue
+            try:
+                self.root.unbind(sequence, binding)
+            except tkinter.TclError:
+                pass
+
+    def _on_body_destroy(self, event=None):
+        """The body went away (close() or a discarded test window): unbind.
+
+        tests/app_helpers.discard_window destroys the root's children WITHOUT
+        close(), so a left-over <Control-Key-n>/<Escape> on a SHARED root would
+        shadow the next window's recorder <KeyPress> capture.
+        """
+        if event is not None and event.widget is not self.body:
+            return None
+        self._unbind_window_keys()
+        self.focus_rings.unbind()
+        return None
+
+    def _on_window_escape(self, event=None):
+        """Esc cancels the open editor (an armed recorder eats it itself)."""
+        self._assert_main_thread()
+        if not self._window_key_allowed() or not self.form_open:
+            return None
+        self.form_cancel_clicked()
+        return "break"
+
+    def _on_window_new_command(self, event=None):
+        """Ctrl+N: the Commands tab and a new editor (Add's own guards)."""
+        self._assert_main_thread()
+        if not self._window_key_allowed():
+            return None
+        self.show_commands_tab()
+        # add_command_clicked's `form_open` guard stands: an editor that is
+        # already open is SHOWN, never silently discarded with unsaved edits.
+        self.add_command_clicked()
+        return "break"
+
+    def _on_window_tab(self, name, event=None):
+        """Ctrl+1/2/3: Activity / Commands / Settings, as the rail's click does."""
+        self._assert_main_thread()
+        if not self._window_key_allowed():
+            return None
+        self.tabs.set(self._tab_label(name))
+        self._on_tab_changed(name)
+        return "break"
+
+    def _on_form_enter(self, event=None):
+        """Enter in an editor text entry saves, when Save is enabled (F23)."""
+        self._assert_main_thread()
+        if not self._window_key_allowed() or not self.form_open:
+            return None
+        button = self.form_save_button
+        if button is None or not button.winfo_exists():
+            return None
+        if button.cget("state") != "normal":
+            return "break"               # never a stray newline or a bell
+        self.form_save_clicked()
+        return "break"
+
     # ---- the pause hotkey recorder (v3-14, Settings -> General) -----------
     def _bind_pause_recorder_clicks(self, widget):
         """Make the pause recorder field and everything in it start recording."""
@@ -3555,6 +3922,8 @@ class StatusWindow:
         # v3-17: swallow the release too (see _bind_recorder).
         self._pause_recorder_release_binding = self.root.bind(
             "<KeyRelease>", self._on_pause_recorder_release, add="+")
+        # v3-34 (F23): see _bind_recorder -- an armed recorder owns every key.
+        self._unbind_window_keys()
 
     def _unbind_pause_recorder(self):
         """Remove the window's key bindings; safe on every exit path."""
@@ -3570,6 +3939,8 @@ class StatusWindow:
             except tkinter.TclError:
                 pass
             setattr(self, attr, None)
+        if not self.recording and not self.pause_recording:
+            self._bind_window_keys()
 
     def _cancel_pause_focus_job(self):
         """Cancel a pending FocusOut re-check (it runs on a disarmed recorder)."""
@@ -3806,6 +4177,8 @@ class StatusWindow:
             button.grid(row=row, column=0, sticky="ew", padx=6, pady=2)
             self.app_picker_buttons.append(button)
         self.app_picker_frame.grid()
+        # v3-34 (F5): the freshly built choices take focus too.
+        self.focus_rings.register_tree(self.app_picker_frame)
 
     def pick_app(self, name):
         """Append one running app to the field; duplicates skip (case-insensitive)."""
@@ -4527,6 +4900,8 @@ class StatusWindow:
         self.banners_frame.grid()
         for row, spec in enumerate(specs):
             self.banners.append(self._build_banner(spec, row))
+        # v3-34 (F5): a banner's Try again/Update button takes focus too.
+        self.focus_rings.register_tree(self.banners_frame)
 
     def _banner_specs(self, snapshot):
         """What the Activity tab must warn about, from the controller's state."""

@@ -12,6 +12,7 @@ become `F1`-`F12`; anything else is shown as written.
 """
 
 import sys
+import tkinter
 
 import customtkinter as ctk
 from customtkinter.windows.widgets.core_rendering import CTkCanvas, DrawEngine
@@ -415,7 +416,17 @@ class SelectedTextSegmented(ctk.CTkSegmentedButton):
 
     def __init__(self, *args, **kwargs):
         self._bold_font = None
+        # v3-34 (F5): the window's focus rings, so a rebuilt segment keeps its
+        # Tab reachability and its focus ring.
+        self.focus_rings = None
         super().__init__(*args, **kwargs)
+
+    def _create_button(self, index: int, value: str):
+        """One segment; `configure(values=...)` rebuilds every one of them."""
+        button = super()._create_button(index, value)
+        if self.focus_rings is not None:
+            self.focus_rings.register(button)
+        return button
 
     def _selected_font(self):
         """The selected segment's font: the widget's own, in bold."""
@@ -524,3 +535,159 @@ class ScrollFrame(ctk.CTkScrollableFrame):
                 canvas.update_idletasks()
         elif canvas.yview() != (0.0, 1.0):
             self._scroll_command("scroll", step, "units")
+
+
+# ---- keyboard focus (v3-34, F5): a 2 px ACCENT ring on every control ------
+FOCUS_RING_WIDTH = 2          # the item's 2 px focus indicator
+
+# The CTk controls a Tab pass must reach. A CTkSegmentedButton is a FRAME whose
+# segments are CTkButtons (ctk_segmented_button.py:176), so the tree walk finds
+# them; a recorder field is a CTkFrame and is registered explicitly.
+FOCUSABLE_TYPES = (ctk.CTkButton, ctk.CTkEntry, ctk.CTkCheckBox, ctk.CTkSlider,
+                   ctk.CTkSwitch, ctk.CTkOptionMenu)
+
+
+def focus_target(widget):
+    """The inner Tk widget Tab must reach to focus one CTk control, or None.
+
+    MEASURED (customtkinter 6.0.0): `tk::FocusOK` returns 0 the moment a
+    widget's `-takefocus` is 0, BEFORE any binding check
+    (tcl/tk8.6/focus.tcl:129-136), and every CTk control leaves `-takefocus 0`
+    on its outer frame, so Tab only ever reached a CTkEntry's inner entry (it
+    has class key bindings). The one inner widget a key really lands in is
+    `_entry` (ctk_entry.py:84), `_text_label` (ctk_button.py:225,
+    ctk_checkbox.py, ctk_optionmenu.py:104) or `_canvas` (ctk_slider.py,
+    ctk_switch.py). A CTkFrame IS a tkinter.Frame (ctk_frame.py:23), so a
+    recorder field takes the focus itself.
+    """
+    if isinstance(widget, ctk.CTkEntry):
+        return getattr(widget, "_entry", None)
+    if isinstance(widget, (ctk.CTkButton, ctk.CTkCheckBox, ctk.CTkOptionMenu)):
+        return getattr(widget, "_text_label", None)
+    if isinstance(widget, (ctk.CTkSlider, ctk.CTkSwitch)):
+        return getattr(widget, "_canvas", None)
+    if isinstance(widget, ctk.CTkFrame):
+        return widget
+    return None
+
+
+class FocusRings:
+    """One root-level <FocusIn>/<FocusOut> dispatcher that draws the ring.
+
+    MEASURED on a mapped root: a root-level <FocusIn>/<FocusOut> bound with
+    `add="+"` sees every focus change in the window (inner entries, button text
+    labels, recorder frames) and keeps CTk's own handler (ctk_tk.py:81); a
+    binding installed through CTkFrame/CTkButton.bind lands on the internal
+    `_canvas`/label and never sees the frame's own focus event.
+
+    The ring is `border_width=2` + `border_color=ACCENT`, which
+    CTkButton/CTkFrame/CTkEntry/CTkCheckBox/CTkSlider/CTkSwitch all accept and
+    draw as their border (`_draw` -> draw_engine border parts); the exact
+    baseline is restored on focus out. CTkOptionMenu and CTkSegmentedButton
+    refuse `border_color` (ValueError, measured), so an option menu's ring is
+    drawn on a CARRIER: the frame that encloses it.
+    """
+
+    def __init__(self, root):
+        self.root = root
+        self._targets = {}       # str(inner widget): (inner, carrier, baseline)
+        self._focused = None
+        self._closed = False
+        # add="+": CTk's own root handler must keep running (ctk_tk.py:81).
+        self._in_binding = root.bind("<FocusIn>", self._on_focus_in, add="+")
+        self._out_binding = root.bind("<FocusOut>", self._on_focus_out, add="+")
+
+    # ---- registration ----------------------------------------------------
+    def register(self, widget, carrier=None):
+        """Make one CTk control Tab-reachable and give it a focus ring."""
+        if self._closed or widget is None:
+            return None
+        target = focus_target(widget)
+        if target is None:
+            return None
+        key = str(target)
+        known = self._targets.get(key)
+        if known is not None and known[0] is target:
+            return target
+        carrier = widget if carrier is None else carrier
+        try:
+            if isinstance(target, ctk.CTkFrame):
+                # A CTkFrame passes only `cursor` on to tkinter.Frame
+                # (ctk_base_class.py:28), so the recorder frames' own Tk option
+                # is set through the base class.
+                tkinter.Frame.configure(target, takefocus=1)
+            else:
+                target.configure(takefocus=1)
+            baseline = (carrier.cget("border_width"),
+                        carrier.cget("border_color"))
+        except (tkinter.TclError, ValueError):
+            return None
+        self._targets[key] = (target, carrier, baseline)
+        return target
+
+    def register_tree(self, widget):
+        """Register every CTk control under `widget` (a rebuild re-runs it)."""
+        if self._closed:
+            return
+        for child in widget.winfo_children():
+            if isinstance(child, FOCUSABLE_TYPES):
+                self.register(child)
+            self.register_tree(child)
+
+    # ---- the dispatcher --------------------------------------------------
+    def _entry_for(self, event):
+        """The registration this focus event belongs to (a stale path is not).
+
+        Tk reuses a widget path once the widget is destroyed, so the OBJECT is
+        compared too: a rebuilt control never inherits the old one's baseline.
+        """
+        entry = self._targets.get(str(event.widget))
+        if entry is None or entry[0] is not event.widget:
+            return None
+        try:
+            if not entry[0].winfo_exists():
+                return None
+        except tkinter.TclError:
+            return None
+        return entry
+
+    @staticmethod
+    def _paint(entry, border_width, border_color):
+        try:
+            entry[1].configure(border_width=border_width,
+                               border_color=border_color)
+        except (tkinter.TclError, ValueError):
+            pass                     # a destroyed carrier has no ring to clear
+
+    def _on_focus_in(self, event):
+        entry = self._entry_for(event)
+        if entry is None:
+            return None
+        self._paint(entry, FOCUS_RING_WIDTH, ui_theme.ACCENT)
+        self._focused = entry
+        return None
+
+    def _on_focus_out(self, event):
+        entry = self._entry_for(event)
+        if entry is None:
+            return None
+        self._paint(entry, *entry[2])
+        if self._focused is entry:
+            self._focused = None
+        return None
+
+    def unbind(self):
+        """Remove this window's two root bindings (a shared root outlives it)."""
+        if self._closed:
+            return
+        self._closed = True
+        self._targets = {}
+        self._focused = None
+        for sequence, binding in (("<FocusIn>", self._in_binding),
+                                  ("<FocusOut>", self._out_binding)):
+            if not binding:
+                continue
+            try:
+                self.root.unbind(sequence, binding)
+            except tkinter.TclError:
+                pass
