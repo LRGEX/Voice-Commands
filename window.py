@@ -1810,17 +1810,17 @@ class StatusWindow:
         self._render_sound(state)
         self._render_pause_hotkey(state)
         self._render_about(state)
-        self._render_update(self.controller.snapshot()["update"])
-        self._render_mic_help()
+        snapshot = self.controller.snapshot()
+        self._render_update(snapshot["update"])
+        self._render_mic_help(snapshot["listening"])
 
-    def _render_mic_help(self):
+    def _render_mic_help(self, listening):
         """v3-31 (F10): the Microphone help follows the listening state.
 
         The meter cannot move while paused, so the help says how to turn it on;
         while listening the original test-help copy stays (design:336).
         """
         self._assert_main_thread()
-        listening = bool(self.controller.snapshot()["listening"])
         text = SETTINGS_HELP if listening else MIC_HELP_PAUSED
         if text == self._rendered.get("mic_help"):
             return
