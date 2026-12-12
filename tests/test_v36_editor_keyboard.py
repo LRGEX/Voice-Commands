@@ -825,3 +825,62 @@ def test_V336_enter_in_a_text_entry_saves_only_when_save_is_enabled(window):
     assert window.apply_running is False, "an armed recorder let Enter save"
     assert window.hotkey_var.get() == "enter"
     assert window.form_open is True
+
+
+def test_V336_more_options_survives_a_tab_switch(window):
+    """Leaving and re-entering Commands keeps the expanded section open (F4).
+
+    The audit's coverage gap: only a structural rebuild was pinned, not the
+    tab-rail route, which repaints the editor through `_paint_editor`.
+    """
+    window, root, controller, path = window
+    open_commands(window)
+    window.add_command_clicked()
+    window._toggle_more_options()
+    root.update_idletasks()
+    assert window.more_open is True
+    window.phrase_var.set(PHRASE)
+    save_state = window.form_save_button.cget("state")
+
+    show(window, root)
+    press(root, "<Control-Key-3>")
+    assert window.current_tab == "Settings"
+    press(root, "<Control-Key-2>")
+    assert window.current_tab == "Commands"
+    root.update_idletasks()
+    assert window.form_open is True, "the tab switch closed the editor"
+    assert window.more_open is True, "the tab switch collapsed the section"
+    assert window.more_frame.grid_info() != {}
+    assert window.phrase_var.get() == PHRASE
+    assert window.form_save_button.cget("state") == save_state
+
+
+def test_V336_esc_disarms_the_pause_recorder(window):
+    """Esc on an armed Settings pause recorder disarms it and saves nothing."""
+    window, root, controller, path = window
+    open_settings(window)
+    root.update_idletasks()
+    window._read_modifiers = lambda: ()
+    saved = window.pause_hotkey_var.get()
+    press_on(root, window.pause_recorder_field, "<space>")
+    assert window.pause_recording is True
+    press_on(root, window.pause_recorder_field, "<Escape>")
+    assert window.pause_recording is False, "Esc left the pause recorder armed"
+    assert window.pause_hotkey_var.get() == saved, "Esc saved a hotkey"
+    assert window.apply_running is False
+    # the window's own keys are back once the recorder is disarmed
+    assert root.bind("<Escape>") != ""
+    assert root.bind("<Control-Key-n>") != ""
+    window._stop_pause_recording()
+
+
+def test_V336_a_ctrl_chord_on_an_idle_recorder_arms_nothing(window):
+    """Ctrl+Space on a focused but idle recorder belongs to the window (F5)."""
+    window, root, controller, path = window
+    open_commands(window)
+    window.add_command_clicked()
+    root.update_idletasks()
+    before = window.hotkey_var.get()
+    press_on(root, window.recorder_field, "<space>", state=CTRL)
+    assert window.recording is False, "Ctrl+Space armed the recorder"
+    assert window.hotkey_var.get() == before
