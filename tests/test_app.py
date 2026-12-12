@@ -221,8 +221,13 @@ def test_app_main_migrates_the_old_start_bat_vbs(
     real_controller = app.AppController
 
     def make_controller():
-        """The REAL AppController, its Run key taken from the patched RUN_KEY."""
-        made = real_controller()
+        """The REAL AppController, its Run key taken from the patched RUN_KEY.
+
+        v3-31: an explicit `settings_path` (the window's start() now loads the
+        saved settings, and a path-less controller would resolve the real
+        %APPDATA% file the suite forbids).
+        """
+        made = real_controller(settings_path=tmp_path / "settings.json")
         controllers.append(made)
         return made
 

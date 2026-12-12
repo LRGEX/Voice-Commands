@@ -351,6 +351,8 @@ THEME_NOT_LOADED = ("the theme was not saved: the settings are still loading, "
 # ---- the Settings tab (v2-04, design #p-settings) --------------------------
 SETTINGS_HELP = ("Speak to test. The bar should move; the app listens only for "
                  "your phrases.")
+# v3-31 (F10): while not listening the meter cannot move, so the help says how.
+MIC_HELP_PAUSED = "Turn on Listening to test the microphone."
 AUTOSTART_SUBTITLE = "Runs in the tray after you sign in"
 SOUND_TITLE = "Sound on trigger"
 SOUND_SUBTITLE = "A short click when a command fires"
@@ -415,6 +417,12 @@ TRY_AGAIN = "Try again"
 # v3-23: the controller is polling for a disconnected microphone itself.
 RECONNECT_WAITING = "Waiting for microphone\u2026"
 LAST_EMPTY = "Say one of your commands. It shows here."
+# v3-31 (F3/F21): the empty Last-trigger card follows the listening state.
+LAST_PAUSED = "Paused. Your commands do nothing until you turn on Listening."
+LAST_PHRASES = "Say {phrases}{stop} The result shows here."   # F21, up to 3
+LAST_PHRASES_MAX = 3
+START_LISTENING = "Start listening"      # F3: the same toggle as the header
+LAST_FLASH_MS = 1500                     # F35: the saved card's ACCENT border
 RECENT_EMPTY = "No activity yet"
 LEVEL_OFF = "off"            # the meter's dB cell while not listening
 LEVEL_HOT = 0.85             # above this share the meter turns warn
@@ -514,6 +522,7 @@ class StatusWindow:
         self.keys_frame = None
         self._keys_hotkey = None        # (action_type, hotkey, action_label)
         self._last_trigger = None
+        self.last_start_button = None   # v3-31 (F3), built with the card
         # The Commands tab (v1-01a): one dict per row, the inline form's state.
         self.tabs = None
         self.editor_rows = []
@@ -574,6 +583,10 @@ class StatusWindow:
         self._apply_closes_form = True   # the form's own Save/Delete closes it
         self._apply_mic = False          # this apply carried a picker choice
         self._apply_enabled_only = False  # a card switch: only `enabled` moved
+        # v3-31 (F35): the flash after a saved EDIT (the card's own border).
+        self._apply_flash_index = None
+        self._flash_job = None
+        self._flash_restore = None
         self._mic_values = {}
         self._mic_key = None
         self._mic_notice = None
@@ -634,6 +647,7 @@ class StatusWindow:
         self._pause_hotkey_shown_error = None    # the registration line shown
         self.settings_level_bar = None
         self.settings_level_db_label = None
+        self.settings_help_label = None     # v3-31 (F10): follows the state
         self.about_version_label = None
         self.about_model_label = None
         self.about_path_label = None
@@ -756,9 +770,20 @@ class StatusWindow:
 
     # ---- the main thread's side -------------------------------------------
     def start(self, show=False):
-        """Arm the drain timer; called right before root.mainloop()."""
+        """Arm the drain timer; called right before root.mainloop().
+
+        v3-31 (F1/F2/F36): the saved settings are loaded HERE, before the first
+        drain, so the first paint already shows the true command count, the
+        saved microphone and the paused subtitle. An existing file only (a
+        first run must not create one: settings.load writes the defaults out),
+        and `ensure_settings_ready` reads settings.json alone (measured 1 ms,
+        never the 121 MB model), so the Tk thread never waits on a load.
+        """
         self._assert_main_thread()
         self._running = True
+        if os.path.exists(self.controller.settings_file):
+            self.controller.ensure_settings_ready()
+            self._dirty = True      # a pre-start() drain must not skip the repaint
         if show:
             # After the loop is up: CTk.mainloop() re-withdraws on its first pass.
             self.root.after(0, self.show)
@@ -1033,6 +1058,18 @@ class StatusWindow:
                               padx=14, pady=(0, 14))
         self.last_detail.grid_columnconfigure(0, weight=1)
         self.last_detail.grid_remove()
+        # v3-31 (F3): the paused empty state offers the fix. The SAME toggle as
+        # the header switch (`_on_switch` queues it on TOGGLE_THREAD), and the
+        # same guards (disabled on an error, synced in _render_status).
+        self.last_start_button = ctk.CTkButton(
+            last_card, text=START_LISTENING, height=30,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.ACCENT,
+            hover_color=ui_theme.ACCENT_2, text_color="#ffffff",
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
+            command=self._on_switch)
+        self.last_start_button.grid(row=2, column=0, columnspan=2,
+                                    pady=(0, 14))
+        self.last_start_button.grid_remove()
         self.last_phrase_label = ctk.CTkLabel(
             self.last_detail, text="", anchor="w",
             font=ui_theme.font(16, "bold"), text_color=ui_theme.TEXT)
@@ -1113,12 +1150,14 @@ class StatusWindow:
         ONE builder for both copies of the meter (Activity and Settings): the
         bar height, radius and colours stay the design's, and the two views
         differ only in which (bar, label) pair they poll and under which cache
-        key, so the Activity meter's behaviour is unchanged.
+        key, so the Activity meter's behaviour is unchanged. The START colour is
+        the track's (v3-31, F9): an off meter shows no coloured fill, and the
+        first render decides the colour from the state.
         """
         self._assert_main_thread()
         bar = ctk.CTkProgressBar(
             row_frame, height=8, corner_radius=4, border_width=0,
-            fg_color=ui_theme.SURFACE_2, progress_color=ui_theme.OK)
+            fg_color=ui_theme.SURFACE_2, progress_color=ui_theme.SURFACE_2)
         bar.grid(row=0, column=0, sticky="ew")
         bar.set(0)
         label = ctk.CTkLabel(
@@ -1282,11 +1321,14 @@ class StatusWindow:
         meter_row.grid_columnconfigure(0, weight=1)
         self.settings_level_bar, self.settings_level_db_label = \
             self._build_meter(meter_row)
-        ctk.CTkLabel(microphone, text=SETTINGS_HELP, anchor="w",
-                     justify="left", wraplength=380,
-                     font=ui_theme.font(ui_theme.FONT_LABEL),
-                     text_color=ui_theme.MUTED).grid(
-            row=3, column=0, columnspan=2, sticky="ew", padx=14, pady=(6, 0))
+        # v3-31 (F10): kept, so _render_mic_help can follow the state (the label
+        # was a local before, reachable only by walking the widget tree).
+        self.settings_help_label = ctk.CTkLabel(
+            microphone, text=SETTINGS_HELP, anchor="w", justify="left",
+            wraplength=380, font=ui_theme.font(ui_theme.FONT_LABEL),
+            text_color=ui_theme.MUTED)
+        self.settings_help_label.grid(row=3, column=0, columnspan=2,
+                                      sticky="ew", padx=14, pady=(6, 0))
         self.mic_notice_label = ctk.CTkLabel(
             microphone, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
@@ -1657,13 +1699,27 @@ class StatusWindow:
             self.controller.ensure_settings_ready()
             self._read_microphones()
             self._paint_settings()
+            self._after_lazy_load()
             return
         if name != COMMANDS_TAB:
             return
         self.controller.ensure_editor_ready()   # settings now, model on vcv-model
         self._read_microphones()
         self._paint_editor()
+        self._after_lazy_load()
         self.check_model()
+
+    def _after_lazy_load(self):
+        """v3-31 (F1/F2): a lazy settings load leaves the window consistent.
+
+        Only `_render()` re-labels the Commands segment and paints the Activity
+        microphone card, and `drain()` renders only on work or `_dirty`, so the
+        load marks the window dirty and syncs the count NOW: the next drain
+        repaints both, and the Tk thread never waits on anything.
+        """
+        self._assert_main_thread()
+        self._sync_commands_tab(self._count_commands(self.controller.snapshot()))
+        self._dirty = True
 
     def _read_microphones(self):
         """Read the device list ONCE (the Tk thread never waits on a query)."""
@@ -1755,6 +1811,21 @@ class StatusWindow:
         self._render_pause_hotkey(state)
         self._render_about(state)
         self._render_update(self.controller.snapshot()["update"])
+        self._render_mic_help()
+
+    def _render_mic_help(self):
+        """v3-31 (F10): the Microphone help follows the listening state.
+
+        The meter cannot move while paused, so the help says how to turn it on;
+        while listening the original test-help copy stays (design:336).
+        """
+        self._assert_main_thread()
+        listening = bool(self.controller.snapshot()["listening"])
+        text = SETTINGS_HELP if listening else MIC_HELP_PAUSED
+        if text == self._rendered.get("mic_help"):
+            return
+        self._rendered["mic_help"] = text
+        self.settings_help_label.configure(text=text)
 
     @staticmethod
     def _version_tag(tag):
@@ -3165,7 +3236,8 @@ class StatusWindow:
             commands.append(command)
         else:
             commands[self.editing_index] = command
-        self._start_apply(commands, state)
+        # v3-31 (F35): only an EDIT flashes its card (Add has no card yet).
+        self._start_apply(commands, state, flash_index=self.editing_index)
 
     def form_cancel_clicked(self):
         """The form's Cancel: close it and change nothing."""
@@ -3674,7 +3746,7 @@ class StatusWindow:
             self.app_picker_frame.grid_remove()
 
     def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True,
-                     enabled_only=False):
+                     enabled_only=False, flash_index=None):
         """Save + restart on a worker thread: stopping a run may take 2 s.
 
         mic_device: the picker's choice; omitted, the loaded setting is kept.
@@ -3683,6 +3755,9 @@ class StatusWindow:
         enabled_only: a card's ON/OFF switch (v3-27): only that Command field
         changed, so `_finish_apply` keeps the structural editor key and the
         cards are repainted in place instead of rebuilt.
+        flash_index: the EDITED command (v3-31, F35): its card flashes ACCENT
+        for `LAST_FLASH_MS` once the save succeeded; Add/Delete/card switches
+        never pass one.
         """
         self._assert_main_thread()
         self._stop_recording()
@@ -3702,6 +3777,7 @@ class StatusWindow:
         # is what tells a picker save's failure apart from theirs (v2-05).
         self._apply_mic = mic_device is not _KEEP_MIC
         self._apply_enabled_only = enabled_only
+        self._apply_flash_index = flash_index
         self.apply_message = ""
         self._paint_editor()
         threading.Thread(target=self._apply_worker, args=(new_settings,),
@@ -3723,6 +3799,8 @@ class StatusWindow:
         self._apply_mic = False
         enabled_only = self._apply_enabled_only
         self._apply_enabled_only = False
+        flash_index = self._apply_flash_index
+        self._apply_flash_index = None
         self.apply_message = "" if ok else (message or "")
         if not ok and from_mic:
             # A refused pick reports in the Microphone card, never on the
@@ -3739,7 +3817,49 @@ class StatusWindow:
         if not enabled_only:
             self._editor_key = None            # the commands may have changed
         self._paint_editor()
+        if ok and flash_index is not None:
+            self._flash_card(flash_index)
         self._dirty = True
+
+    def _flash_card(self, index):
+        """v3-31 (F35): a saved EDIT's card shows its ACCENT border for 1.5 s.
+
+        ONE job at a time (a second save cancels the first), the card's own
+        values are restored, a card a repaint destroyed is skipped, and a
+        skipped-word WARN outline is never clobbered (it is the louder cue).
+        """
+        self._assert_main_thread()
+        if self._flash_job is not None:
+            try:
+                self.root.after_cancel(self._flash_job)
+            except Exception:              # noqa: BLE001 - the job already ran
+                pass
+            self._flash_job = None
+        self._flash_restore = None
+        entry = next((row for row in self.editor_rows if row["index"] == index),
+                     None)
+        card = entry.get("card") if entry is not None else None
+        if card is None or not card.winfo_exists():
+            return
+        if entry.get("warn") is not None:
+            return                         # the WARN outline wins
+        self._flash_restore = (card, card.cget("border_width"),
+                               card.cget("border_color"))
+        card.configure(border_width=1, border_color=ui_theme.ACCENT)
+        self._flash_job = self.root.after(LAST_FLASH_MS, self._end_flash)
+
+    def _end_flash(self):
+        """The 1.5 s is up: put the card's own border back (v3-31, F35)."""
+        self._assert_main_thread()
+        self._flash_job = None
+        restore = self._flash_restore
+        self._flash_restore = None
+        if restore is None:
+            return
+        card, width, colour = restore
+        if not card.winfo_exists():
+            return                         # a repaint replaced it: nothing to do
+        card.configure(border_width=width, border_color=colour)
 
     def check_model(self):
         """Re-check the model load on a timer; an idle drain stays free.
@@ -3953,7 +4073,21 @@ class StatusWindow:
         if self.listening_switch.cget("state") != state:
             self.listening_switch.configure(state=state)
         self._listening = snapshot["state"] == STATE_LISTENING
+        self._render_last_start(snapshot)
         self._sync_animation()
+
+    def _render_last_start(self, snapshot):
+        """v3-31 (F3): the Start-listening button, with the header's guards.
+
+        Offered only while paused with no last trigger (a trigger of its own
+        replaces the empty card), and disabled exactly when the header switch
+        is (an error state), so the two controls can never disagree.
+        """
+        self._assert_main_thread()
+        visible = snapshot["last_trigger"] is None and not self._listening
+        self._update_visible(self.last_start_button, visible)
+        self._update_state(self.last_start_button,
+                           snapshot["state"] == STATE_ERROR)
 
     def _render_theme(self):
         """Adopt the loaded settings' theme once; a LOST save reverts with a why.
@@ -3988,7 +4122,7 @@ class StatusWindow:
             self.header_subtitle.configure(text=subtitle)
 
     def _header_subtitle(self, snapshot):
-        """"2 commands \u00b7 <mic>" / the paused hint / the error text."""
+        """"<n> command(s) \u00b7 <mic>", paused with the same shape, or the error."""
         state = snapshot["state"]
         if snapshot.get("reconnecting"):
             # v3-23: the controller is polling for the microphone itself.
@@ -3996,7 +4130,12 @@ class StatusWindow:
         if state == STATE_ERROR:
             return snapshot["message"] or snapshot["status_text"]
         if state != STATE_LISTENING:
-            return HEADER_PAUSED_HINT
+            # v3-31 (F36): the paused copy keeps the count and the device the
+            # listening copy shows, so the header never loses the context.
+            count = self._count_commands(snapshot)
+            suffix = "" if count == 1 else "s"
+            return (f"{TITLE_PAUSED} \u00b7 {count} command{suffix} \u00b7 "
+                    f"{self._mic_label(snapshot, MIC_DEFAULT)}")
         count = snapshot["command_count"]
         suffix = "" if count == 1 else "s"
         return (f"{count} command{suffix} \u00b7 "
@@ -4426,12 +4565,18 @@ class StatusWindow:
                                          last.get("time"),
                                          last.get("action_type", "hotkey"),
                                          last.get("action_label", ""))
-        if key == self._rendered.get("last"):
+        # v3-31 (F3/F21): the EMPTY card's copy follows the state and the
+        # commands, so it joins the cache key (a state or phrase change must
+        # repaint it); an existing trigger keeps its own key.
+        empty = None if last is not None else (self._listening,
+                                               self._last_empty_text(snapshot))
+        if (empty, key) == self._rendered.get("last"):
             return
-        self._rendered["last"] = key
+        self._rendered["last"] = (empty, key)
         if last is None:
             self.last_detail.grid_remove()
             self.last_empty_label.grid()
+            self.last_empty_label.configure(text=empty[1])
             self._rendered["age"] = ""
             self.last_age_label.configure(text="")
             return
@@ -4448,6 +4593,35 @@ class StatusWindow:
                           last.get("action_type", "hotkey"),
                           last.get("action_label", ""))
         self._render_age()
+
+    def _last_empty_text(self, snapshot):
+        """The empty Last-trigger copy for the CURRENT state (v3-31, F3/F21).
+
+        Paused: the app says it is paused. Listening: the invitation names up to
+        three ENABLED phrases (then an ellipsis); with none enabled the old
+        invitation stays. A trigger already shown is never touched.
+        """
+        self._assert_main_thread()
+        if not self._listening:
+            return LAST_PAUSED
+        phrases = [row["phrase"] for row in snapshot["commands"]
+                   if row["enabled"]]
+        if not phrases:
+            phrases = [command.phrase
+                       for command in self.controller.editor_state()["commands"]
+                       if command.enabled]
+        if not phrases:
+            return LAST_EMPTY
+        shown = ["\u201c" + phrase + "\u201d"
+                 for phrase in phrases[:LAST_PHRASES_MAX]]
+        if len(shown) == 1:
+            listed = shown[0]
+        else:
+            listed = ", ".join(shown[:-1]) + " or " + shown[-1]
+        if len(phrases) > LAST_PHRASES_MAX:
+            # the ellipsis takes the sentence's place: 'Say "a", "b" or "c"…'
+            return LAST_PHRASES.format(phrases=listed + "\u2026", stop="")
+        return LAST_PHRASES.format(phrases=listed, stop=".")
 
     def _set_keycaps(self, hotkey, action_type="hotkey", action_label=""):
         """Draw the trigger once per hotkey/action (rebuilt only on a change).
@@ -4562,13 +4736,17 @@ class StatusWindow:
                 level = target
             state["level"] = level
         state["time"] = now
-        key = None if level is None else round(level, 4)
+        # v3-31 (F9): an off meter must show NO coloured fill, and "off" is
+        # `level is None` -- which is ALSO listening-with-no-chunk yet, so the
+        # colour keys on `_listening` and that joins the cache key.
+        key = (None, self._listening) if level is None else round(level, 4)
         if key == self._rendered.get(cache_key):
             return
         self._rendered[cache_key] = key
         if level is None:
             bar.set(0)
-            bar.configure(progress_color=ui_theme.OK)
+            bar.configure(progress_color=(ui_theme.OK if self._listening
+                                          else ui_theme.SURFACE_2))
             label.configure(text=LEVEL_OFF)
             return
         bar.set(level)

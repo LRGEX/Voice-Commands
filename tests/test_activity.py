@@ -496,9 +496,10 @@ def test_the_last_trigger_card_is_empty_before_any_trigger(controller, windows):
     window.drain()
 
     assert window.last_empty_label.grid_info() != {}
-    # The design's own words (ui-v2.html:396), not the module constant that drew it.
+    # The design's own words (ui-v3-refine.html #emptyPaused, F3), not the module
+    # constant that drew it: a paused app says it is paused.
     assert window.last_empty_label.cget("text") == (
-        "Say one of your commands. It shows here.")
+        "Paused. Your commands do nothing until you turn on Listening.")
     assert window.last_detail.grid_info() == {}
     assert window.last_age_label.cget("text") == ""
 

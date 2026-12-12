@@ -127,10 +127,15 @@ def test_the_header_shows_the_state_and_the_switch_follows_it(tmp_path, model,
     window = windows(controller)
     try:
         require_shell(window)
+        # v3-31 (F36): the paused subtitle names the loaded count and device, so
+        # the saved settings are read first (start() does this in the app; a test
+        # never runs the loop).
+        controller.ensure_settings_ready()
         window.drain()
         # paused: the design's title/subtitle, the grey V, the switch OFF
         assert window.header_title.cget("text") == "Paused"
-        assert window.header_subtitle.cget("text") == window_module.HEADER_PAUSED_HINT
+        assert window.header_subtitle.cget("text") == (
+            "Paused \u00b7 1 command \u00b7 Windows default")
         assert window.mark_state == "off"
         assert window.mark_colour == (138, 144, 153, 255)
         assert window.listening_switch.get() == 0
