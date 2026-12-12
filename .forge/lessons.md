@@ -9,8 +9,6 @@
   (v2-00 auditors)
 - L63 A new product module must join THREE lists in the same change: `self_test._check_imports`, `tests/test_packaging.py`
   `PRODUCT_MODULES` and `LOCAL_MODULES`. A new `Command` field is emitted by `asdict` and breaks `ONE_COMMAND` exact-JSON pins. (v3-10)
-- L67 Resolve injectable seams in function bodies (not def signatures) so conftest monkeypatch works; Win32 `SendInput`
-  `INPUT` union needs `MOUSEINPUT` (`sizeof == 40` on 64-bit). New `Command` fields must join BOTH `_form_command` and `_update_form` `by_field`. (v3-15)
 - L68 Prevent UI test-time bloat (I55): new UI tests use `shared_root` + `close_controller()`, test pure logic without Tk
   where possible, and reuse a module-scoped `StatusWindow` (resetting state) instead of building a fresh `StatusWindow()` per test (~0.87 s each). (v3-18)
 - L69 Model tests use the REAL Vosk model (~0.5 s/load) behind a recording wrapper; control only timing (`SlowModel` style).
@@ -37,3 +35,6 @@
 - L76 Commands tab has TWO surfaces: notice labels repainted in place from state vs `editor_list` rebuilt on render — put
   transient UI (Undo) on the right one. "Field is focused" is measurable only on a MAPPED toplevel. Pin a copied field
   with a value that differs from the default (e.g. a disabled command for Duplicate), or a dropped field passes. (v3-36)
+- L77 The full suite is ~20 min serial (1148-1186 s, 2026-12-12) and prints nothing: watchdog.idleSec must stay above it
+  (1800 since A4). Listener-timed features run on the AUDIO clock (level blocks), testable with WAV fixtures; WAV fixtures
+  decode at confidence 1.0 on a small grammar. A test hold is armed by the user action only, never by auto-reconnect. (v3-37)

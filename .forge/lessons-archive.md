@@ -206,3 +206,7 @@
   constructor withdraw, and `iconbitmap()` is the first call that MAPS a `normal` root: withdraw right after creation and
   pin the state AT that first mapping call (a post-construction pin is vacuous). Set class flags on `type(root)` (the
   test fixture swaps `ctk.CTk` for a factory). Restore geometry with `wm_geometry(saved)` (CTk re-scales ×1.25). (v3-01)
+
+## Retired 2026-12-13 (v3-37 curation)
+- L67 Resolve injectable seams in function bodies (not def signatures) so conftest monkeypatch works; Win32 `SendInput`
+  `INPUT` union needs `MOUSEINPUT` (`sizeof == 40` on 64-bit). New `Command` fields must join BOTH `_form_command` and `_update_form` `by_field`. (v3-15)
