@@ -21,11 +21,12 @@ PRODUCT_MODULES = ["app.py", "actions.py", "self_test.py", "tray.py", "window.py
                    "foreground_app.py", "global_hotkey.py",
                    "instance_lock.py", "autostart.py", "quit_request.py",
                    "version.py", "icons.py", "ui_theme.py", "sounds.py",
-                   "updater.py"]
+                   "updater.py", "error_log.py", "show_request.py"]
 LOCAL_MODULES = {"app", "actions", "autostart", "controller", "foreground_app", "global_hotkey",
                  "icons", "instance_lock", "listener", "model_locator",
                  "quit_request", "self_test", "settings", "sounds", "tray",
-                 "ui_theme", "updater", "version", "widgets", "window"}
+                 "ui_theme", "updater", "version", "widgets", "window",
+                 "error_log", "show_request"}
 
 
 def test_every_product_module_exists():

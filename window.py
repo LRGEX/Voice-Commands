@@ -108,6 +108,7 @@ from customtkinter.windows.widgets.scaling.scaling_tracker import ScalingTracker
 
 import actions
 import autostart
+import error_log
 import icons
 import settings
 import ui_theme
@@ -772,52 +773,73 @@ class StatusWindow:
             return
         self._draining = True
         try:
-            work = False
-            while True:
-                try:
-                    kind = self.requests.get_nowait()
-                except queue.Empty:
-                    break
-                work = True
-                if isinstance(kind, tuple):
-                    # APPLY_THREAD's result, or any other worker's tuple payload.
-                    if kind[0] == REQUEST_APPLIED:
-                        self._finish_apply(kind[1], kind[2])
-                    elif kind[0] == REQUEST_DEVICES:
-                        self._finish_refresh(kind[1], kind[2])
-                    elif kind[0] in (REQUEST_EXPORTED, REQUEST_IMPORTED):
-                        self._finish_settings_transfer(kind[0], kind[1],
-                                                       kind[2])
-                elif kind == REQUEST_OPEN:
-                    self.show()
-                elif kind == REQUEST_EXIT:
-                    self._exit_requested = True
-            if work or self._dirty:
-                self._dirty = False
-                self._render()
-            elif self._rendered.get("update", {}).get("status") in (
-                    "checking", "downloading", "installing"):
-                # The controller writes update state WITHOUT notifying (a
-                # download tick up to 10/s). A full render would repaint the
-                # whole window, so only the update card and the banners read
-                # the snapshot -- and only while an update is in flight.
-                snapshot = self.controller.snapshot()
-                if snapshot["update"] != self._rendered.get("update"):
-                    self._render_update(snapshot["update"])
-                    self._render_banners(snapshot)
-            if self._visible and self.current_tab == ACTIVITY_TAB:
-                # The meter and the age hint change WITHOUT an event (a level arrives
-                # up to 10 times a second), so they are polled here -- and only while
-                # the Activity tab is really on screen. Both are plain attribute
-                # reads plus a cached configure, never a whole repaint.
-                self._render_level()
-                self._render_age()
-            elif self._visible and self.current_tab == SETTINGS_TAB:
-                # The Settings tab's copy of the meter, polled on its OWN cache key
-                # and only while THAT tab is on screen (0 polls while hidden).
-                self._render_settings_level()
+            # v3-30: one raising pass must NEVER end this chain. drain() is the
+            # only consumer of `requests` (tray "open", "exit", --quit, worker
+            # results), and the timer below is re-armed outside this block, so a
+            # failure is logged (error_log.py) and the next pass still runs. The
+            # item that raised was popped before it was handled (:778), so it is
+            # not retried.
+            try:
+                work = False
+                while True:
+                    try:
+                        kind = self.requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    work = True
+                    if isinstance(kind, tuple):
+                        # APPLY_THREAD's result, or any other worker's tuple payload.
+                        if kind[0] == REQUEST_APPLIED:
+                            self._finish_apply(kind[1], kind[2])
+                        elif kind[0] == REQUEST_DEVICES:
+                            self._finish_refresh(kind[1], kind[2])
+                        elif kind[0] in (REQUEST_EXPORTED, REQUEST_IMPORTED):
+                            self._finish_settings_transfer(kind[0], kind[1],
+                                                           kind[2])
+                    elif kind == REQUEST_OPEN:
+                        self.show()
+                    elif kind == REQUEST_EXIT:
+                        self._exit_requested = True
+                if work or self._dirty:
+                    self._dirty = False
+                    self._render()
+                elif self._rendered.get("update", {}).get("status") in (
+                        "checking", "downloading", "installing"):
+                    # The controller writes update state WITHOUT notifying (a
+                    # download tick up to 10/s). A full render would repaint the
+                    # whole window, so only the update card and the banners read
+                    # the snapshot -- and only while an update is in flight.
+                    snapshot = self.controller.snapshot()
+                    if snapshot["update"] != self._rendered.get("update"):
+                        self._render_update(snapshot["update"])
+                        self._render_banners(snapshot)
+                if self._visible and self.current_tab == ACTIVITY_TAB:
+                    # The meter and the age hint change WITHOUT an event (a level arrives
+                    # up to 10 times a second), so they are polled here -- and only while
+                    # the Activity tab is really on screen. Both are plain attribute
+                    # reads plus a cached configure, never a whole repaint.
+                    self._render_level()
+                    self._render_age()
+                elif self._visible and self.current_tab == SETTINGS_TAB:
+                    # The Settings tab's copy of the meter, polled on its OWN cache key
+                    # and only while THAT tab is on screen (0 polls while hidden).
+                    self._render_settings_level()
+            except Exception:              # noqa: BLE001 - a pass that raises is
+                error_log.log_exception("drain")   # logged, never fatal (v3-30)
             if self._exit_requested:
-                self._shutdown()
+                # A raising on_exit must not strand a timerless mainloop either:
+                # the log takes the cause and root.quit() lets app.py's idempotent
+                # finally finish the teardown.
+                try:
+                    self._shutdown()
+                except Exception:          # noqa: BLE001 - still end the loop
+                    error_log.log_exception("drain shutdown")
+                    try:
+                        self.root.quit()
+                    except Exception:      # noqa: BLE001 - closing anyway
+                        pass
+            # The ONE re-arm, outside the guarded pass: while the window runs and
+            # no exit was requested, the queue is always read again (v3-30).
             elif self._running:
                 self.root.after(self.drain_ms, self.drain)
         finally:

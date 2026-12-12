@@ -41,8 +41,10 @@ import signal
 import sys
 import threading
 
+import error_log
 import instance_lock
 import quit_request
+import show_request
 import updater
 from controller import AppController
 from tray import TrayIcon
@@ -50,11 +52,13 @@ from window import StatusWindow
 
 START_THREAD = "vcv-start"       # never the Tk thread: the model load is 0.5 s
 WATCHER_THREAD = "vcv-quit-watch"  # --quit's watcher: it only queues the exit
+SHOW_WATCHER_THREAD = "vcv-show-watch"  # a 2nd start: it only queues "open"
 WATCH_JOIN_SEC = 1.0             # its wait is 100 ms, so it stops at once
 
 
 def main(start_listening=True, lock_name=None, show=False, self_test=False,
-         settings_path=None, report_path=None, quit_event_name=None):
+         settings_path=None, report_path=None, quit_event_name=None,
+         error_log_path=None):
     """Run the tray app until Exit; returns the process exit code."""
     if self_test:
         # ABOVE the lock on purpose: the frozen app's own check must run while the
@@ -65,6 +69,11 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
                                               report_path=report_path)
     lock = instance_lock.InstanceLock(lock_name)
     if not lock.acquire():
+        # v3-30: a start while another instance holds the lock asks THAT
+        # instance to show its window, then leaves. Without it the user sees
+        # nothing at all ("already running" goes to a windowed exe's lost
+        # stdout) while the running instance's window stays hidden.
+        show_request.request_show(show_request.name_for(quit_event_name))
         print("Voice Commands: already running")
         return 0
     # The event a `--quit` signals (quit_request.py). Created as soon as this
@@ -78,6 +87,8 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
     tray = None
     window = None
     watcher = None
+    show_event = None
+    show_watcher = None
 
     def request_exit():
         """Any thread (tray, a signal): queue the exit, never do it here."""
@@ -95,6 +106,19 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
                 request_exit()
                 return
 
+    def watch_show():
+        """A second start's watcher: queue "open", nothing else.
+
+        Same rule as watch_quit: never Tk off the main thread, so the main
+        thread's drain() runs the very `show()` the tray's Open item does. A
+        daemon with a 100 ms auto-reset wait, so it cannot hold the interpreter
+        open and one signal is one open.
+        """
+        while not stop_watching.is_set():
+            if show_request.wait(show_event):
+                window.request("open")
+                return
+
     def shutdown():
         """The main thread's exit path, run from StatusWindow.drain()."""
         controller.exit()          # stops and joins the listener + dispatcher
@@ -104,15 +128,22 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
 
     previous_sigint = None
     try:
+        show_event = show_request.create(show_request.name_for(quit_event_name))
         controller = AppController()
         # Start with Windows (v1-03): frozen only, so this is a no-op from source.
         # The old Startup-folder .vbs becomes the Run key entry before the tray
         # and the window show the state, and it also reads the real Run key once.
         controller.migrate_autostart()
         window = StatusWindow(controller, on_exit=shutdown)
+        # v3-30: from here on an uncaught exception is in %APPDATA%'s error.log
+        # instead of a windowed build's lost stderr (error_log.py).
+        error_log.install(path=error_log_path, root=window.root)
         watcher = threading.Thread(target=watch_quit, name=WATCHER_THREAD,
                                    daemon=True)
         watcher.start()
+        show_watcher = threading.Thread(target=watch_show,
+                                        name=SHOW_WATCHER_THREAD, daemon=True)
+        show_watcher.start()
         tray = TrayIcon(controller, on_exit=request_exit,
                         on_open=lambda: window.request("open"))
         tray.run()
@@ -146,12 +177,19 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         stop_watching.set()
         if watcher is not None:
             watcher.join(WATCH_JOIN_SEC)   # its wait is 100 ms: no delay here
+        if show_watcher is not None:
+            show_watcher.join(WATCH_JOIN_SEC)
         if controller is not None:
             controller.exit()
         if tray is not None:
             tray.stop()
+        # The reporters go back BEFORE the root is destroyed (its reporter was
+        # error_log's own, and a windowed build never had a stderr to fall
+        # back to anyway).
+        error_log.reset(window.root if window is not None else None)
         if window is not None:
             window.close()
+        show_request.close(show_event)
         lock.release()
         # LAST (L39): a requester reads the event's disappearance as "the lock
         # is released", so the handle may not go before the line above.
