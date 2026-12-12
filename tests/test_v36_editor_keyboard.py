@@ -313,13 +313,31 @@ def takefocus(widget):
     return str(widget.cget("takefocus"))
 
 
+def focus_next(root, path):
+    """One `tk_focusNext` step, retried over the measured Tcl file-read flake.
+
+    MEASURED (Tk 8.6.15, Windows): `tk_focusNext` is not defined by tk.tcl -- it
+    is auto-loaded from `tcl/tk8.6/focus.tcl` on FIRST use in an interpreter, so
+    the first call really reads that file, and a transient sharing violation (a
+    scanner holding it) surfaces as `TclError: couldn't read file ... No error`.
+    Only that transient form is retried; every other Tcl error still fails.
+    """
+    for attempt in range(5):
+        try:
+            return str(root.tk.call("tk_focusNext", path))
+        except tkinter.TclError as error:
+            if "couldn't read file" not in str(error) or attempt == 4:
+                raise
+            root.update()
+    return ""
+
+
 def focus_chain(root, start, limit=400):
     """The Tab path Tk really walks (`tk_focusNext`), as widget paths."""
     seen = []
     first = None
     for _ in range(limit):
-        name = str(root.tk.call("tk_focusNext",
-                                str(start) if not seen else seen[-1]))
+        name = focus_next(root, str(start) if not seen else seen[-1])
         if not name:
             break
         if first is None:
@@ -340,6 +358,10 @@ def test_V336_REG_editor_more_options_focus_and_keys(window):
     never reaches one and nothing draws a focus cue, and `root.bind` returns ""
     for <Escape>, <Control-Key-n> and <Control-Key-1/2/3>. Every assertion below
     reads one of those pre-existing observables.
+
+    The collapse pin (v3-34 audit r2): Tk keeps the focus on a `grid_remove`d
+    widget, so a section collapsed under the user's cursor must hand the
+    keyboard (and the ring) to the disclosure button.
     """
     window, root, controller, path = window
     open_commands(window)
@@ -388,6 +410,28 @@ def test_V336_REG_editor_more_options_focus_and_keys(window):
     assert more_frame.grid_info() == {}
     assert (window.phrase_var.get(), window.hotkey_var.get()) == (PHRASE, "alt+k")
     assert window.form_save_button.cget("state") == save_state
+
+    # collapsing while a HIDDEN field holds the focus must move the keyboard (and
+    # its ring) onto the visible disclosure: Tk keeps the focus on a
+    # `grid_remove`d widget, so the keystrokes would land in a field the user
+    # cannot see.
+    more_button.invoke()
+    root.update_idletasks()
+    cooldown_baseline = ring_state(window.cooldown_entry)
+    window.cooldown_entry._entry.focus_set()
+    root.update()
+    assert int(window.cooldown_entry.cget("border_width")) == RING_WIDTH
+    more_button.invoke()
+    root.update()
+    assert window.more_open is False
+    assert window.cooldown_var.get() == "3", "the collapse changed a hidden value"
+    focused = root.focus_get()
+    assert focused is not None
+    assert str(focused).startswith(str(more_button)), (
+        "the collapsed section kept the keyboard focus in a hidden field",
+        focused)
+    assert ring_state(window.cooldown_entry) == cooldown_baseline, (
+        "the hidden field kept its focus ring", ring_state(window.cooldown_entry))
 
     # ---- F5: Tab reaches the controls and the keyboard draws the ring
     assert takefocus(window.phrase_entry._entry) == "1"

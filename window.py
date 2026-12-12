@@ -2883,12 +2883,44 @@ class StatusWindow:
             self._notice(summary,
                          "" if self.more_open else self._more_summary_text())
 
+    def _focus_is_inside_more(self):
+        """Does the keyboard focus sit in the section that is about to hide?"""
+        self._assert_main_thread()
+        frame = self.more_frame
+        if frame is None or not frame.winfo_exists():
+            return False
+        try:
+            focused = self.root.focus_get()
+        except (KeyError, tkinter.TclError):
+            return False
+        if focused is None:
+            return False
+        path = str(focused)
+        return path == str(frame) or path.startswith(str(frame) + ".")
+
+    def _focus_more_options_button(self):
+        """Move the focus (and its ring) onto the visible disclosure button."""
+        self._assert_main_thread()
+        button = self.more_options_button
+        target = widgets.focus_target(button) if button is not None else None
+        try:
+            if target is not None and target.winfo_exists():
+                target.focus_set()
+        except tkinter.TclError:
+            pass
+
     def _toggle_more_options(self):
         """The disclosure's click: flip the section; no typed value is lost."""
         self._assert_main_thread()
         if not self.form_open:
             return
         self.more_open = not self.more_open
+        if not self.more_open and self._focus_is_inside_more():
+            # MEASURED: Tk keeps the focus on a widget whose parent is
+            # `grid_remove`d, so after the collapse every keystroke would land in
+            # a field the user cannot see. Move the keyboard (and its ring) onto
+            # the control that hid it. (v3-34 audit r2, F4/F5)
+            self._focus_more_options_button()
         self._paint_more_options()
 
     def _refire_changed(self, *args):
