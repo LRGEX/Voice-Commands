@@ -211,7 +211,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Build the setup from `dev` for the user to test v3-30 (installed app replaced by hand 2026-12-12 after the stuck-window incident); release `2.4.2` only on the user's "release". Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
+1. v3-30 test setup installed 2026-12-12 (self-test 0 FAIL; live: 1st start tray only, 2nd start shows the window, 1 process). User tests; release `2.4.2` only on the user's "release". Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
