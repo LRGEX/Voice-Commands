@@ -14,9 +14,6 @@
 - L57 A test that builds its own AppController calls `exit()` in a `finally` (vcv-dispatch outlives the window). An
   instance patch never sees a library's `super().method()`. A skip-restart guard compares against the config the RUNNING
   run started with and clears "pending" on a user pause. Branch on EVERY wm state (normal/iconic/withdrawn/zoomed). (v3-01)
-- L59 Prefer a deterministic count (appearance observers, Tk windows) to a same-run timing ratio when the work is countable:
-  a theme ratio spiked to 2.22 under load and escalated v3-03. CTkSwitch's default border_width=3 paints a ring in the
-  parent bg (knob overhangs onto the card) — use 0. A Tk canvas moves embedded windows only on the next idle pass. (v3-03)
 - L61 Animation items: pin BOTH directions of a transition with intermediate frames; count live Tk `after` jobs whose script
   names the tick (not `_anim_job is None`) across forward/reverse/hide; cancel before arming at EVERY scheduling site
   (grep them). Pre-render frames at size × DPI scaling and swap cached CTkImages (0.09 ms/frame). (v3-05)
@@ -37,3 +34,6 @@
 - L71 window.py test radius = the FULL suite (41/49 test files build the window via helpers/fixtures; grep by name misses
   them). A start()-time settings load must be existence-guarded (`settings.load` CREATES the file; conftest forbids the
   default path) and runs `ensure_settings_ready()` side effects (hotkey). A meter's "off" keys on `_listening`. (v3-31)
+- L72 CTk 6.0.0: a CTkButton's text is a real `_text_label`; pin fg AND hover colours; CTkFont has only normal|bold. A
+  segmented button's `configure(values=…)` rebuilds every segment and `get()` keeps a stale value: hook its select/
+  unselect methods for state cues. Measure a text token on EVERY surface it is drawn on (WIN/SURFACE/SURFACE_2). (v3-32)
