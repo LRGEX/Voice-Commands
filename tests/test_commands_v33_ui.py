@@ -139,7 +139,7 @@ def test_cards_show_alias_and_refire_badges_only_when_set(window):
     editor_helpers.open_commands(window)
     card = row_for(window, 0)
     assert card["aliases"].cget("text") == 'Also: "clip that"'
-    assert card["refire"].cget("text") == "Auto-refire: 1.5s silence"
+    assert card["refire"].cget("text") == "Repeats after 1.5 s silence"
 
     load_commands(controller, window, path, [COMMAND])
     card = row_for(window, 0)

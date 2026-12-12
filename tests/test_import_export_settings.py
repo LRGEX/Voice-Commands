@@ -411,7 +411,7 @@ def test_ui_a_valid_import_is_applied_and_announced(ui, tmp_path):
     window.import_settings_clicked()
     wait_for_transfer(window)
 
-    assert window.settings_notice_label.cget("text") == "settings imported"
+    assert window.settings_notice_label.cget("text") == "Settings imported"
     assert window.sound_switch.get() == 0
     assert len(controller.editor_state()["commands"]) == 1
     saved = json.loads((folder / "settings.json").read_text(encoding="utf-8"))

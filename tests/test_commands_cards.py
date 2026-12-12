@@ -83,7 +83,7 @@ def widgets_module():
 # ---- the cards -----------------------------------------------------------
 
 def test_the_cards_show_the_phrase_keycaps_and_meta(tmp_path, model, windows):
-    """Two commands: a quoted phrase, keycaps, "90% min" and "3 s cooldown"."""
+    """Two commands: a quoted phrase, keycaps, "fires at 90%+" and "3 s cooldown"."""
     path = write_settings(tmp_path / "two.json", TWO_COMMANDS)
     controller = app_helpers.make_controller(path, model)
     window = windows(controller)
@@ -95,7 +95,7 @@ def test_the_cards_show_the_phrase_keycaps_and_meta(tmp_path, model, windows):
         first, second = window.editor_rows
         assert first["phrase"].cget("text") == "\u201cdiscord clip that\u201d"
         assert widgets_module().keycap_texts(first["keys"]) == ["Alt", "C"]
-        assert first["confidence"].cget("text") == "90% min"
+        assert first["confidence"].cget("text") == "fires at 90%+"
         assert first["cooldown"].cget("text") == "3 s cooldown"
         assert widgets_module().keycap_texts(second["keys"]) == ["Ctrl", "F1"]
         assert first["warn"] is None

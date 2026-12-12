@@ -111,6 +111,7 @@ import autostart
 import error_log
 import icons
 import settings
+import ui_icons
 import ui_theme
 import version
 import widgets
@@ -140,10 +141,13 @@ MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
 ACTIVITY_TAB = "Activity"
 COMMANDS_TAB = "Commands"
 COMMANDS_HEADER = "Your commands"   # v3-33 (F31): no second count
+# v3-35 (F27): the lead line under the header (design/ui-v3-refine.html:290).
+COMMANDS_LEAD = ("Only these phrases are recognised. Any other speech, in any "
+                 "language, is ignored.")
 SETTINGS_TAB = "Settings"
-CHECKING_MODEL = "checking the model\u2026"
-MODEL_FAILED = "the model could not be loaded: "
-VOCABULARY_WARNING = "the model does not know: "
+CHECKING_MODEL = "Checking the model\u2026"
+MODEL_FAILED = "The model could not be loaded: "
+VOCABULARY_WARNING = "The model does not know: "
 SETTINGS_BROKEN = ("settings.json could not be loaded (see the messages above): "
                    "fix settings.json by hand, then restart")
 DELETE_LAST_REASON = "Keep at least one command"
@@ -153,8 +157,10 @@ FORM_SAVE_TITLE = "Save"
 ADD_BUTTON = "Add command"
 # v3-34 (F4): phrase and action first, everything else behind a disclosure
 # (design/ui-v3-refine.html scene 4, user I66 "Everything").
-MORE_OPTIONS_CLOSED = "\u25b8  More options"          # closed: chevron right
-MORE_OPTIONS_OPEN = "\u25be  More options"            # open: chevron down
+# v3-35 (F18): the state is a DRAWN chevron (ui_icons.py), never a glyph.
+MORE_OPTIONS_LABEL = "More options"
+MORE_OPTIONS_CLOSED_ICON = "chevron_right"
+MORE_OPTIONS_OPEN_ICON = "chevron_down"
 MORE_SUMMARY = "\u00b7 fires at {percent}%+ \u00b7 {cooldown} s cooldown \u00b7 {apps}"
 MORE_ANY_APP = "any app"
 # The hidden fields' defaults: any other value opens the section at once.
@@ -169,7 +175,7 @@ PHRASE_KNOWN = "All words known to the speech model"
 SKIPPED_PREFIX = "Skipped: the model does not know \u201c"
 CONFIDENCE_HELP = "Higher = fewer false triggers, may miss you"
 COOLDOWN_HELP = "seconds"
-COOLDOWN_EXTRA = "must be 60 seconds or less"
+COOLDOWN_EXTRA = "Must be 60 seconds or less"
 COOLDOWN_MAX = 60.0
 COOLDOWN_STEP = 0.5
 # v3-11: the per-command foreground app filter (I46): a comma-separated list
@@ -178,11 +184,11 @@ APPS_FIELD_LABEL = "Only in apps"
 PICK_APP_LABEL = "Pick running app"
 APPS_HELP = "Empty = any app (e.g. Wow.exe)"
 NO_RUNNING_APPS = "No running apps found"
-APPS_BADGE_PREFIX = "Only in: "
+APPS_BADGE_PREFIX = "Only in "
 # v3-21: the per-command ON/OFF switch, alias summary and silence re-fire badge.
 CARD_OFF_STATUS = "Off"
 ALIASES_BADGE_PREFIX = "Also: "
-REFIRE_BADGE = "Auto-refire: {delay:g}s silence"
+REFIRE_BADGE = "Repeats after {delay:g} s silence"
 CARD_ALIAS_MAX = 38
 ALIASES_FIELD_LABEL = "Aliases (optional)"
 ALIASES_HELP = "Comma-separated extra phrases (e.g. clip that, save clip)"
@@ -240,6 +246,11 @@ TEXT_FIELD_LABEL = "Text to type"
 PATH_FIELD_LABEL = "Executable"
 URL_FIELD_LABEL = "URL"
 TEST_BUTTON = "Test"
+EDIT_BUTTON = "Edit"
+DELETE_BUTTON = "Delete"
+# v3-35 (F18/F24): the design's plain card meta (design/ui-v3-refine.html:298).
+CARD_CONFIDENCE = "fires at {percent}%+"
+CARD_COOLDOWN = "{cooldown:g} s cooldown"
 STORED_CONFIDENCE = "Stored {stored}% raised to 50% on save"
 
 # ---- the header (v2-01) ---------------------------------------------------
@@ -249,6 +260,8 @@ TITLE_ERROR = "Microphone problem"
 HEADER_TITLES = {STATE_LISTENING: TITLE_LISTENING, STATE_PAUSED: TITLE_PAUSED,
                  STATE_ERROR: TITLE_ERROR}
 HEADER_PAUSED_HINT = "Turn on to listen for your commands"
+# v3-35 (F28): the master switch names itself in BOTH states (design .master).
+LISTENING_LABEL = "Listening"
 # The mark E (v3-05, design/Listening mode animation-html.zip): a 42 px header
 # cell holding a ~34 px mark, so the 1.25x halo only clips where its alpha is
 # near 0 (Gate 1 decision).
@@ -258,6 +271,8 @@ ANIM_MS = 50               # 20 fps: offsets 0.45/0.15/-0.15 s = 9/3/-3 frames
 ANIM_LOOP_FRAMES = 36      # bounce 0.9 s + halo 1.8 s = 36 frames, both periodic
 ANIM_MORPH_FRAMES = 9      # 0.45 s V -> bars (and bars -> V on pause)
 MORPH_BEZIER = (0.4, 0.0, 0.2, 1.0)   # cubic-bezier(.4,0,.2,1)
+# v3-35: the drawn line icons' own side (CTk px, scaled by CTk itself).
+ICON_SIZE = 14
 BAR_MIN = 0.35             # scaleY .35 to 1 around the bar's centre
 BAR_OFFSETS = (9, 3, -3)   # m1 +0.45 s, m2 +0.15 s, m3 -0.15 s
 HALO_MIN = 0.85            # scales .85 -> 1.25 while fading .5 -> 0
@@ -357,12 +372,12 @@ THEME_LABELS = {value: label for label, value in THEME_VALUES.items()}
 # A theme pick is applied live and saved through the serialised apply (L32); when
 # it cannot be saved the live mode is put back and the reason is shown, so the
 # window never claims a theme the file does not hold (audit m4).
-THEME_NOT_SAVED = "the theme was not saved"
-THEME_BROKEN_SETTINGS = ("the theme was not saved: settings.json could not be "
+THEME_NOT_SAVED = "The theme was not saved"
+THEME_BROKEN_SETTINGS = ("The theme was not saved: settings.json could not be "
                          "loaded, so nothing may be written over it")
-THEME_SAVE_RUNNING = ("the theme was not saved: a save is already running, so "
+THEME_SAVE_RUNNING = ("The theme was not saved: a save is already running, so "
                       "pick it again in a moment")
-THEME_NOT_LOADED = ("the theme was not saved: the settings are still loading, "
+THEME_NOT_LOADED = ("The theme was not saved: the settings are still loading, "
                     "so pick it again in a moment")
 
 # ---- the Settings tab (v2-04, design #p-settings) --------------------------
@@ -372,13 +387,18 @@ SETTINGS_HELP = ("Speak to test. The bar should move; the app listens only for "
 MIC_HELP_PAUSED = "Turn on Listening to test the microphone."
 AUTOSTART_SUBTITLE = "Runs in the tray after you sign in"
 SOUND_TITLE = "Sound on trigger"
-SOUND_SUBTITLE = "A short click when a command fires"
+SOUND_SUBTITLE = "A short chime when a command fires"
 SOUND_TEST = "Play sample"          # v2-07: hear the cue once (v3-33: a link)
 APPEARANCE_TITLE = "Appearance"
 ABOUT_VERSION_TITLE = "Version"
 ABOUT_MODEL_TITLE = "Speech model"
 ABOUT_SETTINGS_TITLE = "Settings file"
 ABOUT_OFFLINE = " \u00b7 offline"      # the design's `.v`: "<model> \u00b7 offline"
+# v3-35 (F27): the About card's Help row and its link (the repo's README).
+ABOUT_HELP_TITLE = "Help"
+ABOUT_HELP_VALUE = "How it works and FAQ"
+HELP_LINK = "Open on GitHub"
+HELP_URL = "https://github.com/LRGEX/Voice-Commands#readme"
 OPEN_SETTINGS = "Show in folder"
 # v3-33 (F17): ONE right-aligned control column of the mockup's `.set` row
 # (design/ui-v3-refine.html:194 `grid-template-columns: 1fr 150px`). The column
@@ -389,10 +409,10 @@ SETTING_CONTROL_WIDTH = 182
 EXPORT_SETTINGS = "Export\u2026"
 IMPORT_SETTINGS = "Import\u2026"
 SETTINGS_BACKUP_HELP = "Save or restore your commands and settings as JSON"
-SETTINGS_EXPORTED = "settings exported to "
-SETTINGS_IMPORTED = "settings imported"
-SETTINGS_EXPORT_FAILED = "could not export the settings: "
-SETTINGS_IMPORT_FAILED = "could not import the settings: "
+SETTINGS_EXPORTED = "Settings exported to "
+SETTINGS_IMPORTED = "Settings imported"
+SETTINGS_EXPORT_FAILED = "Could not export the settings: "
+SETTINGS_IMPORT_FAILED = "Could not import the settings: "
 # The .kv grid's value column, in DESIGN pixels (CTkFont sizes are unscaled
 # pixels, ctk_font.py:38-43; the widget scales both the column and the text).
 ABOUT_PATH_WIDTH = 240
@@ -414,12 +434,12 @@ UPDATE_FAILED = "Update check failed"
 UPDATE_SOURCE_NOTE = ("This copy was started from source, so it cannot "
                       "update itself.")
 # A sound pick that cannot be saved is put back and explained, like the theme.
-SOUND_NOT_SAVED = "the sound setting was not saved"
-SOUND_BROKEN_SETTINGS = ("the sound setting was not saved: settings.json could "
+SOUND_NOT_SAVED = "The sound setting was not saved"
+SOUND_BROKEN_SETTINGS = ("The sound setting was not saved: settings.json could "
                          "not be loaded, so nothing may be written over it")
-SOUND_SAVE_RUNNING = ("the sound setting was not saved: a save is already "
+SOUND_SAVE_RUNNING = ("The sound setting was not saved: a save is already "
                       "running, so flip it again in a moment")
-SOUND_NOT_LOADED = ("the sound setting was not saved: the settings are still "
+SOUND_NOT_LOADED = ("The sound setting was not saved: the settings are still "
                     "loading, so flip it again in a moment")
 # The global pause/resume hotkey row (v3-13): the same apply-path guards, and a
 # refused registration is explained on the row (nothing else reads it).
@@ -427,14 +447,14 @@ PAUSE_TITLE = "Pause hotkey"
 PAUSE_SUBTITLE = "Toggle listening globally"
 PAUSE_SAVE = "Save"
 PAUSE_CLEAR = "Clear"
-PAUSE_NOT_SAVED = "the pause hotkey was not saved"
-PAUSE_BROKEN_SETTINGS = ("the pause hotkey was not saved: settings.json could "
+PAUSE_NOT_SAVED = "The pause hotkey was not saved"
+PAUSE_BROKEN_SETTINGS = ("The pause hotkey was not saved: settings.json could "
                          "not be loaded, so nothing may be written over it")
-PAUSE_SAVE_RUNNING = ("the pause hotkey was not saved: a save is already "
+PAUSE_SAVE_RUNNING = ("The pause hotkey was not saved: a save is already "
                        "running, so try it again in a moment")
-PAUSE_NOT_LOADED = ("the pause hotkey was not saved: the settings are still "
+PAUSE_NOT_LOADED = ("The pause hotkey was not saved: the settings are still "
                     "loading, so try it again in a moment")
-PAUSE_NOT_ACTIVE = "the pause hotkey could not be registered"
+PAUSE_NOT_ACTIVE = "The pause hotkey could not be registered"
 
 # ---- the Activity tab (v2-02, design #p-activity) --------------------------
 LISTENING_STOPPED = "Listening stopped."
@@ -460,6 +480,8 @@ RECENT_LABEL_HEIGHT = 28
 RECENT_ROW_PAD = 7
 RECENT_TIME_WIDTH = 58
 RECENT_CONF_WIDTH = 34
+# v3-35 (F22): a low-confidence row names the command's own threshold.
+LOW_CONFIDENCE_CHIP = "{percent}% \u00b7 needs {threshold}%"
 
 REQUEST_REFRESH = "refresh"
 REQUEST_OPEN = "open"
@@ -491,8 +513,11 @@ def mic_display_name(name):
 
 MIC_NOT_CONNECTED = "{name} (not connected)"
 MIC_LEGACY = "device {index} (legacy index)"
-MIC_REFRESHED = "microphones refreshed"
-MIC_UNREADABLE = "could not read the microphones: {}"
+# v3-35 (F34): the refresh control is icon-only, so it carries a tooltip.
+REFRESH_MIC_TOOLTIP = "Refresh the microphone list"
+DISMISS_TOOLTIP = "Dismiss"
+MIC_REFRESHED = "Microphones refreshed"
+MIC_UNREADABLE = "Could not read the microphones: {}"
 
 # The App section (v1-03): the real HKCU Run key, so it needs a frozen build.
 AUTOSTART_TITLE = "Start with Windows"
@@ -505,12 +530,20 @@ class StatusWindow:
     def __init__(self, controller, root=None, on_exit=None, drain_ms=DRAIN_MS,
                  open_settings=None, list_running_apps=None,
                  browse_executable=None, read_modifiers=None,
-                 browse_export_path=None, browse_import_path=None):
+                 browse_export_path=None, browse_import_path=None,
+                 open_url=None):
         self.tk_violations = []         # (thread name, method) for an off-main Tk call
         self._assert_main_thread()
         self.controller = controller
         self.on_exit = on_exit
         self.drain_ms = drain_ms
+        # v3-35 (F27): About's Help link opens the repo README. Stored raw and
+        # resolved in the click handler (L67), so a test injects its own opener
+        # and `tests/conftest.py`'s no_real_action guard covers the default.
+        self._open_url = open_url
+        # v3-35 (F18/F34): every drawn icon's CTkImage, per (name, colour,
+        # size, scaling); one image carries the light AND dark drawing.
+        self._icon_images = {}
         # About's Open shows the settings FOLDER: `os.startfile` hands it to the
         # shell (https://docs.python.org/3/library/os.html#os.startfile), and an
         # injected opener keeps Explorer out of the tests (L27).
@@ -589,6 +622,7 @@ class StatusWindow:
         self.action_args_var = None
         self.action_problem_label = None
         self.action_test_message = ""
+        self.action_test_phrase = None  # the card the message belongs to (F26)
         self.hotkey_mode = "record"     # "record" (keycaps) or "type" (entry)
         self.touched = {}               # field -> the user changed it
         self._stored_confidence = None  # the edited command's stored value
@@ -1031,10 +1065,17 @@ class StatusWindow:
                                          text_color=ui_theme.TEXT)
         self.header_title.grid(row=0, column=1, sticky="w")
         self.header_subtitle = ctk.CTkLabel(header, text="", anchor="w",
-                                            justify="left", wraplength=300,
+                                            justify="left", wraplength=270,
                                             font=ui_theme.font(ui_theme.FONT_SUB),
                                             text_color=ui_theme.MUTED)
         self.header_subtitle.grid(row=1, column=1, sticky="w")
+        # v3-35 (F28): the master switch names itself in both states, left of
+        # the track (design .master: muted 12.5 px).
+        self.listening_label = ctk.CTkLabel(
+            header, text=LISTENING_LABEL, anchor="e",
+            font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.MUTED)
+        self.listening_label.grid(row=0, column=2, rowspan=2, sticky="e",
+                                  padx=(8, 10))
         # The design's .switch: 44 x 24, the switch tracks when off/on (v3-01:
         # readable in both themes), white knob. v3-04: widgets.Switch insets the
         # knob by 3 px and keeps a ring of TRACK colour around it in every state.
@@ -1046,7 +1087,34 @@ class StatusWindow:
             button_color=ui_theme.SWITCH_KNOB,
             button_hover_color=ui_theme.SWITCH_KNOB,
             command=self._on_switch)
-        self.listening_switch.grid(row=0, column=2, rowspan=2, sticky="e")
+        self.listening_switch.grid(row=0, column=3, rowspan=2, sticky="e")
+
+    def _icon_image(self, name, colour, size=ICON_SIZE):
+        """The drawn line icon `name` as ONE theme-aware CTkImage (v3-35).
+
+        Both sides are drawn at the widget-scaled pixel side, so CTk's own
+        resize is a no-op and the 1.8-unit strokes stay crisp (the mark uses
+        the same trick, `_mark_pixel_size`). Cached per (name, colours, size,
+        scaling): the card list rebuilds on every structural change.
+        """
+        self._assert_main_thread()
+        if not isinstance(colour, (tuple, list)):
+            colour = (colour, colour)
+        try:
+            scaling = ScalingTracker.get_window_scaling(self.root)
+        except Exception:                  # noqa: BLE001 - no tracker entry
+            scaling = 1.0
+        pixel = max(1, round(size * scaling))
+        key = (name, tuple(colour), size, pixel)
+        image = self._icon_images.get(key)
+        if image is None:
+            image = _WindowImage(
+                self.root,
+                light_image=ui_icons.line_icon(name, pixel, colour[0]),
+                dark_image=ui_icons.line_icon(name, pixel, colour[1]),
+                size=(size, size))
+            self._icon_images[key] = image
+        return image
 
     def _build_tabs(self, parent):
         """The segmented control that swaps the three body frames (design .tabs).
@@ -1260,6 +1328,13 @@ class StatusWindow:
             font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
             command=self.add_command_clicked)
         self.add_button.grid(row=0, column=2, sticky="e")
+        # v3-35 (F27): the lead line under the head (design .lead, :290).
+        self.commands_lead_label = ctk.CTkLabel(
+            header, text=COMMANDS_LEAD, anchor="w", justify="left",
+            wraplength=400, font=ui_theme.font(ui_theme.FONT_SUB),
+            text_color=ui_theme.MUTED)
+        self.commands_lead_label.grid(row=1, column=0, columnspan=3,
+                                      sticky="w", pady=(4, 0))
 
         self.editor_list = ctk.CTkFrame(scroller, fg_color="transparent")
         self.editor_list.grid(row=1, column=0, sticky="ew")
@@ -1354,16 +1429,18 @@ class StatusWindow:
             label.configure(text_color=color)
         self._update_visible(label, bool(text))
 
-    def _link_button(self, parent, text, command):
+    def _link_button(self, parent, text, command, image=None, width=1):
         """A text-only ACCENT link (v3-33, F16/F17): no fill, no centring.
 
         CTkButton centres its text in a fixed `width`, which pushed the old
         "Type it instead" off its field's axis; `anchor="w"` + a 1 px width
         makes the text start exactly at the button's left edge. CTkButton sets
-        `cursor="hand2"` itself (ctk_button.py:495-507).
+        `cursor="hand2"` itself (ctk_button.py:495-507). v3-35 (F18): a caller
+        may hand it a DRAWN icon and the width that icon plus its label needs.
         """
         return ctk.CTkButton(
-            parent, text=text, width=1, height=18, fg_color="transparent",
+            parent, text=text, image=image, width=width, height=18,
+            fg_color="transparent",
             hover_color=ui_theme.SURFACE_2, text_color=ui_theme.ACCENT_TEXT,
             border_width=0, font=ui_theme.font(ui_theme.FONT_LABEL),
             anchor="w", command=command)
@@ -1401,14 +1478,18 @@ class StatusWindow:
             dropdown_text_color=ui_theme.TEXT)
         self.mic_menu.grid(row=0, column=0, sticky="ew")
         self.focus_rings.register(self.mic_menu, carrier=mic_menu_carrier)
-        # The design's .icon-btn: the refresh arrow, icon-only (no label).
+        # The design's .icon-btn: the refresh arrow, icon-only (v3-35: DRAWN,
+        # never a glyph, and it carries a tooltip -- F34).
         self.mic_refresh_button = ctk.CTkButton(
-            microphone, text="\u21bb", width=28, height=28,
+            microphone, text="", width=34, height=34,
+            image=self._icon_image("refresh", ui_theme.MUTED),
             fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
-            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
+            corner_radius=ui_theme.RADIUS_S,
             border_width=0, font=ui_theme.font(ui_theme.FONT_BASE),
             command=self.refresh_microphones_clicked)
         self.mic_refresh_button.grid(row=1, column=1, sticky="e", padx=(0, 14))
+        self.mic_refresh_tooltip = widgets.Tooltip(
+            self.mic_refresh_button, REFRESH_MIC_TOOLTIP)
         meter_row = ctk.CTkFrame(microphone, fg_color="transparent")
         meter_row.grid(row=2, column=0, columnspan=2, sticky="ew", padx=14,
                        pady=(10, 0))
@@ -1667,8 +1748,19 @@ class StatusWindow:
             command=self.open_settings_folder_clicked)
         self.open_settings_button.grid(row=3, column=2, sticky="e", padx=(6, 14),
                                        pady=(2, 14))
+        # v3-35 (F27): the Help row and its link to the repo README.
+        self.about_help_label = self._about_row(
+            about, 4, ABOUT_HELP_TITLE, ABOUT_HELP_VALUE)
+        self.help_button = ctk.CTkButton(
+            about, text=HELP_LINK, width=1, height=22,
+            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+            text_color=ui_theme.ACCENT_TEXT, border_width=0,
+            font=ui_theme.font(ui_theme.FONT_SUB), anchor="w",
+            command=self.open_help_clicked)
+        self.help_button.grid(row=4, column=2, sticky="e", padx=(6, 14),
+                              pady=(0, 6))
         # v3-05 fold I37: "Developed by" + the LRGEX logo (one image per theme).
-        self._build_about_developer(about, 4)
+        self._build_about_developer(about, 5)
 
     def _build_about_developer(self, parent, row):
         """The About card's last row: the text and the shipped LRGEX logo.
@@ -2207,8 +2299,9 @@ class StatusWindow:
         column = 1
         confidence_label = None
         cooldown_label = None
-        for text in (f"{round(command.min_confidence * 100)}% min",
-                     f"{command.cooldown_sec:g} s cooldown"):
+        for text in (CARD_CONFIDENCE.format(
+                         percent=round(command.min_confidence * 100)),
+                     CARD_COOLDOWN.format(cooldown=command.cooldown_sec)):
             ctk.CTkLabel(meta, text="\u00b7", font=ui_theme.font(11),
                          text_color=ui_theme.FAINT).grid(row=0, column=column,
                                                          padx=(6, 6))
@@ -2243,8 +2336,7 @@ class StatusWindow:
         refire_badge = None
         if command.aliases or command.refire_on_silence:
             # v3-21: the badges live at card row 4: apps is row 2 and warn row 3
-            # (pinned by tests/test_app_filter_ui.py), and the actions column
-            # spans rows 0-3.
+            # (pinned by tests/test_app_filter_ui.py); row 5 is the actions row.
             badges = ctk.CTkFrame(card, fg_color="transparent")
             badges.grid(row=4, column=0, sticky="w", padx=(14, 6),
                         pady=(0, 10))
@@ -2272,16 +2364,23 @@ class StatusWindow:
                  "confidence": confidence_label,
                  "cooldown": cooldown_label,
                  "action": action_badge, "test_button": None,
+                 "test_error": None,
                  "switch": None, "status": None,
                  "confirm": None, "confirm_delete": None, "confirm_keep": None}
+        # v3-35 (F18): the mockup's `.acts` row (design/ui-v3-refine.html:141)
+        # -- the labelled action buttons sit UNDER the card's content, full
+        # width, so the phrase keeps the whole card: three labelled buttons in
+        # the old right-hand column cut a 44-character phrase by ten characters
+        # (measured live: 222 px left for the phrase, 26 characters).
         actions_row = ctk.CTkFrame(card, fg_color="transparent")
-        actions_row.grid(row=0, column=1, rowspan=4, sticky="ne", padx=8,
-                         pady=8)
+        actions_row.grid(row=5, column=0, columnspan=2, sticky="ew",
+                         padx=(14, 8), pady=(0, 10))
+        actions_row.grid_columnconfigure(0, weight=1)
         # v3-21: the per-command ON/OFF switch, same styling as the master
         # Listening switch; the status label makes a disabled card unmistakable.
-        toggle_row = ctk.CTkFrame(actions_row, fg_color="transparent")
-        toggle_row.grid(row=1, column=0, columnspan=3, sticky="e",
-                        pady=(6, 0))
+        toggle_row = ctk.CTkFrame(card, fg_color="transparent")
+        toggle_row.grid(row=0, column=1, sticky="ne", padx=(0, 8),
+                        pady=(8, 0))
         status = ctk.CTkLabel(toggle_row, text=CARD_OFF_STATUS, anchor="e",
                               font=ui_theme.font(11, "bold"),
                               text_color=ui_theme.MUTED)
@@ -2299,47 +2398,59 @@ class StatusWindow:
         entry["switch"] = switch
         entry["status"] = status
         if self.pending_delete == index and not broken and not last_one:
-            entry["confirm"] = ctk.CTkLabel(actions_row, text="Delete?",
+            confirm_row = ctk.CTkFrame(actions_row, fg_color="transparent")
+            confirm_row.grid(row=0, column=0, columnspan=3, sticky="w")
+            entry["confirm"] = ctk.CTkLabel(confirm_row, text="Delete?",
                                             font=ui_theme.font(11),
                                             text_color=ui_theme.MUTED)
             entry["confirm"].grid(row=0, column=0, padx=(0, 4))
             entry["confirm_delete"] = ctk.CTkButton(
-                actions_row, text="Delete", width=58, height=24,
+                confirm_row, text="Delete", width=58, height=24,
                 corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.BAD,
                 hover_color=ui_theme.BAD, text_color="#ffffff",
                 font=ui_theme.font(11, "bold"),
                 command=self.confirm_delete_clicked)
             entry["confirm_delete"].grid(row=0, column=1, padx=2)
             entry["confirm_keep"] = ctk.CTkButton(
-                actions_row, text="Keep", width=52, height=24,
+                confirm_row, text="Keep", width=52, height=24,
                 corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
                 hover_color=ui_theme.SURFACE_3, text_color=ui_theme.TEXT,
                 font=ui_theme.font(11), command=self.cancel_delete_clicked)
             entry["confirm_keep"].grid(row=0, column=2, padx=2)
         else:
-            entry["edit"] = ctk.CTkButton(
-                actions_row, text="\u270e", width=30, height=30,
-                corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
-                hover_color=ui_theme.SURFACE_3, text_color=ui_theme.MUTED,
-                font=ui_theme.font(14),
-                command=lambda i=index: self.edit_command_clicked(i))
-            entry["edit"].grid(row=0, column=0, padx=2)
-            entry["delete"] = ctk.CTkButton(
-                actions_row, text="\U0001f5d1", width=30, height=30,
-                corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
-                # design .icon-btn.del:hover is the bad token; CTk recolours the
-                # background on hover, not the text, so the tint carries it.
-                hover_color=ui_theme.CHIP_BG["bad"], text_color=ui_theme.MUTED,
-                font=ui_theme.font(13),
-                command=lambda i=index: self.delete_command_clicked(i))
-            entry["delete"].grid(row=0, column=1, padx=2)
             entry["test_button"] = ctk.CTkButton(
-                actions_row, text=TEST_BUTTON, width=48, height=30,
-                corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
-                hover_color=ui_theme.SURFACE_3, text_color=ui_theme.MUTED,
-                font=ui_theme.font(11),
+                actions_row, text=TEST_BUTTON, width=54, height=30,
+                image=self._icon_image("check", ui_theme.MUTED),
+                compound="left", corner_radius=ui_theme.RADIUS_S,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                text_color=ui_theme.MUTED, font=ui_theme.font(11),
                 command=lambda i=index: self.test_command_clicked(i))
-            entry["test_button"].grid(row=0, column=2, padx=(6, 2))
+            entry["test_button"].grid(row=0, column=0, sticky="w", padx=2)
+            entry["edit"] = ctk.CTkButton(
+                actions_row, text=EDIT_BUTTON, width=58, height=30,
+                image=self._icon_image("pencil", ui_theme.MUTED),
+                compound="left", corner_radius=ui_theme.RADIUS_S,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                text_color=ui_theme.MUTED, font=ui_theme.font(11),
+                command=lambda i=index: self.edit_command_clicked(i))
+            entry["edit"].grid(row=0, column=1, sticky="e", padx=2)
+            entry["delete"] = ctk.CTkButton(
+                actions_row, text=DELETE_BUTTON, width=70, height=30,
+                image=self._icon_image("trash", ui_theme.MUTED),
+                compound="left", corner_radius=ui_theme.RADIUS_S,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                # design .act.del:hover: the BAD TEXT token on the label and
+                # the icon (F18), never a glyph and never a fill-only cue.
+                text_color=ui_theme.MUTED,
+                font=ui_theme.font(11),
+                command=lambda i=index: self.delete_command_clicked(i))
+            entry["delete"].grid(row=0, column=2, sticky="e", padx=2)
+            for sequence, active in (("<Enter>", True), ("<Leave>", False)):
+                entry["delete"].bind(
+                    sequence,
+                    lambda event, button=entry["delete"], on=active:
+                    self._delete_hover(button, on, event),
+                    add="+")
             entry["test_button"].configure(
                 state="disabled" if broken else "normal")
             state = "disabled" if broken or last_one else "normal"
@@ -2347,8 +2458,51 @@ class StatusWindow:
             entry["delete"].configure(state=state)
             if last_one:
                 entry["delete_reason"] = DELETE_LAST_REASON
+        # v3-35 (F26): an action Test's failure is explained under ITS card,
+        # never on the tab notice below every card (design scene 7 `#vtSlot1`).
+        entry["test_error"] = ctk.CTkLabel(
+            card, text="", anchor="w", justify="left", wraplength=300,
+            font=ui_theme.font(ui_theme.FONT_LABEL),
+            text_color=ui_theme.BAD_TEXT)
+        entry["test_error"].grid(row=6, column=0, columnspan=2, sticky="w",
+                                 padx=(14, 6), pady=(0, 10))
+        entry["test_error"].grid_remove()
         self.editor_rows.append(entry)
+        self._paint_card_test_error(entry)
         return entry
+
+    def _delete_hover(self, button, active, event=None):
+        """Paint a Delete button's BAD_TEXT hover on the label AND the icon.
+
+        CTk recolours only the background on hover and it fires <Enter>/<Leave>
+        once per part of the button, so the colour follows the real exit only:
+        a per-part event would flicker (v3-35, F18).
+        """
+        self._assert_main_thread()
+        if button is None or not button.winfo_exists():
+            return
+        if not active and event is not None and widgets.pointer_inside(
+                button, event.x_root, event.y_root):
+            return
+        colour = ui_theme.BAD_TEXT if active else ui_theme.MUTED
+        button.configure(text_color=colour,
+                         image=self._icon_image("trash", colour))
+
+    def _paint_card_test_error(self, entry=None):
+        """Show the Test failure under the card it belongs to (v3-35, F26).
+
+        The label is gridded only while it says something (v3-33 F11: an empty
+        label reserves its row), so a passed Test gives the space back.
+        """
+        self._assert_main_thread()
+        rows = [entry] if entry is not None else self.editor_rows
+        for row in rows:
+            label = row.get("test_error")
+            if label is None or not label.winfo_exists():
+                continue
+            mine = (self.action_test_message
+                    and row["command"].phrase == self.action_test_phrase)
+            self._notice(label, self.action_test_message if mine else "")
 
     def _render_command_switches(self, state):
         """Sync every card switch with the loaded commands (never runs apply).
@@ -2619,7 +2773,10 @@ class StatusWindow:
         # only). Its state is the window's `more_open`, so a structural rebuild
         # ("Type it instead") keeps whatever the user chose.
         self.more_options_button = self._link_button(
-            card, MORE_OPTIONS_CLOSED, self._toggle_more_options)
+            card, MORE_OPTIONS_LABEL, self._toggle_more_options,
+            image=self._icon_image(MORE_OPTIONS_CLOSED_ICON,
+                                   ui_theme.ACCENT_TEXT),
+            width=118)
         self.more_options_button.grid(row=11, column=0, sticky="w", padx=14,
                                       pady=(8, 0))
         self.more_summary_label = ctk.CTkLabel(
@@ -2870,9 +3027,11 @@ class StatusWindow:
             return
         button = self.more_options_button
         if button is not None and button.winfo_exists():
-            text = MORE_OPTIONS_OPEN if self.more_open else MORE_OPTIONS_CLOSED
-            if button.cget("text") != text:
-                button.configure(text=text)
+            icon = (MORE_OPTIONS_OPEN_ICON if self.more_open
+                    else MORE_OPTIONS_CLOSED_ICON)
+            image = self._icon_image(icon, ui_theme.ACCENT_TEXT)
+            if button.cget("image") is not image:
+                button.configure(image=image)
         if self.more_open:
             frame.grid()
         else:
@@ -3090,14 +3249,16 @@ class StatusWindow:
         if not 0 <= index < len(state["commands"]):
             return
         self.action_test_message = ""
-        self._paint_editor_notice()
+        self.action_test_phrase = None
+        self._paint_card_test_error()
         self.controller.test_command(state["commands"][index])
 
     def _adopt_action_test_error(self):
-        """Move the controller's Test failure into the editor notice (v3-16).
+        """Move the controller's Test failure under its card (v3-35, F26).
 
         Read and cleared like `sound_test_error`: never part of the rebuild
-        key, so a failed Test does not destroy every card.
+        key, so a failed Test does not destroy every card. The sentence and the
+        phrase it belongs to are painted on that card's own line.
         """
         self._assert_main_thread()
         failure = self.controller.action_test_error
@@ -3105,7 +3266,10 @@ class StatusWindow:
             return
         self.controller.action_test_error = None
         self.action_test_message = failure
-        self._paint_editor_notice()
+        self.action_test_phrase = getattr(self.controller,
+                                         "action_test_phrase", None)
+        self.controller.action_test_phrase = None
+        self._paint_card_test_error()
 
     def _paint_editor_notice(self):
         """The tab's notice line, updated in place (no card rebuild)."""
@@ -3119,8 +3283,6 @@ class StatusWindow:
             lines.append(SETTINGS_BROKEN)
         elif self.apply_message:
             lines.append(self.apply_message)
-        if self.action_test_message:
-            lines.append(self.action_test_message)
         notice = "\n".join(lines)
         if notice != self.editor_notice:
             self.editor_notice = notice
@@ -4960,13 +5122,16 @@ class StatusWindow:
             border_color=ui_theme.BANNER_BORDER[spec["kind"]])
         banner.grid(row=row, column=0, sticky="ew", pady=(0, 10))
         banner.grid_columnconfigure(1, weight=1)
+        icon = None
         if spec["kind"] == "ok":
-            icon, badge, icon_text = "\u2713", ui_theme.OK, "#ffffff"
+            text, badge, icon_text = "", ui_theme.OK, "#ffffff"
+            icon = self._icon_image("check", "#ffffff", size=11)
         elif error:
-            icon, badge, icon_text = "!", ui_theme.BAD, "#ffffff"
+            text, badge, icon_text = "!", ui_theme.BAD, "#ffffff"
         else:
-            icon, badge, icon_text = "!", ui_theme.WARN, "#1a1a1a"
-        ctk.CTkLabel(banner, text=icon, width=16, height=16, corner_radius=8,
+            text, badge, icon_text = "!", ui_theme.WARN, "#1a1a1a"
+        ctk.CTkLabel(banner, text=text, image=icon, width=16, height=16,
+                     corner_radius=8,
                      fg_color=badge, text_color=icon_text,
                      font=ui_theme.font(11, "bold")).grid(
             row=0, column=0, sticky="n", padx=(10, 8), pady=10)
@@ -4993,15 +5158,17 @@ class StatusWindow:
             retry.grid(row=0, column=2, sticky="e", padx=(4, 10), pady=10)
         if spec["dismiss"]:
             dismiss = ctk.CTkButton(
-                banner, text="\u2715", width=18, height=18, corner_radius=5,
+                banner, text="", image=self._icon_image("close",
+                                                         ui_theme.MUTED),
+                width=20, height=20, corner_radius=5,
                 fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-                text_color=ui_theme.MUTED, border_width=0,
-                font=ui_theme.font(ui_theme.FONT_LABEL),
+                border_width=0, font=ui_theme.font(ui_theme.FONT_LABEL),
                 command=(self.dismiss_update_clicked
                          if spec.get("update")
                          else self.dismiss_mic_warning_clicked))
             dismiss.grid(row=0, column=3 if install is not None else 2,
                          sticky="ne", padx=(4, 6), pady=6)
+            widgets.Tooltip(dismiss, DISMISS_TOOLTIP)
         return {"kind": spec["kind"], "frame": banner, "label": label,
                 "retry": retry, "dismiss": dismiss, "install": install}
 
@@ -5218,7 +5385,9 @@ class StatusWindow:
         key = tuple((entry["time"], entry["phrase"], entry["confidence"],
                      entry["outcome"], entry.get("hotkey"),
                      entry.get("action_type", "hotkey"),
-                     entry.get("action_label", "")) for entry in entries)
+                     entry.get("action_label", ""),
+                     self._recent_threshold(entry))
+                    for entry in entries)
         if key == self._rendered.get("recent"):
             return
         self._rendered["recent"] = key
@@ -5281,7 +5450,9 @@ class StatusWindow:
                                            borderwidth=0,
                                            highlightthickness=0),
                "chip": widgets.Chip(frame),
-               "token": None}
+               "token": None,
+               "entry": None,
+               "link": False}
         row["time"].grid(row=0, column=0, sticky="w",
                          padx=(int(8 * scale), 0))
         row["phrase"].grid(row=0, column=1, sticky="w",
@@ -5331,6 +5502,16 @@ class StatusWindow:
         """Give one reused row this entry's four cells (no widget is created)."""
         self._assert_main_thread()
         token, chip_text = self._row_outcome(entry)
+        # v3-35 (F22): a low-confidence row names ITS command's threshold and
+        # opens that command's editor; a deleted command keeps today's chip.
+        index = None
+        if token == "bad" and entry["confidence"] is not None:
+            match = self._recent_command(entry["phrase"])
+            if match is not None:
+                index, command = match
+                chip_text = LOW_CONFIDENCE_CHIP.format(
+                    percent=round(entry["confidence"] * 100),
+                    threshold=round(command.min_confidence * 100))
         surface = self._recent_colour(ui_theme.SURFACE)
         row["frame"].grid()
         row["time"].configure(text=self._clock(entry["time"]))
@@ -5342,7 +5523,66 @@ class StatusWindow:
         row["confidence"].configure(
             text="\u2014" if confidence is None else f"{round(confidence * 100)}%")
         row["token"] = token
+        row["entry"] = entry
         row["chip"].configure(text=chip_text, token=token, surface=surface)
+        self._set_recent_link(row, index)
+
+    def _recent_command(self, phrase):
+        """(index, command) the row's phrase names, or None (never raises).
+
+        The editor's own command list, so an index clicked from a row is the
+        index `edit_command_clicked` expects (the running listener's copy is a
+        different shape and may be empty while paused).
+        """
+        wanted = str(phrase or "").strip().lower()
+        if not wanted:
+            return None
+        for index, command in enumerate(
+                self.controller.editor_state()["commands"]):
+            phrases = [command.phrase]
+            phrases.extend(getattr(command, "aliases", ()) or ())
+            if any(str(name).strip().lower() == wanted
+                   for name in phrases if name):
+                return index, command
+        return None
+
+    def _recent_threshold(self, entry):
+        """The matching command's threshold, part of the render key (F22)."""
+        match = self._recent_command(entry["phrase"])
+        return None if match is None else match[1].min_confidence
+
+    def _set_recent_link(self, row, index):
+        """Make a row clickable only while its command exists (F22).
+
+        Rows are reused in place, so a row that switches to a fired or a
+        deleted command must lose the binding AND the hand cursor.
+        """
+        self._assert_main_thread()
+        clickable = index is not None
+        if bool(row.get("link")) == clickable:
+            return
+        row["link"] = clickable
+        parts = (row["frame"], row["time"], row["phrase"], row["confidence"],
+                 row["chip"].canvas)
+        for widget in parts:
+            if clickable:
+                widget.configure(cursor="hand2")
+                widget.bind("<Button-1>",
+                            lambda event, target=row:
+                            self._recent_row_clicked(target))
+            else:
+                widget.configure(cursor="")
+                widget.unbind("<Button-1>")
+
+    def _recent_row_clicked(self, row):
+        """A clickable Recent row: open that command's editor (F22)."""
+        self._assert_main_thread()
+        entry = row.get("entry")
+        match = None if entry is None else self._recent_command(entry["phrase"])
+        if match is None:
+            return
+        self.show_commands_tab()
+        self.edit_command_clicked(match[0])
 
     @staticmethod
     def _row_outcome(entry):
@@ -5756,6 +5996,16 @@ class StatusWindow:
         folder = os.path.dirname(path) or path
         self._open_settings(folder)
 
+    def open_help_clicked(self):
+        """About's Help link: open the repo README in the default browser.
+
+        The opener is the injected `open_url` seam, resolved HERE (L67) so a
+        test injects it and the real `actions._open_default_browser` is guarded
+        by tests/conftest.py's no_real_action fixture.
+        """
+        self._assert_main_thread()
+        (self._open_url or actions._open_default_browser)(HELP_URL)
+
     # ---- export / import the whole settings file (v3-22) -------------------
     def export_settings_clicked(self):
         """About's Export: pick a file, then write it on a worker thread.
@@ -5829,7 +6079,7 @@ class StatusWindow:
                                         + (self._settings_transfer_path or ""))
             else:
                 self.settings_notice = (SETTINGS_EXPORT_FAILED
-                                        + (message or "unknown error"))
+                                        + (message or "Unknown error"))
         elif ok:
             # Adopt the imported theme BEFORE the next repaint, so _render_theme
             # does not report a theme change the file does not hold.
@@ -5840,7 +6090,7 @@ class StatusWindow:
             self.settings_notice = SETTINGS_IMPORTED
         else:
             self.settings_notice = (SETTINGS_IMPORT_FAILED
-                                    + (message or "unknown error"))
+                                    + (message or "Unknown error"))
         self._render_settings_notice(MUTED if ok else WARNING)
         if kind == REQUEST_IMPORTED and ok:
             self._paint_editor()

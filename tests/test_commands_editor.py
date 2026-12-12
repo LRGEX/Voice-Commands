@@ -317,7 +317,7 @@ def test_save_stays_disabled_while_the_model_cannot_be_loaded(tmp_path, windows)
 
         editor_helpers.add_command(window, EDITOR_PHRASE, "ctrl+f1")
         message = window.phrase_problem_label.cget("text")
-        assert "the model could not be loaded" in message
+        assert "The model could not be loaded" in message
         assert window.form_save_button.cget("state") == "disabled"
         assert written(path)["commands"] == ONE_COMMAND
     finally:
@@ -658,7 +658,7 @@ def test_a_failed_model_load_is_retried_without_a_restart(tmp_path, model, windo
         window.check_model()
         assert controller.model is None and controller.model_error
         editor_helpers.add_command(window, EDITOR_PHRASE, "ctrl+f1")
-        assert "the model could not be loaded" in \
+        assert "The model could not be loaded" in \
             window.phrase_problem_label.cget("text")
         assert window.form_save_button.cget("state") == "disabled"
 

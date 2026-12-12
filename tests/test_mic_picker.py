@@ -541,7 +541,7 @@ def test_refresh_rereads_the_device_list_off_the_tk_thread(tmp_path, model, wind
         # global counter is 1 again whether or not the pair ran.
         assert window.mic_names == input_device_names()
         assert list(window.mic_menu.cget("values"))[0] == MIC_DEFAULT
-        assert window.mic_message == "microphones refreshed"
+        assert window.mic_message == "Microphones refreshed"
         assert controller.listening is True
         assert len(app_helpers.listener_threads()) == 1
     finally:
@@ -675,7 +675,7 @@ def test_refresh_terminates_and_reinitializes_portaudio_once(
         wait_for_refresh(window)
 
         assert counts == {"terminate": 1, "initialize": 1}
-        assert window.mic_message == "microphones refreshed"
+        assert window.mic_message == "Microphones refreshed"
     finally:
         app_helpers.close_controller(controller)
 
@@ -721,7 +721,7 @@ def test_refresh_keeps_an_unapplied_pick_and_a_mic_apply_clears_the_notice(
 
         assert window.mic_menu.get() == name   # the pick survived the refresh
         assert written(path).get("mic_device") is None
-        assert window.mic_message == "microphones refreshed"
+        assert window.mic_message == "Microphones refreshed"
 
         pick(window, name)                     # the real pick applies it
         editor_helpers.wait_for_apply(window, controller)

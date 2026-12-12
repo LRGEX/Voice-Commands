@@ -317,7 +317,7 @@ def test_a_non_hotkey_card_shows_its_action_label_and_a_test_button(
 
 def test_a_failed_test_names_itself_and_clears_on_the_next_test(
         tmp_path, model, windows):
-    """A raising runner shows its error on the notice line, non-blockingly."""
+    """A raising runner shows a plain sentence under THAT card, non-blockingly."""
     path = app_helpers.write_settings(tmp_path / "settings.json", MEDIA_COMMANDS)
     failures = []
 
@@ -335,15 +335,20 @@ def test_a_failed_test_names_itself_and_clears_on_the_next_test(
 
         def painted_failure():
             window.drain()
-            return "the media key was refused" in \
-                window.editor_notice_label.cget("text")
+            label = window.editor_rows[0].get("test_error")
+            return label is not None and label.cget("text") != ""
 
         assert app_helpers.wait_until(painted_failure, timeout=5.0), \
             window.editor_notice_label.cget("text")
+        shown = window.editor_rows[0]["test_error"].cget("text")
+        assert shown == app_helpers.tray_module("controller").ACTION_TEST_FAILED, shown
+        # the raw exception belongs to error_log, never to the window (F26)
+        assert "the media key was refused" not in shown
+        assert window.editor_notice_label.cget("text") == ""
 
         controller._action_runner = lambda command: None
         window.editor_rows[0]["test_button"].invoke()
-        assert window.editor_notice_label.cget("text") == ""
+        assert window.editor_rows[0]["test_error"].cget("text") == ""
         assert failures == [True]
     finally:
         app_helpers.close_controller(controller)

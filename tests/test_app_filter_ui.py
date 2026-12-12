@@ -131,7 +131,7 @@ def test_edit_and_save_keeps_apps_APPFILTER_UI_REG(tmp_path, model, windows):
 # ---- the card badge --------------------------------------------------------
 
 def test_the_command_card_shows_the_app_filter_label(tmp_path, model, windows):
-    """A command with apps shows a muted "Only in: A, B" line on its card."""
+    """A command with apps shows a muted "Only in A, B" line on its card."""
     tokens = app_helpers.tray_module("ui_theme")
     path = app_helpers.write_settings(tmp_path / "settings.json", [
         {"phrase": PHRASE, "hotkey": "alt+c", "min_confidence": 0.9,
@@ -144,7 +144,7 @@ def test_the_command_card_shows_the_app_filter_label(tmp_path, model, windows):
         row = window.editor_rows[0]
         badge = row.get("apps")
         assert badge is not None, "the card shows no app-filter label"
-        assert badge.cget("text") == "Only in: Wow.exe, Discord.exe"
+        assert badge.cget("text") == "Only in Wow.exe, Discord.exe"
         assert badge.cget("text_color") == tokens.MUTED
         info = badge.grid_info()
         assert int(info["row"]) == 2
@@ -197,7 +197,7 @@ def test_the_app_filter_label_and_the_skip_line_share_the_card(tmp_path, model,
             row["warn"]._apply_widget_scaling(0),
             row["warn"]._apply_widget_scaling(10))
         assert "Skipped" in row["warn"].cget("text")
-        assert badge_texts(row["card"]) == ["Only in: Wow.exe"]
+        assert badge_texts(row["card"]) == ["Only in Wow.exe"]
     finally:
         app_helpers.close_controller(controller)
 

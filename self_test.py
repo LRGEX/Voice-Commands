@@ -64,7 +64,7 @@ def _check_imports():
              "foreground_app", "global_hotkey", "actions",
              "instance_lock", "autostart", "keyboard", "quit_request",
              "error_log", "show_request",
-             "version", "icons", "ui_theme", "sounds", "updater")
+             "version", "icons", "ui_icons", "ui_theme", "sounds", "updater")
     for name in names:
         importlib.import_module(name)
     return f"{len(names)} modules"

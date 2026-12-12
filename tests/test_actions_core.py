@@ -534,6 +534,10 @@ def test_test_command_reports_a_failure(tmp_path):
                                         action_type="url",
                                         action_value="https://example.com"))
         assert app_helpers.wait_until(lambda: controller.action_test_error)
-        assert "no browser here" in controller.action_test_error
+        # v3-35 (F26): a plain sentence for the card, never the raw error text.
+        assert controller.action_test_error == \
+            controller_module.ACTION_TEST_REFUSED_ACTION
+        assert controller.action_test_phrase == "open the site"
+        assert "no browser here" not in controller.action_test_error
     finally:
         app_helpers.close_controller(controller)

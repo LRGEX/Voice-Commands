@@ -34,6 +34,7 @@ import time
 
 import actions
 import autostart
+import error_log
 import global_hotkey
 import settings
 import sounds
@@ -49,6 +50,13 @@ DISPATCH_THREAD = "vcv-dispatch"
 MODEL_THREAD = "vcv-model"
 SOUND_THREAD = "vcv-sound"     # the click: blocking SND_MEMORY, never the listener
 ACTION_TEST_THREAD = "vcv-action-test"   # the Test button's one action, never Tk
+# v3-35 (F26): a Test failure is explained in a PLAIN sentence under the card
+# that owns it; the raw exception goes to error_log (v3-30) and nowhere else.
+ACTION_TEST_FILE_NOT_FOUND = "Could not start {name}: file not found"
+ACTION_TEST_REFUSED = "Could not start {name}: Windows refused to run it"
+ACTION_TEST_REFUSED_ACTION = "Could not run the action: Windows refused it"
+ACTION_TEST_INVALID = "Could not run the action: the saved value is not valid"
+ACTION_TEST_FAILED = "Could not run the action (details are in the log)"
 RECONNECT_THREAD = "vcv-reconnect"       # the ONE microphone auto-reconnect poll
 UPDATE_THREAD = "vcv-update"             # the ONE update check/download/install
 UPDATE_POLL_THREAD = "vcv-update-poll"   # the periodic release check (v3-27)
@@ -72,6 +80,28 @@ def build_listener(config, events, stop_event, model=None):
     return Listener(commands=config.commands, mic_device=config.mic_device,
                     model_path=config.model_path, model=model, events=events,
                     stop_event=stop_event)
+
+
+def action_test_message(command, exc):
+    """The plain sentence a Test failure shows under its card (v3-35, F26).
+
+    The exception's own text never reaches the window: it names internals and
+    it is not a sentence a user can act on. A launch action names the file it
+    could not start; everything else stays general. The raw cause goes to
+    error_log.log_exception by the caller.
+    """
+    if command.action_type == actions.ACTION_LAUNCH:
+        name = (os.path.basename(str(command.action_value or ""))
+                or str(command.action_value or ""))
+        if isinstance(exc, FileNotFoundError):
+            return ACTION_TEST_FILE_NOT_FOUND.format(name=name)
+        if isinstance(exc, OSError):
+            return ACTION_TEST_REFUSED.format(name=name)
+    if isinstance(exc, ValueError):
+        return ACTION_TEST_INVALID
+    if isinstance(exc, OSError):
+        return ACTION_TEST_REFUSED_ACTION
+    return ACTION_TEST_FAILED
 
 
 def _command_rows(commands):
@@ -213,6 +243,7 @@ class AppController:
         # text its vcv-action-test thread wrote (read and cleared by the cards).
         self._action_runner = action_runner
         self.action_test_error = None
+        self.action_test_phrase = None   # the card the sentence belongs to
         # The global pause/resume hotkey (v3-12): its OWN lock, never taken
         # while holding _toggle_lock or _run_lock -- stopping the registration
         # joins the `vcv-hotkey` thread, which reaches this controller through
@@ -1628,6 +1659,7 @@ class AppController:
         if self._closed:
             return
         self.action_test_error = None
+        self.action_test_phrase = None
         runner = self._action_runner
         if runner is None:
             runner = lambda command: actions.execute(command)
@@ -1639,7 +1671,9 @@ class AppController:
         try:
             runner(command)
         except Exception as exc:              # noqa: BLE001 - never on Tk's thread
-            self.action_test_error = f"action: {exc}"
+            error_log.log_exception("action test")   # the raw cause (v3-30)
+            self.action_test_error = action_test_message(command, exc)
+            self.action_test_phrase = command.phrase
             self._notify()
 
     def _remember(self, phrase, hotkey, confidence, outcome, action_type="hotkey",

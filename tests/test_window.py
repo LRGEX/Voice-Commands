@@ -113,7 +113,7 @@ def test_window_lists_every_command_from_settings(tmp_path, model, windows):
         assert "\u201cthe weather is nice" in rows[1]
         assert "Ctrl + F1" in rows[1]
         # confidence and cooldown are the settings' numbers, read-only.
-        assert "90% min" in rows[0] and "3 s cooldown" in rows[0]
+        assert "fires at 90%+" in rows[0] and "3 s cooldown" in rows[0]
         assert all(row.strip() for row in rows)
     finally:
         app_helpers.close_controller(controller)

@@ -43,8 +43,9 @@ ADVANCED_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                      "min_confidence": 0.8, "cooldown_sec": 5,
                      "apps": ["Discord.exe"], "aliases": ["clip that"]}]
 RING_WIDTH = 2                       # the item's 2 px ACCENT focus indicator
-CLOSED_TEXT = "\u25b8  More options"  # the chevron points right while closed
-OPEN_TEXT = "\u25be  More options"    # ... and down while open
+# v3-35 (F18): the disclosure's state is a DRAWN chevron, never a glyph; its
+# label stays "More options" in both states.
+MORE_TEXT = "More options"
 SUMMARY = "\u00b7 fires at 90%+ \u00b7 3 s cooldown \u00b7 any app"
 COMMANDS_TAB_INDEX = 1
 SETTINGS_TAB_INDEX = 2
@@ -375,7 +376,9 @@ def test_V336_REG_editor_more_options_focus_and_keys(window):
         "the More options disclosure is not built yet")
     more_frame = getattr(window, "more_frame", None)
     assert more_frame is not None, "the hidden section is not built yet"
-    assert more_button.cget("text") == CLOSED_TEXT
+    assert more_button.cget("text") == MORE_TEXT
+    closed_icon = more_button.cget("image")
+    assert closed_icon is not None, "the disclosure draws no icon"
     assert more_button.cget("text_color") == ui_theme.ACCENT_TEXT
     assert more_frame.grid_info() == {}, (
         "a fresh editor still shows every advanced control")
@@ -400,7 +403,9 @@ def test_V336_REG_editor_more_options_focus_and_keys(window):
     root.update_idletasks()
     assert window.more_open is True and more_frame.grid_info() != {}
     assert summary.winfo_manager() == "", "the summary still shows while open"
-    assert more_button.cget("text") == OPEN_TEXT
+    assert more_button.cget("text") == MORE_TEXT
+    assert more_button.cget("image") is not closed_icon, (
+        "the open and the closed disclosure show the same icon")
     for name in HIDDEN_WIDGETS:
         assert getattr(window, name).winfo_ismapped() == 1, name
     assert (window.phrase_var.get(), window.hotkey_var.get()) == (PHRASE, "alt+k")

@@ -537,6 +537,129 @@ class ScrollFrame(ctk.CTkScrollableFrame):
             self._scroll_command("scroll", step, "units")
 
 
+# ---- icon-only controls: one hover tooltip (v3-35, F34) ------------------
+TOOLTIP_DELAY_MS = 500        # hover this long before the hint appears
+TOOLTIP_OFFSET = 6            # px between the control and the hint
+
+
+def resolve_colour(colour, mode=None):
+    """The real colour a `(light, dark)` token takes in `mode` (plain Tk)."""
+    if not isinstance(colour, (tuple, list)):
+        return colour
+    mode = str(mode or ctk.get_appearance_mode()).lower()
+    return colour[0] if mode == "light" else colour[1]
+
+
+def pointer_inside(widget, x_root, y_root):
+    """Is the pointer over `widget` or one of its descendants?
+
+    MEASURED (customtkinter 6.0.0): `CTkButton.bind()` binds the canvas AND
+    `_text_label`/`_image_label` (ctk_button.py:572-581), so ONE hover fires
+    <Enter>/<Leave> once per part -- a per-event toggle would flicker. The
+    tooltip and the Delete hover ask this instead; only a real exit counts.
+    """
+    target = widget.winfo_containing(x_root, y_root)
+    while target is not None:
+        if target is widget:
+            return True
+        target = getattr(target, "master", None)
+    return False
+
+
+class Tooltip:
+    """A small themed hint for an icon-only control (v3-35, F34).
+
+    It appears after `delay` ms of hovering (`after`, cancelled on any exit),
+    never takes the focus (`overrideredirect` + no `focus_force`, so the
+    keyboard stays where the user left it) and is a plain `tkinter.Toplevel`,
+    so it costs one widget and no CTk appearance subscriber. It is destroyed
+    on leave, on a click and when the control or its window goes away
+    (`<Destroy>`, `<Unmap>`), so nothing is left behind on a shared root.
+    """
+
+    DELAY_MS = TOOLTIP_DELAY_MS
+
+    def __init__(self, widget, text, delay=TOOLTIP_DELAY_MS):
+        self.widget = widget
+        self.text = text
+        self.delay = delay
+        self._job = None
+        self._window = None
+        for sequence in ("<Enter>", "<Leave>", "<ButtonPress>",
+                         "<Destroy>", "<Unmap>"):
+            widget.bind(sequence, self._on_event, add="+")
+
+    def _on_event(self, event):
+        kind = str(event.type)
+        if kind == "Enter":
+            self._schedule()
+        elif kind == "Leave":
+            self._cancel()
+            if not pointer_inside(self.widget, event.x_root, event.y_root):
+                self.hide()
+        else:                    # a click, the destroy, the window hiding
+            self.hide()
+
+    def _schedule(self):
+        if self._window is not None:
+            return
+        self._cancel()
+        self._job = self.widget.after(self.delay, self.show)
+
+    def _cancel(self):
+        if self._job is None:
+            return
+        try:
+            self.widget.after_cancel(self._job)
+        except tkinter.TclError:
+            pass
+        self._job = None
+
+    def show(self):
+        """Map the hint under its control; it never takes the focus."""
+        self._job = None
+        if self._window is not None:
+            return
+        try:
+            if not self.widget.winfo_exists():
+                return
+            window = tkinter.Toplevel(self.widget)
+            window.overrideredirect(True)
+            try:
+                window.attributes("-topmost", True)
+            except tkinter.TclError:
+                pass
+            hint = tkinter.Label(
+                window, text=self.text, justify="left", anchor="w",
+                bg=resolve_colour(ui_theme.SURFACE_3),
+                fg=resolve_colour(ui_theme.TEXT),
+                font=(ui_theme.family(self.widget), 9),
+                borderwidth=0, highlightthickness=1,
+                highlightbackground=resolve_colour(ui_theme.BORDER),
+                padx=8, pady=3)
+            hint.pack()
+            window.update_idletasks()
+            x = (self.widget.winfo_rootx()
+                 + (self.widget.winfo_width() - window.winfo_reqwidth()) // 2)
+            y = (self.widget.winfo_rooty() + self.widget.winfo_height()
+                 + TOOLTIP_OFFSET)
+            window.geometry(f"+{max(0, x)}+{max(0, y)}")
+        except tkinter.TclError:
+            return
+        self._window = window
+
+    def hide(self):
+        """Cancel the pending hover and destroy the hint (idempotent)."""
+        self._cancel()
+        window, self._window = self._window, None
+        if window is None:
+            return
+        try:
+            window.destroy()
+        except tkinter.TclError:
+            pass
+
+
 # ---- keyboard focus (v3-34, F5): a 2 px ACCENT ring on every control ------
 FOCUS_RING_WIDTH = 2          # the item's 2 px focus indicator
 

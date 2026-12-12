@@ -548,42 +548,53 @@ def test_the_age_hint_wording(seconds, text):
 
 # ---- the Recent card -----------------------------------------------------
 
-def test_the_recent_chips_name_the_outcome_and_its_colour(controller, windows):
+def test_the_recent_chips_name_the_outcome_and_its_colour(tmp_path, model,
+                                                          windows):
     """fired -> ok "Pressed Alt+C", cooldown -> warn, low confidence -> bad."""
     ui_theme = app_helpers.tray_module("ui_theme")
+    # v3-35 (F22): the low-confidence chip names the command's own threshold, so
+    # the controller must hold the settings (the real app loaded them to run).
+    path = write_settings(tmp_path / "chips.json", ONE_COMMAND)
+    controller = app_helpers.make_controller(path, model)
+    controller.ensure_settings_ready()
     window = windows(controller)
-    moment = time.time()
-    with controller._run_lock:
-        # Oldest first, as the controller appends them.
-        controller.history.extend([
-            {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
-             "confidence": 0.4, "outcome": "ignored: low-confidence"},
-            {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
-             "confidence": 1.0, "outcome": "ignored: cooldown"},
-            {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
-             "confidence": 1.0, "outcome": "fired"},
-        ])
-    window.drain()
+    try:
+        moment = time.time()
+        with controller._run_lock:
+            # Oldest first, as the controller appends them.
+            controller.history.extend([
+                {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
+                 "confidence": 0.4, "outcome": "ignored: low-confidence"},
+                {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
+                 "confidence": 1.0, "outcome": "ignored: cooldown"},
+                {"time": moment, "phrase": PHRASE, "hotkey": "alt+c",
+                 "confidence": 1.0, "outcome": "fired"},
+            ])
+        window.drain()
 
-    rows = window.recent_rows
-    assert len(rows) == 3, rows
-    assert [row["chip"].canvas.itemcget("chip_text", "text")
-            for row in rows] == [
-        "Pressed Alt+C", "Cooldown", "Low confidence"]
-    assert [row["confidence"].cget("text") for row in rows] == ["100%", "100%", "40%"]
-    # v3-03: the chip is ONE Tk canvas (`widgets.Chip`) instead of a CTkLabel,
-    # so the SAME two tokens are asserted on its drawn item fills.
-    mode = 0 if ctk.get_appearance_mode() == "Light" else 1
-    for row, token in zip(rows, ("ok", "warn", "bad")):
-        canvas = row["chip"].canvas
-        assert canvas.itemcget("inner_parts", "fill") == ui_theme.CHIP_BG[token][mode]
-        assert canvas.itemcget("chip_text", "fill") == \
-            ui_theme.TEXT_TOKENS[token][mode]
-    # An ignored row's phrase is muted, a fired one is normal text (the plain
-    # Tk label reports its RESOLVED colour, v3-03).
-    assert rows[0]["phrase"].cget("fg") == ui_theme.TEXT[mode]
-    assert rows[1]["phrase"].cget("fg") == ui_theme.MUTED[mode]
-    assert rows[2]["phrase"].cget("fg") == ui_theme.MUTED[mode]
+        rows = window.recent_rows
+        assert len(rows) == 3, rows
+        assert [row["chip"].canvas.itemcget("chip_text", "text")
+                for row in rows] == [
+            "Pressed Alt+C", "Cooldown", "40% \u00b7 needs 90%"]
+        assert [row["confidence"].cget("text") for row in rows] == [
+            "100%", "100%", "40%"]
+        # v3-03: the chip is ONE Tk canvas (`widgets.Chip`) instead of a
+        # CTkLabel, so the SAME two tokens are asserted on its drawn item fills.
+        mode = 0 if ctk.get_appearance_mode() == "Light" else 1
+        for row, token in zip(rows, ("ok", "warn", "bad")):
+            canvas = row["chip"].canvas
+            assert canvas.itemcget("inner_parts", "fill") == \
+                ui_theme.CHIP_BG[token][mode]
+            assert canvas.itemcget("chip_text", "fill") == \
+                ui_theme.TEXT_TOKENS[token][mode]
+        # An ignored row's phrase is muted, a fired one is normal text (the plain
+        # Tk label reports its RESOLVED colour, v3-03).
+        assert rows[0]["phrase"].cget("fg") == ui_theme.TEXT[mode]
+        assert rows[1]["phrase"].cget("fg") == ui_theme.MUTED[mode]
+        assert rows[2]["phrase"].cget("fg") == ui_theme.MUTED[mode]
+    finally:
+        app_helpers.close_controller(controller)
 
 
 def test_clear_empties_the_recent_card(controller, windows):
