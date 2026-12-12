@@ -16,11 +16,12 @@ The ratios are COMPUTED here with the WCAG 2.x relative-luminance formula
 (https://www.w3.org/TR/WCAG21/#dfn-relative-luminance), never hard-coded, so a
 token edit that lowers a ratio fails the pin instead of silently shipping.
 
-Level B: the REAL StatusWindow on the session root (L68) with the REAL
-AppController, an injected Vosk model and the injected seams of
+Level A for the token arithmetic (a direct call, no Tk) and level B for the
+F19/F37/label tests: the REAL StatusWindow on the session root (L68) with the
+REAL AppController, an injected Vosk model and the injected seams of
 tests/app_helpers.py (no microphone, key or network). Every assertion reads a
 PRE-EXISTING observable -- a token, a `text_color`, a drawn label's colour --
-so the regression test fails as an assertion on the pre-fix tree (L18).
+so each test fails as an assertion on the pre-fix tree (L18).
 """
 
 import json
@@ -135,7 +136,7 @@ def themes():
 
 # ---- F6, F7, F20: the token arithmetic ----------------------------------
 
-def test_v36_contrast_REG_every_text_token_meets_aa(tmp_path, model, windows):
+def test_v36_contrast_REG_every_text_token_meets_aa():
     """REGRESSION: V36_CONTRAST_REG -- the ratio, measured, not declared.
 
     Pre-fix FAINT is #8a919c on SURFACE #ffffff = 3.18:1 (dark 3.41:1) and the
