@@ -150,7 +150,14 @@ MODEL_FAILED = "The model could not be loaded: "
 VOCABULARY_WARNING = "The model does not know: "
 SETTINGS_BROKEN = ("settings.json could not be loaded (see the messages above): "
                    "fix settings.json by hand, then restart")
-DELETE_LAST_REASON = "Keep at least one command"
+# v3-38 (I67): 0 commands is a normal state with its own copy and one way out
+# (the same Add path as the header button).
+NO_COMMANDS_TITLE = "No commands yet"
+NO_COMMANDS_SUBTITLE = "Add a command to start"
+NO_COMMANDS_SWITCH_HINT = "Add a command first"
+EMPTY_STATE_LINE = "Say a short phrase, and the app presses the key you choose."
+ACTIVITY_NO_COMMANDS = "No commands yet."
+ACTIVITY_ADD_FIRST = "Add your first command"
 FORM_ADD_TITLE = "New command"
 FORM_EDIT_TITLE = "Edit command"
 FORM_SAVE_TITLE = "Save"
@@ -699,6 +706,9 @@ class StatusWindow:
         self._mic_notice = None
         self._poll_job = None
         self._editor_key = None
+        # v3-38 (I67): the Commands tab's 0-command card and its Add button.
+        self.empty_state_frame = None
+        self.empty_state_button = None
         self._rendered = {}
         self._meter_state = {}          # per meter cache key: {level, time}
         self._running = False
@@ -1014,6 +1024,11 @@ class StatusWindow:
         `wm` manual, "-alpha").
         """
         self._assert_main_thread()
+        # v3-38 (I67): with 0 commands the window opens on Commands, BEFORE the
+        # deiconify/paint pass, so the first mapped paint is already right.
+        if (self.controller.snapshot().get("no_commands")
+                and self.current_tab != COMMANDS_TAB):
+            self.show_commands_tab()
         if self.root.wm_state() in ("withdrawn", "iconic"):
             try:
                 self.root.attributes("-alpha", 0.0)
@@ -1250,6 +1265,17 @@ class StatusWindow:
         self.last_start_button.grid(row=2, column=0, columnspan=2,
                                     pady=(0, 14))
         self.last_start_button.grid_remove()
+        # v3-38 (I67): with 0 commands the empty card offers the way to the
+        # Commands tab instead of a switch that has nothing to start.
+        self.last_add_link = ctk.CTkButton(
+            last_card, text=ACTIVITY_ADD_FIRST, height=28, width=150,
+            corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
+            hover_color=ui_theme.SURFACE_2, border_width=0,
+            text_color=ui_theme.ACCENT_TEXT,
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            command=self.show_commands_tab)
+        self.last_add_link.grid(row=2, column=0, columnspan=2, pady=(0, 14))
+        self.last_add_link.grid_remove()
         self.last_phrase_label = ctk.CTkLabel(
             self.last_detail, text="", anchor="w",
             font=ui_theme.font(16, "bold"), text_color=ui_theme.TEXT)
@@ -2287,6 +2313,7 @@ class StatusWindow:
         if key == self._editor_key:
             self._render_command_switches(state)
             self._paint_voice_tests()
+            self._sync_empty_state_button()
             return
         self._editor_key = key
         # v3-37 (F8): the widgets the test's panel and the countdown wrote go
@@ -2297,6 +2324,8 @@ class StatusWindow:
         self._unbind_recorder()
         self.editor_rows = []                  # drop the old widgets FIRST
         self._clear(self.editor_list)          # so their fonts die in _clear
+        self.empty_state_frame = None
+        self.empty_state_button = None
         self.form_frame = None
         # v3-34 (F4): only the destroyed widgets are dropped here; `more_open`
         # is the user's choice and survives a structural rebuild (gate 1 note 2).
@@ -2332,24 +2361,28 @@ class StatusWindow:
         self.action_problem_label = None
         commands = state["commands"]
         broken = bool(state["errors"])
-        last_one = len(commands) <= 1
         row = 0
         if self.form_open and self.editing_index is None:
             self._build_editor_card(self.editor_list, row, None)
+            row += 1
+        if not commands and not broken and not self.form_open:
+            # v3-38 (I67): 0 commands is a normal state: one empty-state card
+            # with the same Add path as the header button.
+            self._build_empty_state_card(self.editor_list, row)
             row += 1
         for index, command in enumerate(commands):
             if self.form_open and self.editing_index == index:
                 self._build_editor_card(self.editor_list, row, index)
             else:
                 self._build_command_card(self.editor_list, row, index, command,
-                                         broken, last_one)
+                                         broken)
             row += 1
         self.add_button.configure(
             state="disabled" if broken or self.form_open or self.apply_running
             else "normal")
+        self._sync_empty_state_button()
         self._render_command_switches(state)
-        self._notice(self.delete_reason_label,
-                     DELETE_LAST_REASON if last_one and not broken else "")
+        self._notice(self.delete_reason_label, "")
         self._paint_editor_notice()
         self._paint_voice_tests()
         if self.form_open:
@@ -2357,7 +2390,42 @@ class StatusWindow:
         # v3-34 (F5): the rebuilt cards' buttons and switches take focus too.
         self.focus_rings.register_tree(self.editor_list)
 
-    def _build_command_card(self, parent, row, index, command, broken, last_one):
+    def _build_empty_state_card(self, parent, row):
+        """v3-38 (I67): the Commands tab's 0-command card (one way out)."""
+        self._assert_main_thread()
+        card = ctk.CTkFrame(parent, fg_color=ui_theme.SURFACE,
+                            corner_radius=ui_theme.RADIUS, border_width=1,
+                            border_color=ui_theme.BORDER)
+        card.grid(row=row, column=0, sticky="ew", padx=12, pady=(0, 8))
+        card.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(card, text=NO_COMMANDS_TITLE, anchor="w",
+                     font=ui_theme.font(16, "bold"),
+                     text_color=ui_theme.TEXT).grid(
+            row=0, column=0, sticky="w", padx=14, pady=(12, 2))
+        ctk.CTkLabel(card, text=EMPTY_STATE_LINE, anchor="w", justify="left",
+                     wraplength=380, font=ui_theme.font(ui_theme.FONT_SUB),
+                     text_color=ui_theme.MUTED).grid(
+            row=1, column=0, sticky="w", padx=14, pady=(0, 10))
+        self.empty_state_button = ctk.CTkButton(
+            card, text=ADD_BUTTON, height=30,
+            corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.PRIMARY,
+            hover_color=ui_theme.PRIMARY_HOVER, text_color="#ffffff",
+            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
+            command=self.add_command_clicked)
+        self.empty_state_button.grid(row=2, column=0, sticky="w", padx=14,
+                                     pady=(0, 12))
+        self.empty_state_frame = card
+
+    def _sync_empty_state_button(self):
+        """Disable the 0-command card's Add while an apply runs (idempotent)."""
+        self._assert_main_thread()
+        button = self.empty_state_button
+        if button is not None and button.winfo_exists():
+            state = "disabled" if self.apply_running else "normal"
+            if button.cget("state") != state:
+                button.configure(state=state)
+
+    def _build_command_card(self, parent, row, index, command, broken):
         """One design .cmd card: quoted phrase, keycap meta, Edit/Delete."""
         self._assert_main_thread()
         skipped = self._skipped_text(command.phrase)
@@ -2500,7 +2568,7 @@ class StatusWindow:
         switch.grid(row=0, column=1, sticky="e")
         entry["switch"] = switch
         entry["status"] = status
-        if self.pending_delete == index and not broken and not last_one:
+        if self.pending_delete == index and not broken:
             confirm_row = ctk.CTkFrame(actions_row, fg_color="transparent")
             confirm_row.grid(row=0, column=0, columnspan=5, sticky="w")
             entry["confirm"] = ctk.CTkLabel(confirm_row, text="Delete?",
@@ -2578,13 +2646,12 @@ class StatusWindow:
             # opens the microphone itself) -- only a broken file disables it.
             entry["voice_test_button"].configure(
                 state="disabled" if broken else "normal")
-            state = "disabled" if broken or last_one else "normal"
             entry["edit"].configure(state="disabled" if broken else "normal")
             entry["duplicate"].configure(
                 state="disabled" if broken else "normal")
-            entry["delete"].configure(state=state)
-            if last_one:
-                entry["delete_reason"] = DELETE_LAST_REASON
+            # v3-38 (I67): the LAST command may be deleted too.
+            entry["delete"].configure(
+                state="disabled" if broken else "normal")
         # v3-37 (F8): the inline voice-test panel (design scene 5 `#vtSlot1`):
         # "Say ... now", the 5 s line, a 0-100 % gauge with the command's own
         # threshold as a marker, and the verdict. Hidden until THIS card's test
@@ -4201,7 +4268,7 @@ class StatusWindow:
         """A card's Delete: ask inline in that card (never an OS dialog)."""
         self._assert_main_thread()
         state = self.controller.editor_state()
-        if state["errors"] or self.apply_running or len(state["commands"]) <= 1:
+        if state["errors"] or self.apply_running:
             return
         if not 0 <= index < len(state["commands"]):
             return
@@ -4231,8 +4298,6 @@ class StatusWindow:
         command = state["commands"][index]
         commands = [other for position, other in enumerate(state["commands"])
                     if position != index]
-        if not commands:
-            return                         # the list may never become empty
         self.pending_delete = None
         self._start_apply(commands, state, undo_deleted=(index, command))
 
@@ -5349,9 +5414,15 @@ class StatusWindow:
                 self.listening_switch.deselect()
         # Gate 1 (v2-01): the master switch is disabled on an error; the
         # Activity tab's error banner carries the "Try again" retry (v2-02).
-        state = "disabled" if snapshot["state"] == STATE_ERROR else "normal"
+        # v3-38 (I67): and with 0 commands there is nothing to switch on.
+        no_commands = bool(snapshot.get("no_commands"))
+        state = ("disabled" if no_commands or snapshot["state"] == STATE_ERROR
+                 else "normal")
         if self.listening_switch.cget("state") != state:
             self.listening_switch.configure(state=state)
+        hint = NO_COMMANDS_SWITCH_HINT if no_commands else LISTENING_LABEL
+        if self.listening_label.cget("text") != hint:
+            self.listening_label.configure(text=hint)
         self._listening = snapshot["state"] == STATE_LISTENING
         self._render_last_start(snapshot)
         self._sync_animation()
@@ -5364,10 +5435,18 @@ class StatusWindow:
         is (an error state), so the two controls can never disagree.
         """
         self._assert_main_thread()
-        visible = snapshot["last_trigger"] is None and not self._listening
+        # v3-38 (I67): with 0 commands the empty card offers the Commands tab,
+        # never a switch that has nothing to start.
+        no_commands = bool(snapshot.get("no_commands"))
+        visible = (snapshot["last_trigger"] is None and not self._listening
+                   and not no_commands)
         self._update_visible(self.last_start_button, visible)
         self._update_state(self.last_start_button,
                            snapshot["state"] == STATE_ERROR)
+        link = getattr(self, "last_add_link", None)
+        if link is not None:
+            self._update_visible(
+                link, snapshot["last_trigger"] is None and no_commands)
 
     def _render_theme(self):
         """Adopt the loaded settings' theme once; a LOST save reverts with a why.
@@ -5392,11 +5471,16 @@ class StatusWindow:
         """The header: the mark E, the title and the subtitle (design .header)."""
         self._assert_main_thread()
         state = snapshot["state"]
-        title = HEADER_TITLES.get(state, TITLE_PAUSED)
+        if snapshot.get("no_commands"):
+            # v3-38 (I67): the header never says "Paused" with 0 commands.
+            title = NO_COMMANDS_TITLE
+        else:
+            title = HEADER_TITLES.get(state, TITLE_PAUSED)
         if self._rendered.get("header_title") != title:
             self._rendered["header_title"] = title
             self.header_title.configure(text=title)
-        subtitle = self._header_subtitle(snapshot)
+        subtitle = (NO_COMMANDS_SUBTITLE if snapshot.get("no_commands")
+                    else self._header_subtitle(snapshot))
         if self._rendered.get("header_subtitle") != subtitle:
             self._rendered["header_subtitle"] = subtitle
             self.header_subtitle.configure(text=subtitle)
@@ -5889,6 +5973,8 @@ class StatusWindow:
         invitation stays. A trigger already shown is never touched.
         """
         self._assert_main_thread()
+        if snapshot.get("no_commands"):
+            return ACTIVITY_NO_COMMANDS
         if not self._listening:
             return LAST_PAUSED
         phrases = [row["phrase"] for row in snapshot["commands"]
@@ -6369,7 +6455,7 @@ class StatusWindow:
             reason = THEME_BROKEN_SETTINGS
         elif self.apply_running:
             reason = THEME_SAVE_RUNNING
-        elif not state["commands"]:
+        elif state["version"] is None:
             reason = THEME_NOT_LOADED
         else:
             reason = None
@@ -6406,7 +6492,7 @@ class StatusWindow:
             reason = SOUND_BROKEN_SETTINGS
         elif self.apply_running:
             reason = SOUND_SAVE_RUNNING
-        elif not state["commands"]:
+        elif state["version"] is None:
             reason = SOUND_NOT_LOADED
         else:
             reason = None
@@ -6495,7 +6581,7 @@ class StatusWindow:
             reason = PAUSE_BROKEN_SETTINGS
         elif self.apply_running:
             reason = PAUSE_SAVE_RUNNING
-        elif not state["commands"]:
+        elif state["version"] is None:
             reason = PAUSE_NOT_LOADED
         else:
             reason = None

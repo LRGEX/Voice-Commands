@@ -206,9 +206,8 @@ def test_unrelated_sentence_ignored_with_two_commands(model):
     assert sender.calls == []
 
 
-def test_default_listener_command_matches_the_settings_default():
-    """No commands given: today's single command, identical to the settings default."""
+def test_default_listener_command_is_its_own_single_command():
+    """No commands given: the Listener's own default (v3-38: a settings file starts empty)."""
     listen = Listener(send_key=Sender(), audio_source=iter([]))
 
-    assert listen.commands == settings.default_commands()
     assert listen.commands == [Command(PHRASE, HOTKEY, MIN_CONFIDENCE, COOLDOWN_SEC)]

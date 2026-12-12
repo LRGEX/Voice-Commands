@@ -3,8 +3,7 @@
 Voice Commands is an offline voice trigger for Windows 10 and 11. You say a short phrase and the
 app fires the action you chose: a hotkey, a media key, typed text, a launched app or a URL.
 
-The default command is **"discord clip that"** and it presses **Alt+C**, Discord's clip shortcut.
-Say it during a game and the clip is saved without leaving the game.
+The app starts with no commands: you add the ones you want, each with its own phrase and action.
 
 Your voice never leaves the PC. The speech model (Vosk's small English model) is bundled with the
 app, and the recognizer is given only your own phrases, so other speech in any language cannot
@@ -40,7 +39,8 @@ Settings and the error log live in `%APPDATA%\VoiceCommands\`.
    other speech, in any language, is ignored.
 3. Press **Add command**.
 4. Type a phrase of two or more English words. Longer, unusual phrases trigger by mistake less
-   often.
+   often. For example: say **"discord clip that"** to press **Alt+C**, Discord's clip shortcut.
+   Say it during a game and the clip is saved without leaving the game.
 5. Choose the **Action type** — Hotkey, Media key, Type text, Launch app or Open URL — and fill in
    the value below it.
 6. Press **Test voice** on the card to say the phrase and see its confidence against the

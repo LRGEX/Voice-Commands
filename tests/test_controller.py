@@ -19,9 +19,16 @@ import settings
 NEVER = app_helpers.never_ending_audio
 
 
+def settings_with_one_command(tmp_path, name="settings.json"):
+    """v3-38 (I67): a settings file starts empty, so create the command here."""
+    return app_helpers.write_settings(tmp_path / name,
+                                      app_helpers.ONE_COMMAND)
+
+
 @pytest.fixture
 def controller(tmp_path, model):
-    made = app_helpers.make_controller(tmp_path / "settings.json", model)
+    made = app_helpers.make_controller(settings_with_one_command(tmp_path),
+                                       model)
     yield made
     app_helpers.close_controller(made)
 
@@ -48,7 +55,7 @@ def test_toggle_on_listens_and_toggle_off_pauses(controller):
 def test_trigger_event_reaches_the_tooltip(tmp_path, model):
     """A WAV trigger becomes the state's "last trigger", with its confidence."""
     controller = app_helpers.make_controller(
-        tmp_path / "settings.json", model,
+        settings_with_one_command(tmp_path), model,
         chunks=lambda: itertools.chain(app_helpers.wav_chunks("phrase.wav"),
                                        NEVER()))
     try:
@@ -84,7 +91,8 @@ def test_error_event_sets_the_error_state(tmp_path, model):
 def test_listener_ending_alone_pauses_but_keeps_an_error(tmp_path, model):
     """WAV EOF is not a stop request: paused + "listener ended", never a crash."""
     controller = app_helpers.make_controller(
-        tmp_path / "settings.json", model, chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
+        settings_with_one_command(tmp_path), model,
+        chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
     notified = threading.Event()
     try:
         # The run's own "stopped" event is dispatched BEFORE _note_end pauses the
@@ -161,7 +169,8 @@ def test_subscriber_that_raises_is_recorded_and_the_dispatcher_lives(controller)
 
 def test_exit_stops_every_thread_the_app_started(tmp_path, model):
     """Exit from another thread joins the listener and the dispatcher (<= 3 s)."""
-    controller = app_helpers.make_controller(tmp_path / "settings.json", model, chunks=NEVER)
+    controller = app_helpers.make_controller(
+        settings_with_one_command(tmp_path), model, chunks=NEVER)
     controller.start_listener()
     assert app_helpers.wait_until(lambda: controller.state == "listening")
     assert app_helpers.listener_threads() != []
@@ -211,8 +220,8 @@ def test_a_run_that_ends_after_an_error_keeps_the_error(tmp_path):
             shown.wait(2.0)          # the dispatcher shows it before the run ends
         return _FakeRun(stop_event, body)
 
-    controller = controller_module.AppController(tmp_path / "settings.json",
-                                                 listener_factory=factory)
+    controller = controller_module.AppController(
+        settings_with_one_command(tmp_path), listener_factory=factory)
     try:
         controller.subscribe(lambda: shown.set() if controller.state == "error" else None)
         assert controller.start_listener() is True
@@ -237,8 +246,8 @@ def test_stopping_a_run_that_reported_an_error_keeps_the_error(tmp_path):
             stop_event.wait(5.0)     # stays up until the test pauses it
         return _FakeRun(stop_event, body)
 
-    controller = controller_module.AppController(tmp_path / "settings.json",
-                                                 listener_factory=factory)
+    controller = controller_module.AppController(
+        settings_with_one_command(tmp_path), listener_factory=factory)
     try:
         controller.subscribe(lambda: shown.set() if controller.state == "error" else None)
         assert controller.start_listener() is True
@@ -275,8 +284,8 @@ def test_a_run_that_misses_the_join_budget_is_never_doubled(tmp_path, monkeypatc
     def factory(config, events, stop_event):
         return _StuckListener(stop_event, release)
 
-    controller = controller_module.AppController(tmp_path / "settings.json",
-                                                 listener_factory=factory)
+    controller = controller_module.AppController(
+        settings_with_one_command(tmp_path), listener_factory=factory)
     try:
         assert controller.start_listener() is True
         assert len(app_helpers.listener_threads()) == 1

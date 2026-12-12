@@ -145,7 +145,9 @@ class TrayIcon:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open window", self._open, default=True),
             pystray.MenuItem("Listening", self._toggle,
-                             checked=lambda item: self.controller.listening),
+                             checked=lambda item: self.controller.listening,
+                             # v3-38 (I67): 0 commands, like the header switch.
+                             enabled=lambda item: not self.controller.no_commands),
             pystray.MenuItem("Start with Windows", self._autostart,
                              checked=lambda item: self.controller.autostart_enabled,
                              enabled=lambda item: self.controller.autostart_available),

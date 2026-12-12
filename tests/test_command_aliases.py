@@ -183,8 +183,8 @@ def test_non_bool_enabled_is_rejected(tmp_path):
             tmp_path, [command_dict("discord clip that", "alt+c",
                                     enabled=value)])
         assert errors[0] == "commands[0]: enabled must be true or false", value
-        assert len(errors) == 2, (value, errors)
-        assert config.commands == settings.default_commands()
+        assert len(errors) == 1, (value, errors)
+        assert config.commands == []
 
 
 def test_invalid_alias_syntax_is_rejected(tmp_path):
@@ -197,10 +197,10 @@ def test_invalid_alias_syntax_is_rejected(tmp_path):
         config, errors = load_commands(
             tmp_path, [command_dict("discord clip that", "alt+c",
                                     aliases=[alias])])
-        assert len(errors) == 2, (alias, errors)
+        assert len(errors) == 1, (alias, errors)
         assert errors[0].startswith("commands[0]: aliases alias 0 ")
         assert reason in errors[0], (alias, errors[0])
-        assert config.commands == settings.default_commands()
+        assert config.commands == []
 
 
 def test_alias_must_not_duplicate_its_own_phrase_or_another_alias(tmp_path):
@@ -210,14 +210,14 @@ def test_alias_must_not_duplicate_its_own_phrase_or_another_alias(tmp_path):
     ])
     assert errors[0] == \
         "commands[0]: aliases alias 'discord clip that' duplicates the command phrase"
-    assert config.commands == settings.default_commands()
+    assert config.commands == []
 
     config, errors = load_commands(tmp_path, [
         command_dict("discord clip that", "alt+c",
                      aliases=["play some music", "play some music"]),
     ])
     assert errors[0] == "commands[0]: aliases duplicate alias 'play some music'"
-    assert config.commands == settings.default_commands()
+    assert config.commands == []
 
 
 def test_alias_must_not_collide_with_another_command(tmp_path):

@@ -72,6 +72,8 @@ RESTART_MESSAGE = "could not restart, try again"
 CLOSED_MESSAGE = "the app is closing"
 RECONNECT_MESSAGE = "Waiting for microphone\u2026"
 RECONNECT_INTERVAL = 3.0  # seconds between microphone presence polls
+# v3-38 (I67): 0 commands is a normal paused-like state, never an error.
+NO_COMMANDS_STATUS = "No commands yet"
 _ANY_MODEL = object()          # the key of a model the tests supplied ready-made
 
 
@@ -189,6 +191,11 @@ class AppController:
         # failed restart is still waiting for a run to become free.
         self._started_settings = None
         self._restart_pending = False
+        # v3-38 (I67): the user's INTENT to listen. start_listener() sets it,
+        # stop_listener() clears it; a transition from 0 commands to the first
+        # one auto-starts only when it is still True (a fresh install), never
+        # after the user paused.
+        self._want_listening = False
         self.history = collections.deque(maxlen=HISTORY_SIZE)
         # "Start with Windows" (v1-03). Nothing is read here: refresh_autostart()
         # reads the Run key once the app starts, so building a controller never
@@ -293,8 +300,22 @@ class AppController:
 
     # ---- what the UI reads ------------------------------------------------
     @property
+    def no_commands(self):
+        """True for the NORMAL 0-commands state (v3-38, I67).
+
+        Only a healthy file with an EMPTY list: a broken settings.json keeps
+        its errors and its "fix settings.json by hand" path, so the UI never
+        tells that user to add a command.
+        """
+        config = self.settings
+        return (config is not None and not config.commands
+                and not self.settings_errors)
+
+    @property
     def status_text(self):
         """The disabled menu line and the first part of the tooltip."""
+        if self.no_commands:
+            return NO_COMMANDS_STATUS
         if self.reconnecting:
             return RECONNECT_MESSAGE
         if self.state == STATE_ERROR:
@@ -395,6 +416,9 @@ class AppController:
         alive: a second listener would press the same hotkey twice.
         """
         with self._run_lock:
+            # v3-38 (I67): the user asked to listen; a later first command may
+            # auto-start on this intent (a fresh install, never --paused).
+            self._want_listening = True
             # "Try again" cancels a pending poll: a manual start always wins.
             # A run that is still winding down cannot be replaced yet (the
             # start is refused below): keep the recoverable error it already
@@ -407,7 +431,8 @@ class AppController:
         self._join_reconnect(pending)
         if not started and was_recoverable:
             with self._run_lock:
-                if not self._closed and not self.reconnecting:
+                if (not self._closed and not self.reconnecting
+                        and not self.no_commands):
                     # Restore the error the winding-down run already reported.
                     # Arming here is required: the run's end (_note_end) may
                     # already have run in the refusal gap, seen the cleared
@@ -451,6 +476,22 @@ class AppController:
         else:
             errors = []
         self.errors = list(errors)
+        if not config.commands:
+            # v3-38 (I67): 0 commands is a normal state, not an error. No model
+            # is loaded and no listener is built (the microphone never opens),
+            # and a prior STATE_ERROR cannot stick.
+            with self._run_lock:
+                self.state = STATE_PAUSED
+                self.message = None
+                self.command_count = 0
+                self.listening = False
+                self.commands = ()
+                self.settings = config
+                self.settings_errors = list(errors)
+                self.sound_on_trigger = bool(config.sound_on_trigger)
+                self._started_settings = None
+                self._restart_pending = False
+            return False
         if self._hotkey_error:
             # A registration problem recorded earlier survives this reset
             # (gate 1 note 2): _apply_hotkey re-syncs it on every apply.
@@ -535,6 +576,8 @@ class AppController:
         most one listener thread exists at any time.
         """
         with self._run_lock:
+            # v3-38 (I67): the user paused; a later first command stays off.
+            self._want_listening = False
             # A user pause always wins over the automatic retry (v3-23).
             was_reconnecting = self.reconnecting
             pending = self._cancel_reconnect_locked()
@@ -583,6 +626,11 @@ class AppController:
         with self._run_lock:              # every write of `listening` holds this
             listening = self.listening
             reconnecting = self.reconnecting
+        # v3-38 (I67): with no command there is nothing to start; a stray
+        # toggle (the pause hotkey included) is a safe no-op that changes no
+        # intent and plays no sound.
+        if not listening and not reconnecting and self.no_commands:
+            return False
         # While reconnecting `listening` is False; pause must CANCEL the poll
         # instead of starting a second listener (v3-23).
         if listening or reconnecting:
@@ -1230,6 +1278,10 @@ class AppController:
                     # is overwritten below even when the restart then fails.
                     restart = (self._restart_fields(new_settings)
                                != self._restart_fields(self._started_settings))
+                    # v3-38 (I67): the apply that adds the FIRST command to an
+                    # empty file may auto-start, but only on the user's intent.
+                    had_commands = (self.settings is not None
+                                    and bool(self.settings.commands))
                     self.settings = new_settings
                     self.settings_errors = []
                     self.sound_on_trigger = bool(new_settings.sound_on_trigger)
@@ -1237,7 +1289,29 @@ class AppController:
                     # (gate: the Status tab agrees with the file after every apply).
                     self.commands = _command_rows(new_settings.commands)
                 failed = False
-                if listening and restart:
+                if not new_settings.commands:
+                    # v3-38 (I67): 0 commands after a save (the last command was
+                    # deleted) is a NORMAL state: stop the run, never try to
+                    # start one. The intent to listen is preserved, so Undo
+                    # restarts only if the user had it on before the delete.
+                    if (listening or stale) and not self._stop_locked():
+                        failed = True
+                    else:
+                        with self._run_lock:
+                            self._started_settings = None
+                            self._restart_pending = False
+                            if not self.listening:
+                                self.state = STATE_PAUSED
+                                self.message = None
+                elif (not had_commands and not failed and not self.listening
+                      and self._want_listening
+                      and any(command.enabled
+                              for command in new_settings.commands)):
+                    # v3-38 (I67): the first command of a fresh install starts
+                    # listening automatically; after a user pause it stays off.
+                    if not self._start_locked(new_settings):
+                        failed = True
+                elif listening and restart:
                     if not self._stop_locked():
                         self._restart_pending = True
                         failed = True
@@ -1275,6 +1349,7 @@ class AppController:
                             # it in _start_locked and must not inherit it).
                             self._recoverable_error = True
                     elif ((was_listening or was_reconnecting)
+                          and new_settings.commands
                           and not self._closed):
                         # The run died DURING this apply, or the user was already
                         # waiting for the microphone, so the poll cancelled on
@@ -1850,6 +1925,7 @@ class AppController:
         with self._run_lock:
             return {"state": self.state,
                     "status_text": self.status_text,
+                    "no_commands": self.no_commands,
                     "listening": self.listening,
                     "reconnecting": self.reconnecting,
                     "command_count": self.command_count,

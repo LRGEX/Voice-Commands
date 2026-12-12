@@ -100,13 +100,14 @@ def test_settings_export_refuses_invalid_settings_without_writing(tmp_path):
         settings.export_settings(dict(commands=[]), exported)
     assert not exported.exists()
 
-    with pytest.raises(ValueError):
-        settings.export_settings(
-            settings.Settings(commands=[], version=1, mic_device=None,
-                              model_path=listener.MODEL_PATH, theme="dark",
-                              sound_on_trigger=False, pause_hotkey=""),
-            exported)
-    assert not exported.exists()
+    # v3-38 (I67): an EMPTY command list is a valid settings file for export.
+    settings.export_settings(
+        settings.Settings(commands=[], version=1, mic_device=None,
+                          model_path=listener.MODEL_PATH, theme="dark",
+                          sound_on_trigger=False, pause_hotkey=""),
+        exported)
+    assert json.loads(exported.read_text(encoding="utf-8"))["commands"] == []
+    exported.unlink()
 
     with pytest.raises(ValueError):
         settings.export_settings(
