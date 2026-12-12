@@ -191,3 +191,7 @@
 - L61 Animation items: pin BOTH directions of a transition with intermediate frames; count live Tk `after` jobs whose script
   names the tick (not `_anim_job is None`) across forward/reverse/hide; cancel before arming at EVERY scheduling site
   (grep them). Pre-render frames at size × DPI scaling and swap cached CTkImages (0.09 ms/frame). (v3-05)
+
+## Retired 2026-12-12 (v3-34 curation)
+- L65 Thread every new `Settings` field through `window.py` `_start_apply` `settings.Settings(...)` or window applies reset it.
+  `AppController._start_locked` resets `self.errors`, so re-append runtime errors (e.g. hotkey failures) after it. (v3-12)
