@@ -20,9 +20,6 @@
 - L61 Animation items: pin BOTH directions of a transition with intermediate frames; count live Tk `after` jobs whose script
   names the tick (not `_anim_job is None`) across forward/reverse/hide; cancel before arming at EVERY scheduling site
   (grep them). Pre-render frames at size × DPI scaling and swap cached CTkImages (0.09 ms/frame). (v3-05)
-- L62 A rendered image needs a widget read-back pin (`label.cget("image")`); probe EVERY stroke of a mark. Strict pixel
-  probes belong at 256 px (LANCZOS downscale rings RGB near alpha edges at 24/64 px: keep body pins ≥4 px from strokes).
-  A REG whose pre-fix failure is a missing NEW attribute proves nothing: assert a pre-existing observable. Restore a removed pin in place. (v3-05, v3-06)
 - L63 A new product module must join THREE lists in the same change: `self_test._check_imports`, `tests/test_packaging.py`
   `PRODUCT_MODULES` and `LOCAL_MODULES`. A new `Command` field is emitted by `asdict` and breaks `ONE_COMMAND` exact-JSON pins. (v3-10)
 - L65 Thread every new `Settings` field through `window.py` `_start_apply` `settings.Settings(...)` or window applies reset it.
@@ -37,3 +34,6 @@
 - L70 A periodic Tk `after` chain dies silently on one raise (windowed build: stderr is None): keep the re-arm OUTSIDE
   the guarded pass, log via `error_log`, pin the chain by counting live `after info` jobs AND pin the log call. A watcher
   for a repeated user action loops (pin 2 pokes); conftest guards EVERY event name incl. `.Show`; canaries never signal. (v3-30)
+- L71 window.py test radius = the FULL suite (41/49 test files build the window via helpers/fixtures; grep by name misses
+  them). A start()-time settings load must be existence-guarded (`settings.load` CREATES the file; conftest forbids the
+  default path) and runs `ensure_settings_ready()` side effects (hotkey). A meter's "off" keys on `_listening`. (v3-31)

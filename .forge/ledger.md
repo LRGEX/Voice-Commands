@@ -224,7 +224,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. v3.6 refine (I66) in full auto: v3-31 -> v3-37, stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works"). Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
+1. v3.6 refine (I66) in full auto (v3-31 accepted 2026-12-12): v3-32 -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works"). Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -290,3 +290,4 @@
 - 2026-12-12 · v3-30-window-loop-resilience · TEST-CMD 10 files ok · 76 min wall (+17 min first run to waiting_user) · Gate 1 REJECT (Architect item error: TEST-CMD missed 4 radius files + conftest) → ASK_USER (item.md fix) → APPROVE · 1 audit correction (one-shot show watcher) · opencode-go · spot-checked clean.
 - 2026-12-12 · v3-31-state-paused-cues · ESCALATED gate1 rejected twice (Architect item error: TEST-CMD missed 4, then 7 radius files + a test_app.py fixture line in SCOPE) · 23 min · no builder commits · re-run `-r` with the whole window test radius.
 - 2026-12-12 · v3-31-state-paused-cues-r · ESCALATED gate1 rejected twice (Architect item error: 4 more window test files reached via shared fixtures) · 15 min · measured 41/49 test files touch the window -> window.py items use the full suite as TEST-CMD · re-run `-r-r`.
+- 2026-12-12 · v3-31-state-paused-cues-r-r · full suite TEST-CMD ok · 62 min wall · gates agy `gemini-4-neon-medium` · opencode-go · first-pass, 0 audit rounds · v3-31 chain total ~1 h 40 min (2 Architect item errors).

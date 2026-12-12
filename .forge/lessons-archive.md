@@ -176,3 +176,8 @@
   Use `grid_remove()` / `grid()` to hide/show inline panels without row renumbering. (v3-11)
 - L66 Cache `(hotkey, mode, armed)` in drain-rendered recorders so keycaps don't churn ~10x/s; tear down armed recorders
   before `discard_window` on a shared root so `<KeyPress>` bindings don't leak across tests. (v3-14)
+
+## Retired 2026-12-12 (v3-31 curation)
+- L62 A rendered image needs a widget read-back pin (`label.cget("image")`); probe EVERY stroke of a mark. Strict pixel
+  probes belong at 256 px (LANCZOS downscale rings RGB near alpha edges at 24/64 px: keep body pins ≥4 px from strokes).
+  A REG whose pre-fix failure is a missing NEW attribute proves nothing: assert a pre-existing observable. Restore a removed pin in place. (v3-05, v3-06)
