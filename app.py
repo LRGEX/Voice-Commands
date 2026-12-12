@@ -112,12 +112,16 @@ def main(start_listening=True, lock_name=None, show=False, self_test=False,
         Same rule as watch_quit: never Tk off the main thread, so the main
         thread's drain() runs the very `show()` the tray's Open item does. A
         daemon with a 100 ms auto-reset wait, so it cannot hold the interpreter
-        open and one signal is one open.
+        open.
+
+        Unlike watch_quit it NEVER returns after one signal: the user hides the
+        window again with the X and starts the exe again, again and again, so
+        every second start must reach a waiter -- a one-shot watcher would make
+        every start after the first a silent no-op (v3-30 audit).
         """
         while not stop_watching.is_set():
             if show_request.wait(show_event):
                 window.request("open")
-                return
 
     def shutdown():
         """The main thread's exit path, run from StatusWindow.drain()."""

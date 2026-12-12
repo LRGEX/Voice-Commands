@@ -84,8 +84,11 @@ def pump(root, predicate, timeout=3.0):
 
 # ---- the defect itself: one raising pass must not end the chain ------------
 
-def test_a_raising_pass_still_rearms_the_100ms_drain_VC330A_REG(controller, windows):
+def test_a_raising_pass_still_rearms_the_100ms_drain_VC330A_REG(controller, windows,
+                                                               tmp_path):
     """REGRESSION: VC330A_REG - a raising pass is logged and the timer re-arms."""
+    error_log = app_helpers.tray_module("error_log")
+    log_path = tmp_path / "logs" / "error.log"
     window = windows(controller)
     cancel_drain_jobs(window)
     assert drain_job_ids(window) == []
@@ -93,22 +96,31 @@ def test_a_raising_pass_still_rearms_the_100ms_drain_VC330A_REG(controller, wind
     def raising_render():
         raise RuntimeError("simulated _render failure")
 
-    window._render = raising_render
-    window._dirty = True
-    window._running = True
-    raised = []
+    # The LOGGING WIRING is the pin, not just error_log.py in isolation (v3-30
+    # audit: deleting `error_log.log_exception("drain")` left this test green).
+    error_log.install(path=log_path)
     try:
+        window._render = raising_render
+        window._dirty = True
+        window._running = True
+        raised = []
         try:
             window.drain()
         except Exception as error:      # pre-fix the raise unwinds out of drain()
             raised.append(error)
+        jobs = drain_job_ids(window)
+        cancel_drain_jobs(window)
     finally:
         window._running = False
+        error_log.reset(None)
 
-    jobs = drain_job_ids(window)
-    cancel_drain_jobs(window)
     assert raised == [], "drain() must contain a failing pass and log it"
     assert len(jobs) == 1, f"the 100 ms drain chain was not re-armed: {jobs}"
+    assert log_path.is_file(), "the raising drain pass wrote no error log"
+    text = log_path.read_text(encoding="utf-8")
+    assert "simulated _render failure" in text, \
+        "the drain pass's exception never reached the error log"
+    assert "drain" in text, "the log record does not say where it came from"
 
 
 def test_later_requests_are_still_handled_after_a_raise_VC330B_REG(controller, windows):
@@ -146,6 +158,42 @@ def test_later_requests_are_still_handled_after_a_raise_VC330B_REG(controller, w
     assert handled, "the requests queued after the raise were never handled"
     assert shown == ["raised", "opened"], shown
     assert window.requests.empty()
+
+
+def test_a_raising_on_exit_is_logged_and_the_loop_is_quit_VC330H(
+        controller, windows, tmp_path, monkeypatch):
+    """A raising on_exit sets `_running = False`, so nothing would re-arm.
+
+    The guarded `_shutdown()` block is the only thing that ends that stranded
+    `mainloop()` (window.py:826-840): the cause goes to the log and the
+    best-effort `root.quit()` lets app.py's idempotent `finally` finish.
+    """
+    error_log = app_helpers.tray_module("error_log")
+    log_path = tmp_path / "logs" / "error.log"
+    window = windows(controller)
+    cancel_drain_jobs(window)
+    quits = []
+
+    def raising_exit():
+        raise RuntimeError("simulated shutdown failure")
+
+    window.on_exit = raising_exit
+    window._running = True
+    window._exit_requested = True
+    monkeypatch.setattr(window.root, "quit", lambda: quits.append(1))
+    error_log.install(path=log_path)
+    try:
+        window.drain()
+    finally:
+        cancel_drain_jobs(window)
+        window._running = False
+        window._exit_requested = False
+        error_log.reset(None)
+
+    assert quits == [1], "a raising on_exit stranded a timerless mainloop"
+    text = log_path.read_text(encoding="utf-8")
+    assert "drain shutdown" in text
+    assert "simulated shutdown failure" in text
 
 
 # ---- the error log: bounded, de-duplicated, never raising ------------------
@@ -339,12 +387,97 @@ def test_a_second_start_asks_the_running_window_to_show_VC330E_REG(
             if thread.name == app.SHOW_WATCHER_THREAD] == []
 
 
+def test_every_second_start_asks_the_window_to_show_VC330G_REG(
+        tmp_path, model, unique_lock_name, unique_quit_event_name, monkeypatch):
+    """REGRESSION: VC330G_REG - EVERY second start shows it, not only the first.
+
+    The user's normal loop: hide the window with the X, start the exe again --
+    again and again. A watcher that answers one signal and returns makes every
+    later start a silent no-op (the auto-reset event then stays signalled with
+    no waiter), which is the reported symptom coming back after one use.
+    """
+    app = app_helpers.tray_module("app")
+    show_request = app_helpers.tray_module("show_request")
+    assert "quit_event_name" in inspect.signature(app.main).parameters
+    show_name = show_request.name_for(unique_quit_event_name)
+    assert show_name != show_request.EVENT_NAME, "the test uses a real event name"
+    settings_path = tmp_path / "VoiceCommands" / "settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(json.dumps({"commands": ONE_COMMAND}), encoding="utf-8")
+    controllers, windows = [], []
+
+    def make_controller():
+        made = app_helpers.make_controller(settings_path, model)
+        controllers.append(made)
+        return made
+
+    class RecordingWindow(app.StatusWindow):
+        """The real window; show() is recorded, so nothing is mapped on screen."""
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.shown_from = []
+            windows.append(self)
+
+        def show(self):
+            self.shown_from.append(threading.current_thread().name)
+            self._assert_main_thread()
+
+    class RecordingTray:
+        """No icon: two second-start pokes, then the Exit click."""
+
+        def __init__(self, controller, on_exit=None, on_open=None):
+            self.on_exit = on_exit
+
+        def run(self):
+            threading.Thread(target=self.poke_twice, name="vcv-test-poke",
+                             daemon=True).start()
+
+        def poke_twice(self):
+            try:
+                # Exit may only be queued once the Tk loop is really up (the
+                # CTk titlebar prelude race pinned in tests/test_app.py).
+                app_helpers.wait_until(
+                    lambda: bool(windows) and getattr(
+                        windows[0].root, "_window_exists", False), timeout=10)
+                for expected in (1, 2):
+                    show_request.request_show(show_name)
+                    app_helpers.wait_until(
+                        lambda: len(windows[0].shown_from) >= expected, timeout=3)
+            finally:
+                self.on_exit()
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(app, "AppController", make_controller)
+    monkeypatch.setattr(app, "StatusWindow", RecordingWindow)
+    monkeypatch.setattr(app, "TrayIcon", RecordingTray)
+
+    code = app.main(start_listening=False, lock_name=unique_lock_name,
+                    quit_event_name=unique_quit_event_name)
+
+    assert code == 0
+    assert windows, "app.main() did not build the window"
+    window = windows[0]
+    assert window.shown_from == ["MainThread", "MainThread"], \
+        f"a second start was ignored after the first: {window.shown_from}"
+    assert window.tk_violations == []
+    assert window._closed is True
+    assert [thread for thread in threading.enumerate()
+            if thread.name == app.SHOW_WATCHER_THREAD] == []
+
+
 def test_a_test_may_not_touch_the_production_show_event_VC330F_REG():
     """REGRESSION: VC330F_REG - the suite guard refuses the user's show event.
 
     The same canary shape as `test_quit.py`'s quit-event one: it never signals
-    anything, and if the guard regresses the handle it leaves is closed here at
-    once (create/open + close neither signals nor removes the user's event, L42).
+    anything -- it only CREATES or OPENS a handle, and if the guard regresses
+    the handle it leaves is closed here at once (create/open + close neither
+    signals nor removes the user's event, L42). `request_show()` is therefore
+    NOT probed with the production name: a regressed guard would SetEvent the
+    user's live event and pop their window onto the desktop (v3-30 audit); its
+    `_open()` call is the case just above.
     """
     show_request = app_helpers.tray_module("show_request")
 
@@ -363,8 +496,6 @@ def test_a_test_may_not_touch_the_production_show_event_VC330F_REG():
     assert refused(lambda: show_request._open(show_request.SYNCHRONIZE,
                                               show_request.EVENT_NAME)) is True, \
         "a test may open the user's real show event"
-    assert refused(lambda: show_request.request_show(show_request.EVENT_NAME)) is True, \
-        "a test may signal the user's real show event"
     assert refused(lambda: show_request.create(
         show_request.name_for(quit_request.EVENT_NAME))) is True, \
         "a test may create the app's derived show event"
