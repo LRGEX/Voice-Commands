@@ -1,0 +1,137 @@
+{
+  "state": "escalated",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-12T19:40:39.065Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-12T19:40:39.069Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-12T19:40:39.149Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 3b703de6867405f457df77fb9c778adc01a5db33"
+    },
+    {
+      "ts": "2026-12-12T19:40:39.156Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T19:40:39.157Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 4252bb7793c2e5c72da118b3140694c687984da60b0ee04e8d06b2c721495a67"
+    },
+    {
+      "ts": "2026-12-12T20:07:44.397Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T20:09:17.557Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user \"approved\" 2026-12-12, ledger I66 (direction \"Voice test\"; mockup design/ui-v3-refine.html scene 5 \"Test voice\"); README fixes recorded in the ledger HANDOFF (v3-35b review)"
+    },
+    {
+      "ts": "2026-12-12T20:09:17.559Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-12T20:09:17.607Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 3b703de6867405f457df77fb9c778adc01a5db33"
+    },
+    {
+      "ts": "2026-12-12T20:09:17.654Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T20:09:17.657Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 4252bb7793c2e5c72da118b3140694c687984da60b0ee04e8d06b2c721495a67"
+    },
+    {
+      "ts": "2026-12-12T20:26:41.575Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-12T20-09-18-217Z_01a26bdf-ca88-71c7-b354-ea8c7b800e9b.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-12T20:26:41.704Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 04-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T20:26:41.706Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 4252bb7793c2e5c72da118b3140694c687984da60b0ee04e8d06b2c721495a67"
+    },
+    {
+      "ts": "2026-12-12T20:42:44.946Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-12T20-26-42-148Z_01a26bef-b863-7073-b150-c9b57641e6e8.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-12T20:42:45.078Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 05-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T20:42:45.080Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 4252bb7793c2e5c72da118b3140694c687984da60b0ee04e8d06b2c721495a67"
+    },
+    {
+      "ts": "2026-12-12T21:02:08.960Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-12T20-42-45-473Z_01a26bfe-6b60-742c-a15a-4875d6c923ff.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-12T21:02:09.112Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 06-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T21:02:09.114Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 4252bb7793c2e5c72da118b3140694c687984da60b0ee04e8d06b2c721495a67"
+    },
+    {
+      "ts": "2026-12-12T21:17:52.519Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "builder did not finish after 3 continues (last attempt: stall — session log 2026-12-12T21-02-09-592Z_01a26c10-2eb8-7051-90ba-a0a3acf426c4.jsonl…)"
+    }
+  ]
+}
