@@ -139,6 +139,7 @@ MODEL_POLL_MS = 200      # how often the Commands tab re-checks the model load
 
 ACTIVITY_TAB = "Activity"
 COMMANDS_TAB = "Commands"
+COMMANDS_HEADER = "Your commands"   # v3-33 (F31): no second count
 SETTINGS_TAB = "Settings"
 CHECKING_MODEL = "checking the model\u2026"
 MODEL_FAILED = "the model could not be loaded: "
@@ -186,6 +187,10 @@ RECORDER_ARMED = "Press the keys\u2026 (Esc to cancel)"
 RECORDER_HINT = "That key cannot be recorded. Try another one, or type it instead."
 PAUSE_RECORDER_IDLE = "Click to record"
 PAUSE_RECORDER_ARMED = "Press keys\u2026"
+# v3-33 (F15): the pause field's text is 20 design px (25 physical) tall, so it
+# and its 2 px inset stay INSIDE the field's 35 physical px and never cover the
+# 1 px border (a CTkLabel's default 28 is 35 physical = the whole field).
+PAUSE_FIELD_TEXT_H = 20
 # The live held-modifier preview of an armed recorder ("●  Ctrl + …").
 MODIFIER_ORDER = ("ctrl", "alt", "shift", "win")
 
@@ -358,13 +363,17 @@ MIC_HELP_PAUSED = "Turn on Listening to test the microphone."
 AUTOSTART_SUBTITLE = "Runs in the tray after you sign in"
 SOUND_TITLE = "Sound on trigger"
 SOUND_SUBTITLE = "A short click when a command fires"
-SOUND_TEST = "Test"                 # v2-07: hear the cue once
+SOUND_TEST = "Play sample"          # v2-07: hear the cue once (v3-33: a link)
 APPEARANCE_TITLE = "Appearance"
 ABOUT_VERSION_TITLE = "Version"
 ABOUT_MODEL_TITLE = "Speech model"
 ABOUT_SETTINGS_TITLE = "Settings file"
 ABOUT_OFFLINE = " \u00b7 offline"      # the design's `.v`: "<model> \u00b7 offline"
-OPEN_SETTINGS = "Open"
+OPEN_SETTINGS = "Show in folder"
+# v3-33 (F17): ONE right-aligned control column of the mockup's `.set` row
+# (design/ui-v3-refine.html:194 `grid-template-columns: 1fr 150px`), wide enough
+# for the widest control it holds -- the Appearance selector measures 167 px.
+SETTING_CONTROL_WIDTH = 170
 EXPORT_SETTINGS = "Export\u2026"
 IMPORT_SETTINGS = "Import\u2026"
 SETTINGS_BACKUP_HELP = "Save or restore your commands and settings as JSON"
@@ -378,8 +387,10 @@ ABOUT_PATH_WIDTH = 240
 # The UPDATES card (v3-26): the controller's own update state, painted here.
 UPDATE_CHECK = "Check for updates"
 UPDATE_CHECKING = "Checking for updates\u2026"
-UPDATE_UP_TO_DATE = "You're up to date"
-UPDATE_CURRENT = "Current version: {version}"
+# v3-33 (F14): the version is drawn ONCE, in About; the Updates card names the
+# state instead, and adds the check time once a check finished in this run.
+UPDATE_LATEST = "You're on the latest version"
+UPDATE_LATEST_CHECKED = "You're on the latest version \u00b7 checked {when}"
 UPDATE_AVAILABLE = "Update available: {version}"
 UPDATE_DOWNLOADING = "Downloading {version}\u2026"
 UPDATE_DOWNLOADING_PCT = "Downloading {version}\u2026 {percent}%"
@@ -620,6 +631,9 @@ class StatusWindow:
         self.sound_message = ""
         self.settings_titles = []       # the three card labels (MICROPHONE...)
         self.setting_rows = {}          # "autostart"/"sound"/"appearance" rows
+        # v3-33 (F17): each row's subtitle line is its own frame, so the Sound
+        # "Play sample" link can sit on that line.
+        self.subtitle_rows = {}
         self._sound_requested = None    # the value the last switch click asked for
         # The v3-13 pause hotkey row: the typed value, its message and the
         # saved value last shown (a save/clear goes through the ONE apply path).
@@ -667,13 +681,13 @@ class StatusWindow:
         self._settings_transfer_path = None
         self.settings_file = None       # the full path the About card names
         # v3-26: the UPDATES card and the Activity banner's dismissal.
-        self.update_version_label = None
         self.update_status_label = None
         self.update_note_label = None
         self.update_progress_bar = None
         self.check_updates_button = None
         self.install_update_button = None
         self._update_dismissed = None   # the latest_version the user dismissed
+        self._update_checked_at = None  # v3-33 (F14): when a check finished here
         self._visible = False
         self._listening = False
         self._state = STATE_PAUSED
@@ -1196,13 +1210,9 @@ class StatusWindow:
         header = ctk.CTkFrame(scroller, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=12, pady=(2, 10))
         header.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(header, text=COMMANDS_TAB, anchor="w",
+        ctk.CTkLabel(header, text=COMMANDS_HEADER, anchor="w",
                      font=ui_theme.font(14, "bold"),
                      text_color=ui_theme.TEXT).grid(row=0, column=0, sticky="w")
-        self.commands_count_label = ctk.CTkLabel(
-            header, text="0", anchor="w", font=ui_theme.font(14),
-            text_color=ui_theme.FAINT)
-        self.commands_count_label.grid(row=0, column=1, sticky="w", padx=(6, 0))
         self.add_button = ctk.CTkButton(
             header, text="+  Add command", width=116, height=28,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.PRIMARY,
@@ -1219,11 +1229,13 @@ class StatusWindow:
             scroller, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.delete_reason_label.grid(row=2, column=0, sticky="ew", padx=12)
+        self.delete_reason_label.grid_remove()         # v3-33: empty = no row
         self.editor_notice_label = ctk.CTkLabel(
             scroller, text="", anchor="w", justify="left", wraplength=380,
             text_color=MUTED)
         self.editor_notice_label.grid(row=3, column=0, sticky="ew", padx=12,
                                      pady=(4, 0))
+        self.editor_notice_label.grid_remove()         # v3-33: empty = no row
 
         # The form's variables outlive the editor card: every rebuild restores
         # the fields from them, so a repaint never loses what was typed.
@@ -1274,13 +1286,47 @@ class StatusWindow:
         self.confidence_pct_var.trace_add("write", self._confidence_pct_changed)
 
     def _form_message_label(self, parent, row):
-        """One field's live message line under that field."""
+        """One field's live message line under that field (hidden while empty)."""
         label = ctk.CTkLabel(parent, text="", anchor="w", justify="left",
                              wraplength=380, font=ui_theme.font(11),
                              text_color=ui_theme.FAINT)
         label.grid(row=row, column=0, columnspan=2, sticky="ew", padx=14,
                    pady=(4, 0))
+        label.grid_remove()
         return label
+
+    def _notice(self, label, text, color=None):
+        """A notice or message line: gridded only while it says something.
+
+        v3-33 (F11/F12): an empty CTkLabel still reserves its grid row --
+        measured 35 px each, 315 px of dead space on the Settings tab and 450 px
+        in the editor. `grid_remove()` gives the row back and `grid()` restores
+        the line IN PLACE (never a rebuild, so typed text survives, L64). This
+        is the same pattern the app picker's notice already used. `color` is
+        written only when given, so a caller keeps its own colour cache.
+        """
+        self._assert_main_thread()
+        if label is None or not label.winfo_exists():
+            return
+        if label.cget("text") != text:
+            label.configure(text=text)
+        if color is not None:
+            label.configure(text_color=color)
+        self._update_visible(label, bool(text))
+
+    def _link_button(self, parent, text, command):
+        """A text-only ACCENT link (v3-33, F16/F17): no fill, no centring.
+
+        CTkButton centres its text in a fixed `width`, which pushed the old
+        "Type it instead" off its field's axis; `anchor="w"` + a 1 px width
+        makes the text start exactly at the button's left edge. CTkButton sets
+        `cursor="hand2"` itself (ctk_button.py:495-507).
+        """
+        return ctk.CTkButton(
+            parent, text=text, width=1, height=18, fg_color="transparent",
+            hover_color=ui_theme.SURFACE_2, text_color=ui_theme.ACCENT_TEXT,
+            border_width=0, font=ui_theme.font(ui_theme.FONT_LABEL),
+            anchor="w", command=command)
 
     def _build_settings(self, tab):
         """The Settings tab (design #p-settings): MICROPHONE, GENERAL, BACKUP, ABOUT.
@@ -1339,6 +1385,7 @@ class StatusWindow:
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.mic_notice_label.grid(row=4, column=0, columnspan=2, sticky="ew",
                                    padx=14, pady=(4, 12))
+        self.mic_notice_label.grid_remove()            # v3-33: empty = no row
 
         # ---- General -----------------------------------------------------
         general = self._settings_card(scroller, 1, "GENERAL", pady=(12, 4))
@@ -1362,6 +1409,7 @@ class StatusWindow:
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.autostart_reason_label.grid(row=2, column=0, columnspan=2,
                                          sticky="ew", padx=14, pady=(0, 4))
+        self.autostart_reason_label.grid_remove()      # v3-33: empty = no row
         self._setting_rule(general, 3)
 
         # Sound on trigger (v2-04): a saved boolean; the click itself is played
@@ -1378,19 +1426,17 @@ class StatusWindow:
         self.sound_switch.grid(row=0, column=1, rowspan=2, sticky="e",
                                padx=(12, 0))
         # v2-07: hear the cue once, through the SAME player on `vcv-sound`.
-        self.sound_test_button = ctk.CTkButton(
-            sound_row, text=SOUND_TEST, width=52, height=28,
-            fg_color=ui_theme.SURFACE_2, hover_color=ui_theme.SURFACE_3,
-            text_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S,
-            border_width=0, font=ui_theme.font(ui_theme.FONT_SUB),
-            command=self._on_sound_test)
-        self.sound_test_button.grid(row=0, column=2, rowspan=2, sticky="e",
-                                    padx=(8, 0))
+        # v3-33 (F17): a LINK on the subtitle line, so the switch keeps the one
+        # control column instead of being pushed 73 px left by a button.
+        self.sound_test_button = self._link_button(
+            self.subtitle_rows["sound"], SOUND_TEST, self._on_sound_test)
+        self.sound_test_button.grid(row=0, column=1, sticky="w", padx=(6, 0))
         self.sound_notice_label = ctk.CTkLabel(
             general, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.sound_notice_label.grid(row=5, column=0, columnspan=2,
                                      sticky="ew", padx=14, pady=(0, 4))
+        self.sound_notice_label.grid_remove()          # v3-33: empty = no row
         self._setting_rule(general, 6)
 
         # Appearance (v2-01): applied live, then saved through the SAME
@@ -1417,6 +1463,7 @@ class StatusWindow:
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.theme_notice_label.grid(row=8, column=0, columnspan=2, sticky="ew",
                                      padx=14, pady=(0, 4))
+        self.theme_notice_label.grid_remove()          # v3-33: empty = no row
 
         # Pause / resume hotkey (v3-13): typing + Save/Clear, validated by the
         # REAL settings rule, saved through the SAME serialised apply path.
@@ -1425,24 +1472,26 @@ class StatusWindow:
                                       key="pause_hotkey")
         self.pause_hotkey_var = tkinter.StringVar(master=self.root)
         self.pause_recorder_field = ctk.CTkFrame(
-            pause_row, width=110, height=28, fg_color=ui_theme.SURFACE_2,
+            pause_row, width=110, height=32, fg_color=ui_theme.SURFACE_2,
             corner_radius=ui_theme.RADIUS_S, border_width=1,
             border_color=ui_theme.BORDER)
-        self.pause_recorder_field.grid(row=0, column=1, rowspan=2, sticky="e",
+        self.pause_recorder_field.grid(row=0, column=1, rowspan=2, sticky="ew",
                                        padx=(12, 0))
         self.pause_recorder_field.grid_propagate(False)
         self.pause_recorder_field.grid_columnconfigure(0, weight=1)
-        self.pause_recorder_body = ctk.CTkFrame(self.pause_recorder_field,
-                                                fg_color="transparent")
-        self.pause_recorder_body.grid(row=0, column=0, sticky="w", padx=8)
+        # v3-33 (F15): NO inner body frame. A transparent CTkFrame still paints
+        # its own canvas (the parent's bg) over the field's 1 px border -- the
+        # measured notch was exactly the body's right edge -- so the recorder's
+        # labels go straight into the field, inset on every side.
+        self.pause_recorder_body = self.pause_recorder_field
         self._bind_pause_recorder_clicks(self.pause_recorder_field)
         self.pause_recorder_field.bind(
             "<FocusOut>", self._on_pause_recorder_focus_out)
         self.pause_hotkey_entry = ctk.CTkEntry(
-            pause_row, textvariable=self.pause_hotkey_var, width=110, height=28,
+            pause_row, textvariable=self.pause_hotkey_var, width=110, height=32,
             fg_color=ui_theme.SURFACE_2, border_color=ui_theme.BORDER,
             corner_radius=ui_theme.RADIUS_S)
-        self.pause_hotkey_entry.grid(row=0, column=1, rowspan=2, sticky="e",
+        self.pause_hotkey_entry.grid(row=0, column=1, rowspan=2, sticky="ew",
                                      padx=(12, 0))
         self.pause_hotkey_save_button = ctk.CTkButton(
             pause_row, text=PAUSE_SAVE, width=52, height=28,
@@ -1460,12 +1509,8 @@ class StatusWindow:
             command=self._on_pause_hotkey_clear)
         self.pause_hotkey_clear_button.grid(row=0, column=3, rowspan=2,
                                             sticky="e", padx=(4, 0))
-        self.pause_type_instead_button = ctk.CTkButton(
-            pause_row, text=TYPE_INSTEAD, width=90, height=18,
-            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-            text_color=ui_theme.MUTED, corner_radius=ui_theme.RADIUS_S,
-            border_width=0, font=ui_theme.font(11),
-            command=self.pause_type_instead_clicked)
+        self.pause_type_instead_button = self._link_button(
+            pause_row, TYPE_INSTEAD, self.pause_type_instead_clicked)
         self.pause_type_instead_button.grid(row=2, column=1,
                                             sticky="w", padx=(12, 0))
         self.pause_hotkey_message_label = ctk.CTkLabel(
@@ -1474,6 +1519,7 @@ class StatusWindow:
         self.pause_hotkey_message_label.grid(row=11, column=0, columnspan=2,
                                              sticky="ew", padx=14,
                                              pady=(0, 12))
+        self.pause_hotkey_message_label.grid_remove()  # v3-33: empty = no row
         self._paint_pause_hotkey_mode()
 
         # ---- Backup (v3-24, I57) ------------------------------------------
@@ -1508,16 +1554,12 @@ class StatusWindow:
             font=ui_theme.font(ui_theme.FONT_LABEL), text_color=MUTED)
         self.settings_notice_label.grid(row=3, column=0, columnspan=2,
                                         sticky="ew", padx=14, pady=(0, 12))
+        self.settings_notice_label.grid_remove()       # v3-33: empty = no row
 
         # ---- Updates (v3-26, I59) ------------------------------------------
         # Built ONCE: every later state change toggles widgets with grid() /
         # grid_remove(), so typing in another card is never lost (L64).
         updates = self._settings_card(scroller, 3, "UPDATES")
-        self.update_version_label = ctk.CTkLabel(
-            updates, text=f"v{version.VERSION}", anchor="w",
-            font=ui_theme.font(ui_theme.FONT_LABEL), text_color=ui_theme.MUTED)
-        self.update_version_label.grid(row=1, column=0, columnspan=2,
-                                       sticky="w", padx=14, pady=(0, 4))
         self.update_status_label = ctk.CTkLabel(
             updates, text="", anchor="w", justify="left", wraplength=380,
             font=ui_theme.font(ui_theme.FONT_SUB), text_color=ui_theme.TEXT)
@@ -1565,10 +1607,10 @@ class StatusWindow:
         self.about_path_label = self._about_row(
             about, 3, ABOUT_SETTINGS_TITLE, "")
         self.open_settings_button = ctk.CTkButton(
-            about, text=OPEN_SETTINGS, width=44, height=22,
+            about, text=OPEN_SETTINGS, width=1, height=22,
             fg_color="transparent", hover_color=ui_theme.SURFACE_2,
             text_color=ui_theme.ACCENT_TEXT, border_width=0,
-            font=ui_theme.font(ui_theme.FONT_SUB),
+            font=ui_theme.font(ui_theme.FONT_SUB), anchor="w",
             command=self.open_settings_folder_clicked)
         self.open_settings_button.grid(row=3, column=2, sticky="e", padx=(6, 14),
                                        pady=(2, 14))
@@ -1649,19 +1691,29 @@ class StatusWindow:
         frame.grid(row=row, column=0, columnspan=2, sticky="ew", padx=14,
                    pady=(8, 4))
         frame.grid_columnconfigure(0, weight=1)
+        # v3-33 (F17): ONE control column of equal width on every row, its
+        # control right-aligned; an extra button (the pause row's Save/Clear)
+        # goes to column 2, never into the main column's place.
+        frame.grid_columnconfigure(1, minsize=SETTING_CONTROL_WIDTH)
         title_label = ctk.CTkLabel(frame, text=title, anchor="w",
                                    font=ui_theme.font(),
                                    text_color=ui_theme.TEXT)
         title_label.grid(row=0, column=0, sticky="w")
         subtitle_label = None
+        subtitle_row = None
         if subtitle:
+            # The subtitle has its own line frame, so a link can sit ON it
+            # (the Sound row's "Play sample", v3-33/F17).
+            subtitle_row = ctk.CTkFrame(frame, fg_color="transparent")
+            subtitle_row.grid(row=1, column=0, sticky="w", pady=(2, 0))
             subtitle_label = ctk.CTkLabel(
-                frame, text=subtitle, anchor="w",
+                subtitle_row, text=subtitle, anchor="w",
                 font=ui_theme.font(ui_theme.FONT_SUB),
                 text_color=ui_theme.MUTED)
-            subtitle_label.grid(row=1, column=0, sticky="w", pady=(2, 0))
+            subtitle_label.grid(row=0, column=0, sticky="w")
         if key is not None:
             self.setting_rows[key] = (title_label, subtitle_label)
+            self.subtitle_rows[key] = subtitle_row
         return frame
 
     def _setting_rule(self, parent, row):
@@ -1854,6 +1906,12 @@ class StatusWindow:
         if widget.cget("state") != state:
             widget.configure(state=state)
 
+    def _update_latest_text(self):
+        """The idle / up-to-date line; the check time once one finished here (F14)."""
+        if self._update_checked_at is None:
+            return UPDATE_LATEST
+        return UPDATE_LATEST_CHECKED.format(when=self._update_checked_at)
+
     def _render_update(self, update):
         """The UPDATES card follows the controller's `update` dict.
 
@@ -1869,14 +1927,16 @@ class StatusWindow:
         self._rendered["update"] = dict(update)
         status = update["status"]
         latest = self._version_tag(update["latest_version"])
-        current = self._version_tag(update["current_version"])
         progress = update["progress"]
         busy = status in ("checking", "downloading", "installing")
 
         if status == "checking":
             text, color = UPDATE_CHECKING, ui_theme.MUTED
         elif status == "up_to_date":
-            text, color = UPDATE_UP_TO_DATE, ui_theme.TEXT
+            # v3-33 (F14): a finished check stamps its time; the version itself
+            # is drawn ONCE, in About.
+            self._update_checked_at = time.strftime("%H:%M")
+            text, color = self._update_latest_text(), ui_theme.TEXT
         elif status == "available":
             text, color = UPDATE_AVAILABLE.format(version=latest), ui_theme.TEXT
         elif status == "downloading":
@@ -1893,7 +1953,7 @@ class StatusWindow:
             text = update["message"] or UPDATE_FAILED
             color = ui_theme.BAD_TEXT
         else:
-            text = UPDATE_CURRENT.format(version=current)
+            text = self._update_latest_text()
             color = ui_theme.MUTED
         if self.update_status_label.cget("text") != text:
             self.update_status_label.configure(text=text)
@@ -2038,13 +2098,12 @@ class StatusWindow:
                 self._build_command_card(self.editor_list, row, index, command,
                                          broken, last_one)
             row += 1
-        self.commands_count_label.configure(text=str(len(commands)))
         self.add_button.configure(
             state="disabled" if broken or self.form_open or self.apply_running
             else "normal")
         self._render_command_switches(state)
-        self.delete_reason_label.configure(
-            text=DELETE_LAST_REASON if last_one and not broken else "")
+        self._notice(self.delete_reason_label,
+                     DELETE_LAST_REASON if last_one and not broken else "")
         self._paint_editor_notice()
         if self.form_open:
             self._update_form()
@@ -2389,13 +2448,11 @@ class StatusWindow:
             text_color=ui_theme.WARN_TEXT)
         self.recorder_hint_label.grid(row=3, column=0, sticky="ew", padx=14,
                                       pady=(4, 0))
+        self.recorder_hint_label.grid_remove()         # v3-33: empty = no row
         self.hotkey_problem_label = self._form_message_label(self.hotkey_panel,
                                                             4)
-        self.type_instead_button = ctk.CTkButton(
-            self.hotkey_panel, text=TYPE_INSTEAD, width=90, height=18,
-            fg_color="transparent", hover_color=ui_theme.SURFACE_2,
-            text_color=ui_theme.MUTED, font=ui_theme.font(11),
-            command=self.type_instead_clicked)
+        self.type_instead_button = self._link_button(
+            self.hotkey_panel, TYPE_INSTEAD, self.type_instead_clicked)
         self.type_instead_button.grid(row=5, column=0, sticky="w", padx=14,
                                       pady=(2, 0))
 
@@ -2620,7 +2677,7 @@ class StatusWindow:
         self.silence_delay_problem_label = self._form_message_label(card, 29)
 
         buttons = ctk.CTkFrame(card, fg_color="transparent")
-        buttons.grid(row=30, column=0, sticky="w", padx=14, pady=(10, 12))
+        buttons.grid(row=30, column=0, sticky="e", padx=14, pady=(10, 12))
         self.form_cancel_button = ctk.CTkButton(
             buttons, text="Cancel", width=80, height=30,
             corner_radius=ui_theme.RADIUS_S, fg_color=ui_theme.SURFACE_2,
@@ -2639,6 +2696,7 @@ class StatusWindow:
             text_color=WARNING)
         self.form_message_label.grid(row=31, column=0, sticky="ew", padx=14,
                                      pady=(0, 10))
+        self.form_message_label.grid_remove()          # v3-33: empty = no row
         if self.hotkey_mode == "type":
             self.recorder_field.grid_remove()
             self.type_instead_button.configure(text=RECORD_INSTEAD,
@@ -2663,8 +2721,8 @@ class StatusWindow:
             row.grid_remove()
             if (self.silence_delay_problem_label is not None
                     and self.silence_delay_problem_label.winfo_exists()):
-                self.silence_delay_problem_label.configure(
-                    text="", text_color=ui_theme.FAINT)
+                self._notice(self.silence_delay_problem_label, "",
+                             ui_theme.FAINT)
 
     def _refire_changed(self, *args):
         """The re-fire checkbox changed: show/hide the delay and re-validate."""
@@ -2867,7 +2925,7 @@ class StatusWindow:
         notice = "\n".join(lines)
         if notice != self.editor_notice:
             self.editor_notice = notice
-            label.configure(text=notice)
+            self._notice(label, notice)
 
     def _vocabulary_problem(self, phrase):
         """The editor's model check: the SAME rule Listener._known_commands uses."""
@@ -2907,13 +2965,13 @@ class StatusWindow:
         """One field's line: error in bad once touched, ok in ok, else help."""
         if problem:
             if self.touched.get(field):
-                label.configure(text=problem, text_color=ui_theme.BAD_TEXT)
+                self._notice(label, problem, ui_theme.BAD_TEXT)
             else:
-                label.configure(text=help_text, text_color=ui_theme.FAINT)
+                self._notice(label, help_text, ui_theme.FAINT)
         elif ok_text:
-            label.configure(text=ok_text, text_color=ui_theme.OK_TEXT)
+            self._notice(label, ok_text, ui_theme.OK_TEXT)
         else:
-            label.configure(text=help_text, text_color=ui_theme.FAINT)
+            self._notice(label, help_text, ui_theme.FAINT)
 
     def _stored_confidence_note(self, command):
         """Say so when the slider's 50 % floor is about to raise a stored value."""
@@ -2963,14 +3021,13 @@ class StatusWindow:
                           or self.touched.get("action_value")
                           or self.touched.get("action_args"))
         if self._current_action_type() == actions.ACTION_HOTKEY:
-            self.action_problem_label.configure(text="",
-                                                text_color=ui_theme.FAINT)
+            self._notice(self.action_problem_label, "", ui_theme.FAINT)
         elif action_problem and (action_touched
                                  or self.editing_index is not None):
             # A stored value the window cannot use is an error at once (a moved
             # launch exe), never only after the field is touched (gate 1 note 3).
-            self.action_problem_label.configure(text=action_problem,
-                                                text_color=ui_theme.BAD_TEXT)
+            self._notice(self.action_problem_label, action_problem,
+                         ui_theme.BAD_TEXT)
         else:
             self._set_field_message(self.action_problem_label, action_problem,
                                     "action_value", help_text=ACTION_HELP)
@@ -2979,8 +3036,8 @@ class StatusWindow:
             # Gate 1 note 2: a STORED value above the window's cap is an error
             # at once, not only once the field is touched; the file is never
             # rewritten for it (settings.py keeps its own 0-or-more rule).
-            self.cooldown_problem_label.configure(text=cooldown_problem,
-                                                 text_color=ui_theme.BAD_TEXT)
+            self._notice(self.cooldown_problem_label, cooldown_problem,
+                         ui_theme.BAD_TEXT)
         else:
             self._set_field_message(self.cooldown_problem_label,
                                     cooldown_problem, "cooldown_sec",
@@ -3002,27 +3059,26 @@ class StatusWindow:
         if alias_full and (self.touched.get("aliases")
                            or (self.editing_index is not None
                                and alias_problem)):
-            self.aliases_problem_label.configure(text=alias_full,
-                                                text_color=ui_theme.BAD_TEXT)
+            self._notice(self.aliases_problem_label, alias_full,
+                         ui_theme.BAD_TEXT)
         else:
-            self.aliases_problem_label.configure(text=ALIASES_HELP,
-                                                text_color=ui_theme.FAINT)
+            self._notice(self.aliases_problem_label, ALIASES_HELP,
+                         ui_theme.FAINT)
         refire_problem = " ".join(by_field["refire_on_silence"])
         self._set_field_message(self.refire_problem_label, refire_problem,
                                 "refire_on_silence")
         if not self.refire_on_silence_var.get():
             delay_problem = ""
-            self.silence_delay_problem_label.configure(text="",
-                                                      text_color=ui_theme.FAINT)
+            self._notice(self.silence_delay_problem_label, "", ui_theme.FAINT)
         else:
             delay_problem = " ".join(by_field["silence_delay_sec"])
             if delay_problem and (self.touched.get("silence_delay_sec")
                                   or self.editing_index is not None):
-                self.silence_delay_problem_label.configure(
-                    text=delay_problem, text_color=ui_theme.BAD_TEXT)
+                self._notice(self.silence_delay_problem_label, delay_problem,
+                             ui_theme.BAD_TEXT)
             else:
-                self.silence_delay_problem_label.configure(
-                    text="", text_color=ui_theme.FAINT)
+                self._notice(self.silence_delay_problem_label, "",
+                             ui_theme.FAINT)
         value = self.confidence_var.get()
         self.confidence_value_label.configure(text=f"{round(value * 100)}%")
         note = self._stored_confidence_note(command)
@@ -3039,6 +3095,8 @@ class StatusWindow:
         self.form_save_button.configure(
             text=ADD_BUTTON if self.editing_index is None else FORM_SAVE_TITLE)
         self.form_message_label.configure(text=self.apply_message)
+        self._update_visible(self.form_message_label,
+                             bool(self.apply_message))
 
     def _field_changed(self, field):
         """A field changed (trace): mark it touched and re-validate now."""
@@ -3281,7 +3339,7 @@ class StatusWindow:
         self.recording = True
         self._recorder_hint = ""
         if self.recorder_hint_label is not None:
-            self.recorder_hint_label.configure(text="")
+            self._notice(self.recorder_hint_label, "")
         self._bind_recorder()
         # A disabled entry cannot take a key even if it still holds the focus,
         # so the captured press can never leak into the phrase being typed.
@@ -3364,7 +3422,7 @@ class StatusWindow:
         if hotkey is None or not self._valid_hotkey(hotkey):
             self._recorder_hint = RECORDER_HINT
             if self.recorder_hint_label is not None:
-                self.recorder_hint_label.configure(text=RECORDER_HINT)
+                self._notice(self.recorder_hint_label, RECORDER_HINT)
             return "break"
         self.hotkey_var.set(hotkey)
         self._stop_recording()
@@ -3628,23 +3686,25 @@ class StatusWindow:
         self._pause_recorder_key = key
         self._clear(self.pause_recorder_body)
         self.pause_recorder_body.grid_columnconfigure(0, weight=1)
+        self.pause_recorder_body.grid_rowconfigure(0, weight=1)
         if self.pause_recording:
             text = (_modifier_preview_text(held) if held
                     else "\u25cf  " + PAUSE_RECORDER_ARMED)
             created = ctk.CTkLabel(
-                self.pause_recorder_body, text=text,
+                self.pause_recorder_body, text=text, height=PAUSE_FIELD_TEXT_H,
                 anchor="w", font=ui_theme.font(11), text_color=ui_theme.BAD_TEXT)
-            created.grid(row=0, column=0, sticky="w")
+            created.grid(row=0, column=0, sticky="w", padx=10, pady=2)
             self.pause_recorder_placeholder = None
         elif hotkey and self.pause_hotkey_mode == "record":
             created = widgets.keycaps(self.pause_recorder_body, hotkey)
-            created.grid(row=0, column=0, sticky="w")
+            created.grid(row=0, column=0, sticky="w", padx=10, pady=2)
             self.pause_recorder_placeholder = None
         else:
             created = ctk.CTkLabel(
                 self.pause_recorder_body, text=PAUSE_RECORDER_IDLE, anchor="w",
-                font=ui_theme.font(11), text_color=ui_theme.FAINT)
-            created.grid(row=0, column=0, sticky="w")
+                height=PAUSE_FIELD_TEXT_H, font=ui_theme.font(11),
+                text_color=ui_theme.FAINT)
+            created.grid(row=0, column=0, sticky="w", padx=10, pady=2)
             self.pause_recorder_placeholder = created
         self._bind_pause_recorder_clicks(created)
 
@@ -3924,7 +3984,7 @@ class StatusWindow:
             reason = snapshot["autostart_problem"]
         if self._rendered.get("autostart_reason") != reason:
             self._rendered["autostart_reason"] = reason
-            self.autostart_reason_label.configure(text=reason)
+            self._notice(self.autostart_reason_label, reason)
         wanted = 1 if snapshot["autostart_enabled"] else 0
         if self.autostart_switch.get() != wanted:
             if wanted:
@@ -3979,7 +4039,7 @@ class StatusWindow:
         if text == self._mic_notice:
             return
         self._mic_notice = text
-        self.mic_notice_label.configure(text=text)
+        self._notice(self.mic_notice_label, text)
 
     def _mic_choice(self):
         """The setting the picker's shown label means (a label is display only)."""
@@ -4787,6 +4847,8 @@ class StatusWindow:
             self.recent_empty.grid_remove()
         else:
             self.recent_empty.grid()
+        # v3-33 (F32): nothing to clear on an empty list, so no active button.
+        self._update_visible(self.clear_button, bool(entries))
 
     def _recent_row(self, index):
         """The row widget at `index`, built ONCE and then reused."""
@@ -5033,7 +5095,7 @@ class StatusWindow:
         if self.theme_message == message:
             return
         self.theme_message = message
-        self.theme_notice_label.configure(text=message)
+        self._notice(self.theme_notice_label, message)
 
     # ---- sound on trigger (v2-04) -----------------------------------------
     def _on_sound_switch(self):
@@ -5107,7 +5169,7 @@ class StatusWindow:
         if self.sound_message == message:
             return
         self.sound_message = message
-        self.sound_notice_label.configure(text=message)
+        self._notice(self.sound_notice_label, message)
 
     # ---- pause / resume hotkey (v3-13) -------------------------------------
     def _on_pause_hotkey_save(self):
@@ -5220,7 +5282,7 @@ class StatusWindow:
             return
         self.pause_hotkey_message = message
         self.pause_hotkey_message_color = color
-        self.pause_hotkey_message_label.configure(text=message, text_color=color)
+        self._notice(self.pause_hotkey_message_label, message, color)
 
     # ---- about (v2-04) ----------------------------------------------------
     def _render_about(self, state):
@@ -5240,8 +5302,8 @@ class StatusWindow:
         model_text = model + ABOUT_OFFLINE
         path = self.controller.settings_file
         self.settings_file = path
-        shown = self._ellipsize_px(path, self.about_path_label.cget("font"),
-                                   ABOUT_PATH_WIDTH)
+        shown = self._ellipsize_middle_px(path, self.about_path_label.cget("font"),
+                                          ABOUT_PATH_WIDTH)
         key = (model_text, path, shown)
         if key == self._rendered.get("about"):
             return
@@ -5252,22 +5314,55 @@ class StatusWindow:
             self.about_path_label.configure(text=shown)
 
     @staticmethod
-    def _ellipsize_px(text, font, width):
-        """`text` cut to `width` design pixels, ending in an ellipsis.
+    def _ellipsize_middle_px(text, font, width):
+        """`text` cut in the MIDDLE to `width` pixels, keeping the file name.
 
-        Measured with the REAL font (CTkFont subclasses tkinter.font.Font, so
-        `measure` is Tk's own pixel width): a character budget would be wrong
-        on a long path with narrow letters.
+        v3-33 (F33): the tail-only cut lost "settings.json" -- the one part a
+        user looks up -- because the real path measures 350 px against this
+        column's 240. The head keeps the drive and as many folders as fit, the
+        tail keeps the file name and its own folder. Measured with the REAL font
+        (CTkFont subclasses tkinter.font.Font, so `measure` is Tk's own pixel
+        width): a character budget would be wrong on a long path with narrow
+        letters.
         """
         if font.measure(text) <= width:
             return text
         ellipsis = "\u2026"
-        while text and font.measure(text + ellipsis) > width:
-            text = text[:-1]
-        return text + ellipsis
+        parts = [part for part in str(text).split(os.sep) if part]
+        if not parts:
+            return text
+        # The tail is the file name and its own folder -- the mockup's shape
+        # ("C:\Users\…\VoiceCommands\settings.json"); just the name if that
+        # folder does not fit beside the ellipsis.
+        if len(parts) > 1:
+            tail = os.sep + os.sep.join(parts[-2:])
+            head = parts[:-2]
+            if font.measure(ellipsis + tail) > width:
+                tail = os.sep + parts[-1]
+                head = parts[:-1]
+        else:
+            tail = parts[-1]
+            head = []
+        # Keep as much of the FRONT as fits: the drive, then its folders.
+        while head and font.measure(
+                os.sep.join(head) + os.sep + ellipsis + tail) > width:
+            head.pop()
+        if head:
+            shown = os.sep.join(head) + os.sep + ellipsis + tail
+            if font.measure(shown) <= width:
+                return shown
+        shown = ellipsis + tail
+        if font.measure(shown) <= width:
+            return shown
+        # Not even the name fits: cut it rather than return an empty column.
+        name = parts[-1]
+        while name and font.measure(ellipsis + name) > width:
+            name = name[1:]
+        return ellipsis + name
 
     def open_settings_folder_clicked(self):
-        """About's Open: show the settings FOLDER (the injected opener, L27).
+        """About's "Show in folder": show the settings FOLDER (the injected
+        opener, L27).
 
         `os.startfile` hands the folder to the shell, which opens it in Explorer
         (https://docs.python.org/3/library/os.html#os.startfile).
@@ -5376,6 +5471,8 @@ class StatusWindow:
             return
         self.settings_notice_label.configure(text=self.settings_notice,
                                              text_color=color)
+        self._update_visible(self.settings_notice_label,
+                             bool(self.settings_notice))
 
     def apply_theme(self, theme):
         """Apply an appearance mode now; the widgets read tuple colours.

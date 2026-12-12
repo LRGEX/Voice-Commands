@@ -743,4 +743,5 @@ def test_the_autostart_switch_is_disabled_from_source(controller, windows):
     assert controller.autostart_available is False
     assert window.autostart_switch.cget("state") == "disabled"
     assert window.autostart_switch.get() == 0
-    assert window.autostart_reason_label.cget("text") == "available in VoiceCommands.exe"
+    assert window.autostart_reason_label.cget("text") == (
+        "Only in the installed app")

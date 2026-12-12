@@ -468,11 +468,39 @@ class ScrollFrame(ctk.CTkScrollableFrame):
         # A high-resolution wheel/touchpad reports deltas below 120; CTk's own
         # `int(delta / 6)` throws those away entirely.
         self._wheel_remainder = 0
+        # v3-33 (F13): CTk grids the scrollbar unconditionally and starts it at
+        # `_start_value=0/_end_value=1` (ctk_scrollable_frame.py:128,
+        # ctk_scrollbar.py:63-64), so a list that FITS still shows a full-height
+        # thumb and always loses the 20 px gutter. The canvas' yscrollcommand
+        # already carries `first`/`last`: hide the bar while they span the whole
+        # content and show it as soon as they do not (resize, cards added or
+        # removed, theme switch). CTk's initial state is the gridded one.
+        self._scrollbar_shown = True
+        if self._orientation == "horizontal":
+            self._parent_canvas.configure(xscrollcommand=self._sync_scrollbar)
+        else:
+            self._parent_canvas.configure(yscrollcommand=self._sync_scrollbar)
 
     def _scroll_command(self, *args):
         """Move the canvas, then settle its window items in the SAME pass."""
         self._parent_canvas.yview(*args)
         self._parent_canvas.update_idletasks()
+
+    def _sync_scrollbar(self, first, last):
+        """The canvas' own scroll callback: set the thumb, show the bar if needed."""
+        self._scrollbar.set(first, last)
+        try:
+            fits = float(first) <= 0.0 and float(last) >= 1.0
+        except (TypeError, ValueError):
+            return                       # not a fraction: leave the bar alone
+        show = not fits
+        if show == self._scrollbar_shown:
+            return                       # only on a change: a scroll is free
+        self._scrollbar_shown = show
+        if show:
+            self._scrollbar.grid()
+        else:
+            self._scrollbar.grid_remove()
 
     def _mouse_wheel_all(self, event):
         if not sys.platform.startswith("win"):

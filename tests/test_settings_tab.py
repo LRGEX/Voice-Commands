@@ -2,9 +2,9 @@
 
 Real CustomTkinter on the pytest main thread with a withdrawn root, real files
 under tmp_path, the real controller. The mic list is this PC's real one (a
-query, never a stream) and About's "Open" goes through an INJECTED opener, so
-Explorer is never started (L27). A tree without the tab fails as a plain
-assertion (L18), never as a load error.
+query, never a stream) and About's "Show in folder" goes through an INJECTED
+opener, so Explorer is never started (L27). A tree without the tab fails as a
+plain assertion (L18), never as a load error.
 """
 
 import json
@@ -136,12 +136,12 @@ def test_the_about_card_shows_the_version_and_the_real_model(tmp_path, model,
             listener.resolve_model_path(listener.MODEL_PATH))
         assert window.about_model_label.cget("text") == expected + " \u00b7 offline"
 
-        # The path is the controller's own file; the label shows it or an
-        # ellipsized prefix of it (CTk 6.0.0 has no tooltip to hold the rest).
+        # The path is the controller's own file; the label shows it or a MIDDLE
+        # ellipsis that keeps the file name (v3-33/F33; CTk 6.0.0 has no tooltip).
         assert window.settings_file == str(path)
         shown = window.about_path_label.cget("text")
-        assert shown == str(path) or (shown.endswith("\u2026")
-                                      and str(path).startswith(shown[:-1]))
+        assert shown == str(path) or (shown.endswith(os.path.basename(str(path)))
+                                      and "\u2026" in shown)
         font = window.about_path_label.cget("font")
         assert font.measure(shown) <= app_helpers.tray_module(
             "window").ABOUT_PATH_WIDTH
@@ -152,8 +152,12 @@ def test_the_about_card_shows_the_version_and_the_real_model(tmp_path, model,
         app_helpers.close_controller(controller)
 
 
-def test_the_path_ellipsis_is_measured_in_pixels(tmp_path, model, windows):
-    """A long path is cut to the column width, not to a character count."""
+def test_the_path_ellipsis_keeps_the_name_inside_the_column(tmp_path, model,
+                                                           windows):
+    """A long path is cut in the MIDDLE to the column width (v3-33, F33).
+
+    The tail-only cut lost "settings.json" -- the one part a user looks up.
+    """
     window_module = app_helpers.tray_module("window")
     path = write_settings(tmp_path / "settings.json")
     controller = app_helpers.make_controller(path, model)
@@ -163,14 +167,17 @@ def test_the_path_ellipsis_is_measured_in_pixels(tmp_path, model, windows):
         font = window.about_path_label.cget("font")
         short = "%APPDATA%\\VoiceCommands\\settings.json"   # the design's own line
 
-        assert window._ellipsize_px(short, font, window_module.ABOUT_PATH_WIDTH) == short
+        assert window._ellipsize_middle_px(
+            short, font, window_module.ABOUT_PATH_WIDTH) == short
 
         long_text = "C:\\Users\\me\\" + ("a-very-long-folder-name\\" * 8) + "settings.json"
-        shown = window._ellipsize_px(long_text, font, window_module.ABOUT_PATH_WIDTH)
+        shown = window._ellipsize_middle_px(
+            long_text, font, window_module.ABOUT_PATH_WIDTH)
 
-        assert shown.endswith("\u2026")
+        assert shown.endswith("settings.json"), shown
+        assert "\u2026" in shown, shown
         assert font.measure(shown) <= window_module.ABOUT_PATH_WIDTH
-        assert long_text.startswith(shown[:-1])
+        assert shown.startswith("C:"), shown
     finally:
         app_helpers.close_controller(controller)
 
@@ -250,7 +257,7 @@ def test_the_sound_test_button_plays_the_cue_once_off_the_tk_thread(
         open_settings_tab(window)
         window.drain()
         assert window.sound_switch.get() == 0
-        assert window.sound_test_button.cget("text") == "Test"
+        assert window.sound_test_button.cget("text") == "Play sample"
 
         window._on_sound_test()                  # what a real press runs
 
@@ -314,7 +321,7 @@ def test_the_sound_test_button_never_blocks_the_tk_thread(tmp_path, model,
         assert app_helpers.wait_until(lambda: player.calls > 0, timeout=5)
         assert player.threads == ["vcv-sound"]
         window.drain()                           # Tk is still usable meanwhile
-        assert window.sound_test_button.cget("text") == "Test"
+        assert window.sound_test_button.cget("text") == "Play sample"
 
         release.set()                            # positive control: the cue ends
         assert player.finished.wait(5.0), "the released cue never finished"

@@ -33,7 +33,7 @@ RUN_VALUE = "VoiceCommands"
 VBS_NAME = "DiscordClipVoice.vbs"
 STARTUP_PATH = r"Microsoft\Windows\Start Menu\Programs\Startup"
 
-AVAILABLE_IN_EXE = "available in VoiceCommands.exe"
+AVAILABLE_IN_EXE = "Only in the installed app"
 OTHER_COPY = "points at another copy: {path}"
 VBS_NOT_OURS = ("{name} was left alone: it does not start Start.bat")
 AUTOSTART_MOVED = "moved autostart to VoiceCommands.exe"

@@ -216,7 +216,6 @@ def test_v36_contrast_f6_f7_labels_use_the_text_tokens(tmp_path, model, windows)
         # Activity: the confidence figure (ok) and its two captions (faint)
         assert window.last_pct_label.cget("text_color") == ok_text
         assert window.last_conf_caption.cget("text_color") == faint
-        assert window.commands_count_label.cget("text_color") == faint
         # Settings > About: the open-folder link is ACCENT text
         assert window.open_settings_button.cget("text_color") == accent_text
 

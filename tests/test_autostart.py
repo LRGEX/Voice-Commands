@@ -84,7 +84,7 @@ def test_from_source_the_switch_is_unavailable_and_enable_refuses(
 
     assert autostart.available() is False
     assert autostart.running_exe() is None
-    assert autostart.reason() == "available in VoiceCommands.exe"
+    assert autostart.reason() == "Only in the installed app"
 
     with pytest.raises(RuntimeError):
         autostart.enable(key_path=key)

@@ -17,6 +17,7 @@ import time
 import pytest
 
 import app_helpers
+import version
 
 ONE_COMMAND = [{"phrase": "discord clip that", "hotkey": "alt+c",
                 "min_confidence": 0.9, "cooldown_sec": 3}]
@@ -108,13 +109,16 @@ def test_the_updates_card_sits_between_backup_and_about(updates):
     assert [label.cget("text") for label in window.settings_titles] == \
         CARD_TITLES
     for name in ("update_status_label", "update_progress_bar",
-                 "check_updates_button", "install_update_button",
-                 "update_version_label"):
+                 "check_updates_button", "install_update_button"):
         assert getattr(window, name) is not None, name
-    assert window.update_version_label.cget("text").startswith("v")
+    # v3-33 (F14): the version is drawn ONCE, in About; the Updates card names
+    # the state (and, once a check finished, when).
+    assert not hasattr(window, "update_version_label"), (
+        "the Updates card still draws its own version")
     window.drain()
     assert window.update_status_label.cget("text").startswith(
-        "Current version: v")
+        app_helpers.tray_module("window").UPDATE_LATEST)
+    assert version.VERSION not in window.update_status_label.cget("text")
 
 
 def test_check_for_updates_reports_up_to_date(updates):
@@ -123,7 +127,10 @@ def test_check_for_updates_reports_up_to_date(updates):
     state["installed"] = True
     window.check_updates_clicked()
     assert wait_update(window, lambda u: u["status"] == "up_to_date")
-    assert window.update_status_label.cget("text") == "You're up to date"
+    # a finished check stamps its own time on the one line
+    assert window.update_status_label.cget("text").startswith(
+        app_helpers.tray_module("window").UPDATE_LATEST)
+    assert "checked " in window.update_status_label.cget("text")
     assert window.install_update_button.winfo_manager() != "grid"
     assert window.banner_texts == []
 
