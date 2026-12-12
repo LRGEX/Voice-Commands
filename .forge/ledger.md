@@ -225,7 +225,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. v3.6 refine (I66) in full auto (v3-31..v3-35 accepted 2026-12-12): forge suite (full suite due), v3-35b -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works").
+1. v3.6 refine (I66) in full auto (v3-31..v3-35b accepted 2026-12-12; suite pass 3e93f1f 934 s): v3-36 -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works").
 2. v3.6 BATCH END (user 2026-12-12): after v3-37 accept, run `forge suite`, then TELL the Forge Architect that DiscordClipVoice runs no item; it pulls `main` into E:/forge-runner (F183 included; the 42 inbox bullets went to dev via PR #202) and reports. Only AFTER that report run A9: `forge testmap build` -> `.forge/testmap-known.json` (v3-13, v3-05: tests/test_commands_editor.py) -> `forge testmap replay`; 0 misses -> `testMap.enabled: true`, else keep off and report the miss to the runner inbox. Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
@@ -297,3 +297,4 @@
 - 2026-12-12 · v3-33-layout-gaps · full suite TEST-CMD ok · 128 min wall · opencode-go · 1 audit correction (pause row 60 px off the control column; config-only pins) · L73.
 - 2026-12-12 · v3-34-editor-keyboard · full suite TEST-CMD ok · 286 min wall (4 builder stalls x 900 s idle on opencode-go = ~60 min) · Tier 2 risk high, 2 auditors · 1 audit correction (new test file missing from MAPPED_ROOT_MODULES) · spot-checked clean · L74.
 - 2026-12-12 · v3-35-copy-help-icons · full suite TEST-CMD ok · 92 min wall · opencode-go · first-pass, 0 audit rounds, 0 stalls · found: the repo has no README -> v3-35b-readme added.
+- 2026-12-12 · v3-35b-readme · Tier 0 docs, README.md (88 lines) · 11 min · first-pass · open: README line 46 says "Test" (v3-37 renames it) and the SHA-256 claim needs "when the release lists one" (updater.py:209) -> both in v3-37 scope.
