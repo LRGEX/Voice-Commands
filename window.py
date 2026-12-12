@@ -248,6 +248,11 @@ URL_FIELD_LABEL = "URL"
 TEST_BUTTON = "Test"
 EDIT_BUTTON = "Edit"
 DELETE_BUTTON = "Delete"
+# v3-36 (F30/F39): the delete toast and the card's Duplicate action.
+UNDO_MS = 8000                    # how long a saved delete keeps its Undo
+UNDO_DELETED = "Deleted \u201c{phrase}\u201d"
+UNDO_BUTTON = "Undo"
+DUPLICATE_BUTTON = "Duplicate"
 # v3-35 (F18/F24): the design's plain card meta (design/ui-v3-refine.html:298).
 CARD_CONFIDENCE = "fires at {percent}%+"
 CARD_COOLDOWN = "{cooldown:g} s cooldown"
@@ -646,6 +651,15 @@ class StatusWindow:
         self._apply_flash_index = None
         self._flash_job = None
         self._flash_restore = None
+        # v3-36 (F30): a confirmed delete's Undo. `_apply_undo` is the delete
+        # THIS apply carried; `_undo` is the live (index, command) after the
+        # save succeeded, and `_undo_job` its `UNDO_MS` timer.
+        self._apply_undo = None
+        self._undo = None
+        self._undo_job = None
+        self.undo_toast = None
+        self.undo_label = None
+        self.undo_button = None
         self._mic_values = {}
         self._mic_key = None
         self._mic_notice = None
@@ -1352,6 +1366,33 @@ class StatusWindow:
                                      pady=(4, 0))
         self.editor_notice_label.grid_remove()         # v3-33: empty = no row
 
+        # v3-36 (F30): the delete toast (design .toast, ui-v3-refine.html:161).
+        # It is a child of the TAB, never of `editor_list`: a structural key
+        # change destroys every scroller child (`_render_editor`), and the
+        # toast must outlive the delete that causes one. Hidden while empty, so
+        # it reserves no row (v3-33 F11); `register_tree(self.root)` in _build
+        # in `_build` makes its Undo button Tab-reachable with the v3-34 ring.
+        self.undo_toast = ctk.CTkFrame(
+            tab, fg_color=ui_theme.TEXT, corner_radius=ui_theme.RADIUS_S)
+        self.undo_toast.grid(row=1, column=0, sticky="s", pady=(0, 18))
+        self.undo_label = ctk.CTkLabel(
+            self.undo_toast, text="", anchor="w",
+            font=ui_theme.font(ui_theme.FONT_SUB),
+            text_color=ui_theme.WIN)     # the toast is the inverted TEXT fill
+        self.undo_label.grid(row=0, column=0, padx=(14, 14), pady=9)
+        self.undo_button = ctk.CTkButton(
+            self.undo_toast, text=UNDO_BUTTON, width=54, height=24,
+            corner_radius=ui_theme.RADIUS_S, fg_color="transparent",
+            hover_color=(ui_theme.WIN[1], ui_theme.WIN[0]),
+            # On the inverted TEXT fill the accent must be inverted too: the
+            # plain ACCENT is 2.3:1 here, the reversed ACCENT_TEXT 5.18 (light)
+            # / 6.52 (dark).
+            text_color=(ui_theme.ACCENT_TEXT[1], ui_theme.ACCENT_TEXT[0]),
+            font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
+            command=self.undo_clicked)
+        self.undo_button.grid(row=0, column=1, padx=(0, 10), pady=6)
+        self.undo_toast.grid_remove()          # v3-33 F11: no dead row
+
         # The form's variables outlive the editor card: every rebuild restores
         # the fields from them, so a repaint never loses what was typed.
         self.phrase_var = tkinter.StringVar(master=self.root)
@@ -1895,6 +1936,7 @@ class StatusWindow:
         name = self._tab_name(value)
         self._stop_recording()           # leaving or re-entering disarms it too
         self._stop_pause_recording()
+        self._disarm_undo()             # v3-36: a tab change ends the Undo
         self.current_tab = name
         self._show_frame(name)
         if name == SETTINGS_TAB:
@@ -1999,6 +2041,7 @@ class StatusWindow:
         self._render_editor(state)
         self._render_microphone(state)
         self._update_form()
+        self._paint_undo_toast()
 
     def _paint_settings(self):
         """Paint the Settings tab from the loaded settings (main thread only)."""
@@ -2366,6 +2409,7 @@ class StatusWindow:
                  "action": action_badge, "test_button": None,
                  "test_error": None,
                  "switch": None, "status": None,
+                 "duplicate": None,
                  "confirm": None, "confirm_delete": None, "confirm_keep": None}
         # v3-35 (F18): the mockup's `.acts` row (design/ui-v3-refine.html:141)
         # -- the labelled action buttons sit UNDER the card's content, full
@@ -2399,7 +2443,7 @@ class StatusWindow:
         entry["status"] = status
         if self.pending_delete == index and not broken and not last_one:
             confirm_row = ctk.CTkFrame(actions_row, fg_color="transparent")
-            confirm_row.grid(row=0, column=0, columnspan=3, sticky="w")
+            confirm_row.grid(row=0, column=0, columnspan=4, sticky="w")
             entry["confirm"] = ctk.CTkLabel(confirm_row, text="Delete?",
                                             font=ui_theme.font(11),
                                             text_color=ui_theme.MUTED)
@@ -2434,6 +2478,15 @@ class StatusWindow:
                 text_color=ui_theme.MUTED, font=ui_theme.font(11),
                 command=lambda i=index: self.edit_command_clicked(i))
             entry["edit"].grid(row=0, column=1, sticky="e", padx=2)
+            # v3-36 (F39): a variant of this command without retyping it.
+            entry["duplicate"] = ctk.CTkButton(
+                actions_row, text=DUPLICATE_BUTTON, width=86, height=30,
+                image=self._icon_image("copy", ui_theme.MUTED),
+                compound="left", corner_radius=ui_theme.RADIUS_S,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                text_color=ui_theme.MUTED, font=ui_theme.font(11),
+                command=lambda i=index: self.duplicate_command_clicked(i))
+            entry["duplicate"].grid(row=0, column=2, sticky="e", padx=2)
             entry["delete"] = ctk.CTkButton(
                 actions_row, text=DELETE_BUTTON, width=70, height=30,
                 image=self._icon_image("trash", ui_theme.MUTED),
@@ -2444,7 +2497,7 @@ class StatusWindow:
                 text_color=ui_theme.MUTED,
                 font=ui_theme.font(11),
                 command=lambda i=index: self.delete_command_clicked(i))
-            entry["delete"].grid(row=0, column=2, sticky="e", padx=2)
+            entry["delete"].grid(row=0, column=3, sticky="e", padx=2)
             for sequence, active in (("<Enter>", True), ("<Leave>", False)):
                 entry["delete"].bind(
                     sequence,
@@ -2455,6 +2508,8 @@ class StatusWindow:
                 state="disabled" if broken else "normal")
             state = "disabled" if broken or last_one else "normal"
             entry["edit"].configure(state="disabled" if broken else "normal")
+            entry["duplicate"].configure(
+                state="disabled" if broken else "normal")
             entry["delete"].configure(state=state)
             if last_one:
                 entry["delete_reason"] = DELETE_LAST_REASON
@@ -3524,6 +3579,9 @@ class StatusWindow:
         # v3-34 (F4): a first command shows phrase + action only; a stored
         # command whose advanced values differ from the defaults opens them.
         self.more_open = self._hidden_fields_changed()
+        # v3-36 (F30): Undo never runs while an editor is open, so the toast
+        # goes with it: a visible control that does nothing is worse.
+        self._disarm_undo()
         self._paint_editor()
         self.check_model()
 
@@ -3621,6 +3679,60 @@ class StatusWindow:
         self.hotkey_mode = "record"
         self._open_form()
 
+    def duplicate_command_clicked(self, index):
+        """A card's Duplicate: a NEW editor prefilled with every other field.
+
+        The phrase and the aliases stay empty (v3-36, F39), so the form's own
+        validation forces a unique phrase and Save ADDS a second command
+        instead of replacing the source one. Nothing is written until Save.
+        """
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if (state["errors"] or self.apply_running or self.form_open
+                or self.recording):
+            return
+        if not 0 <= index < len(state["commands"]):
+            return
+        command = state["commands"][index]
+        self.editing_index = None
+        # The same honest notes Edit opens with: a stored 42 % is shown raised.
+        self._stored_confidence = command.min_confidence
+        self._stored_silence_delay = command.silence_delay_sec
+        self._editing_enabled = command.enabled
+        self._loading_form = True
+        try:
+            self.phrase_var.set("")
+            self.hotkey_var.set(command.hotkey)
+            self.confidence_var.set(min(1.0, max(0.5,
+                                                command.min_confidence)))
+            self.cooldown_var.set(f"{command.cooldown_sec:g}")
+            self.apps_var.set(", ".join(command.apps))
+            self.aliases_var.set("")
+            self.refire_on_silence_var.set(command.refire_on_silence)
+            self.silence_delay_var.set(f"{command.silence_delay_sec:g}")
+            action_type = command.action_type
+            self.action_type_var.set(ACTION_TYPE_LABELS.get(
+                action_type, ACTION_TYPE_LABELS[actions.ACTION_HOTKEY]))
+            if action_type == actions.ACTION_MEDIA:
+                self.media_key_var.set(actions.MEDIA_LABELS.get(
+                    command.action_value,
+                    actions.MEDIA_LABELS["play_pause"]))
+                self.action_value_var.set("")
+                self.action_args_var.set("")
+            else:
+                self.media_key_var.set(actions.MEDIA_LABELS["play_pause"])
+                self.action_value_var.set(command.action_value)
+                self.action_args_var.set(command.action_args)
+        finally:
+            self._loading_form = False
+        self.touched = {}
+        self.hotkey_mode = "record"
+        self._open_form()
+        try:
+            self.phrase_entry.focus_set()
+        except tkinter.TclError:
+            pass                    # a withdrawn root (tests) takes no focus
+
     def delete_command_clicked(self, index):
         """A card's Delete: ask inline in that card (never an OS dialog)."""
         self._assert_main_thread()
@@ -3629,6 +3741,7 @@ class StatusWindow:
             return
         if not 0 <= index < len(state["commands"]):
             return
+        self._disarm_undo()          # v3-36: a new delete ends the old Undo
         self.pending_delete = index
         self.apply_message = ""
         self.action_test_message = ""
@@ -3647,11 +3760,85 @@ class StatusWindow:
         state = self.controller.editor_state()
         if index is None or state["errors"] or self.apply_running:
             return
-        commands = [command for position, command in enumerate(state["commands"])
+        if not 0 <= index < len(state["commands"]):
+            return
+        # v3-36 (F30): the Command leaves the list WHOLE, and rides along with
+        # THIS apply, so the toast can only appear once the save succeeded.
+        command = state["commands"][index]
+        commands = [other for position, other in enumerate(state["commands"])
                     if position != index]
         if not commands:
             return                         # the list may never become empty
         self.pending_delete = None
+        self._start_apply(commands, state, undo_deleted=(index, command))
+
+    # ---- the delete toast's Undo (v3-36, F30) ----------------------------
+    def _paint_undo_toast(self):
+        """Show or hide the delete toast from the pending undo (idempotent)."""
+        self._assert_main_thread()
+        toast = self.undo_toast
+        if toast is None or not toast.winfo_exists():
+            return
+        pending = self._undo
+        if pending is None:
+            if self.undo_label.cget("text") != "":
+                self.undo_label.configure(text="")
+            if toast.winfo_manager() == "grid":
+                toast.grid_remove()
+            return
+        text = UNDO_DELETED.format(
+            phrase=self._ellipsis(pending[1].phrase, CARD_PHRASE_MAX))
+        if self.undo_label.cget("text") != text:
+            self.undo_label.configure(text=text)
+        if toast.winfo_manager() != "grid":
+            toast.grid()
+
+    def _disarm_undo(self):
+        """Drop the pending undo: its window closed, or another action came."""
+        self._assert_main_thread()
+        self._undo = None
+        if self._undo_job is not None:
+            try:
+                self.root.after_cancel(self._undo_job)
+            except Exception:              # noqa: BLE001 - the job already ran
+                pass
+            self._undo_job = None
+        self._paint_undo_toast()
+
+    def _arm_undo(self, index, command):
+        """A SAVED delete keeps its Command and position for `UNDO_MS`."""
+        self._assert_main_thread()
+        self._disarm_undo()
+        self._undo = (index, command)
+        self._undo_job = self.root.after(UNDO_MS, self._end_undo)
+        self._paint_undo_toast()
+
+    def _end_undo(self):
+        """The 8 s window closed: the toast goes and Undo does nothing."""
+        self._assert_main_thread()
+        self._undo_job = None
+        self._undo = None
+        self._paint_undo_toast()
+
+    def undo_clicked(self):
+        """The toast's Undo: put the SAME Command back at the SAME position."""
+        self._assert_main_thread()
+        if self._undo is None:
+            return
+        # An armed recorder owns every key and an open editor owns its draft:
+        # neither may be overwritten by a resurrected list.
+        if self.recording or self.form_open or self.apply_running:
+            return
+        state = self.controller.editor_state()
+        if state["errors"]:
+            return
+        index, command = self._undo
+        if command.phrase in {other.phrase for other in state["commands"]}:
+            self._disarm_undo()            # it is back already: nothing to add
+            return
+        commands = list(state["commands"])
+        commands.insert(min(index, len(commands)), command)
+        self._disarm_undo()            # ONE more write, then the toast goes
         self._start_apply(commands, state)
 
     def form_save_clicked(self):
@@ -4356,7 +4543,7 @@ class StatusWindow:
             self.app_picker_frame.grid_remove()
 
     def _start_apply(self, commands, state, mic_device=_KEEP_MIC, closes_form=True,
-                     enabled_only=False, flash_index=None):
+                     enabled_only=False, flash_index=None, undo_deleted=None):
         """Save + restart on a worker thread: stopping a run may take 2 s.
 
         mic_device: the picker's choice; omitted, the loaded setting is kept.
@@ -4368,6 +4555,10 @@ class StatusWindow:
         flash_index: the EDITED command (v3-31, F35): its card flashes ACCENT
         for `LAST_FLASH_MS` once the save succeeded; Add/Delete/card switches
         never pass one.
+        undo_deleted: the CONFIRMED delete's `(index, command)` (v3-36, F30):
+        `_finish_apply` arms the toast only when THIS save succeeded. It rides
+        with the apply like flash_index, so a failed delete leaves no stale
+        Undo behind for a later, unrelated save to pop up.
         """
         self._assert_main_thread()
         self._stop_recording()
@@ -4388,6 +4579,7 @@ class StatusWindow:
         self._apply_mic = mic_device is not _KEEP_MIC
         self._apply_enabled_only = enabled_only
         self._apply_flash_index = flash_index
+        self._apply_undo = undo_deleted
         self.apply_message = ""
         self._paint_editor()
         threading.Thread(target=self._apply_worker, args=(new_settings,),
@@ -4411,6 +4603,8 @@ class StatusWindow:
         self._apply_enabled_only = False
         flash_index = self._apply_flash_index
         self._apply_flash_index = None
+        undo_deleted = self._apply_undo
+        self._apply_undo = None
         self.apply_message = "" if ok else (message or "")
         if not ok and from_mic:
             # A refused pick reports in the Microphone card, never on the
@@ -4429,6 +4623,8 @@ class StatusWindow:
         self._paint_editor()
         if ok and flash_index is not None:
             self._flash_card(flash_index)
+        if ok and undo_deleted is not None:
+            self._arm_undo(*undo_deleted)
         self._dirty = True
 
     def _flash_card(self, index):

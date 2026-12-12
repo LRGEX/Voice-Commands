@@ -34,8 +34,8 @@ UNITS = 24                       # the design's viewBox side
 STROKE = 1.8                     # the design's stroke-width
 SUPERSAMPLE = 4                  # 4x mask, LANCZOS downscale: clean round caps
 
-NAMES = ("pencil", "trash", "refresh", "chevron_right", "chevron_down",
-         "check", "close")
+NAMES = ("pencil", "trash", "copy", "refresh", "chevron_right",
+         "chevron_down", "check", "close")
 
 
 def _arc(cx, cy, radius, start_deg, end_deg, steps=32):
@@ -57,6 +57,18 @@ SHAPES = {
     "trash": ([(4, 7), (20, 7)],
               [(9, 7), (9, 4), (15, 4), (15, 7)],
               [(6, 7), (7, 20), (17, 20), (18, 7)]),
+    # The mockup's Duplicate icon (design/ui-v3-refine.html:306): the back
+    # sheet "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" and a
+    # rounded front square "rect x8 y8 w12 h12 rx2" (its corners sampled).
+    "copy": ([(16, 8), (16, 5)] + _arc(15, 5, 1, 0, -90, steps=8)
+             + [(5, 4)] + _arc(5, 5, 1, -90, -180, steps=8)
+             + [(4, 15)] + _arc(5, 15, 1, 180, 90, steps=8)
+             + [(8, 16)],
+             _arc(10, 10, 2, 180, 270, steps=8)
+             + _arc(18, 10, 2, 270, 360, steps=8)
+             + _arc(18, 18, 2, 0, 90, steps=8)
+             + _arc(10, 18, 2, 90, 180, steps=8)
+             + [(8, 10)]),
     # "M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" -- the mockup's refresh icon.
     "refresh": (_arc(12, 12, 8, 0, 315.5), [(20, 4), (20, 9), (15, 9)]),
     # "M9 6l6 6-6 6" -- a closed disclosure's chevron.
