@@ -246,6 +246,31 @@ TEXT_FIELD_LABEL = "Text to type"
 PATH_FIELD_LABEL = "Executable"
 URL_FIELD_LABEL = "URL"
 TEST_BUTTON = "Test"
+# v3-37 (F8): the card's TWO actions. "Test voice" REPORTS the confidence of
+# this command's own phrase against its threshold and presses nothing; the old
+# Test is "Run action" with a visible countdown, so the user can switch to the
+# game first (a game-scoped hotkey goes to the foreground window).
+VOICE_TEST_BUTTON = "Test voice"
+RUN_ACTION_BUTTON = "Run action"
+VOICE_TEST_SAY = "Say \u201c{phrase}\u201d now"
+VOICE_TEST_FINISHED = "Test finished"
+VOICE_TEST_LISTENING = "Listening for 5 s. Nothing is pressed during a test."
+VOICE_TEST_HEARD_FIRE = "Heard \u201c{spoken}\u201d at {percent}%. It would fire."
+VOICE_TEST_HEARD_BELOW = ("Heard \u201c{spoken}\u201d at {percent}%, below "
+                          "{threshold}%. It would NOT fire.")
+VOICE_TEST_NOTHING = "Nothing heard. Check the microphone or speak closer."
+VOICE_TEST_TURN_ON = "Turn on Listening to test your voice."
+VOICE_TEST_DISABLED = "Turn this command on to test it."
+VOICE_TEST_LOWER = "Lower the threshold"
+VOICE_TEST_SCALE_LOW = "0%"
+VOICE_TEST_SCALE_NEEDS = "needs {percent}%"
+VOICE_TEST_SCALE_HIGH = "100%"
+VOICE_TEST_PULSE_MS = 500          # the record dot's pulse: ONE `after` job
+RUN_ACTION_STEPS = 3              # "Pressing in 3\u2026" then 2, 1, send
+RUN_ACTION_STEP_MS = 1000         # one countdown second
+RUN_ACTION_SENT_MS = 2000         # how long "Sent Alt+C" stays on the button
+RUN_ACTION_PRESSING = "Pressing in {step}\u2026"
+RUN_ACTION_SENT = "Sent {summary}"
 EDIT_BUTTON = "Edit"
 DELETE_BUTTON = "Delete"
 # v3-36 (F30/F39): the delete toast and the card's Duplicate action.
@@ -628,6 +653,16 @@ class StatusWindow:
         self.action_problem_label = None
         self.action_test_message = ""
         self.action_test_phrase = None  # the card the message belongs to (F26)
+        # v3-37 (F8): the Run action countdown / "Sent ..." line and the voice
+        # test's pulse dot. Widget state only, driven by `after` jobs that are
+        # cancelled when the card, the tab or the window goes away.
+        self._run_countdown = None      # {"index": int, "step": int} or None
+        self._run_countdown_job = None
+        self._run_sent = None           # {"index": int, "text": str} or None
+        self._run_sent_job = None
+        self.run_action_step_ms = RUN_ACTION_STEP_MS
+        self._pulse_job = None
+        self._pulse_phase_on = False
         self.hotkey_mode = "record"     # "record" (keycaps) or "type" (entry)
         self.touched = {}               # field -> the user changed it
         self._stored_confidence = None  # the edited command's stored value
@@ -1015,6 +1050,11 @@ class StatusWindow:
         self.refreshing = False          # a refresh in flight will never report back
         self._unbind_recorder()          # a stale root KeyPress binding is fatal
         self._unbind_window_keys()       # v3-34: so are stale accelerators
+        # v3-37 (F8): a countdown may never send after the window is gone, and
+        # the controller's voice-test session ends with its panel.
+        self._cancel_run_countdown(repaint=False)
+        self.controller.end_voice_test()
+        self._pulse_job = None
         self.focus_rings.unbind()
         self.pause_recording = False
         self._unbind_pause_recorder()
@@ -1937,6 +1977,10 @@ class StatusWindow:
         self._stop_recording()           # leaving or re-entering disarms it too
         self._stop_pause_recording()
         self._disarm_undo()             # v3-36: a tab change ends the Undo
+        # v3-37 (F8): and a running voice test or a Run action countdown.
+        self._cancel_run_countdown()
+        if self._voice_test_open():
+            self._close_voice_test()
         self.current_tab = name
         self._show_frame(name)
         if name == SETTINGS_TAB:
@@ -2230,6 +2274,7 @@ class StatusWindow:
         """
         self._assert_main_thread()
         self._adopt_action_test_error()
+        self._adopt_action_test_sent()
         if state["errors"] and self.form_open:
             self._close_form()                 # never edit over a broken file
         model = self.controller.model
@@ -2242,8 +2287,13 @@ class StatusWindow:
                self.hotkey_mode, model is None, self.controller.model_error)
         if key == self._editor_key:
             self._render_command_switches(state)
+            self._paint_voice_tests()
             return
         self._editor_key = key
+        # v3-37 (F8): the widgets the test's panel and the countdown wrote go
+        # with the rebuild, so both end FIRST (nothing is sent by a rebuild).
+        self._cancel_run_countdown(repaint=False)
+        self._close_voice_test()
         self.recording = False                 # the widgets that showed it go
         self._unbind_recorder()
         self.editor_rows = []                  # drop the old widgets FIRST
@@ -2302,6 +2352,7 @@ class StatusWindow:
         self._notice(self.delete_reason_label,
                      DELETE_LAST_REASON if last_one and not broken else "")
         self._paint_editor_notice()
+        self._paint_voice_tests()
         if self.form_open:
             self._update_form()
         # v3-34 (F5): the rebuilt cards' buttons and switches take focus too.
@@ -2407,6 +2458,11 @@ class StatusWindow:
                  "confidence": confidence_label,
                  "cooldown": cooldown_label,
                  "action": action_badge, "test_button": None,
+                 "voice_test_button": None, "voice_test": None,
+                 "vt_dot": None, "vt_head": None, "vt_body": None,
+                 "vt_gauge": None, "vt_bar": None, "vt_marker": None,
+                 "vt_needs": None, "vt_scale": None, "vt_verdict": None,
+                 "vt_link": None,
                  "test_error": None,
                  "switch": None, "status": None,
                  "duplicate": None,
@@ -2419,7 +2475,11 @@ class StatusWindow:
         actions_row = ctk.CTkFrame(card, fg_color="transparent")
         actions_row.grid(row=5, column=0, columnspan=2, sticky="ew",
                          padx=(14, 8), pady=(0, 10))
-        actions_row.grid_columnconfigure(0, weight=1)
+        # v3-37 (F8): the mockup's .acts row starts with the two voice actions
+        # (design/ui-v3-refine.html:302-303); the stretched column holds "Run
+        # action" at its left edge, so the left cluster stays left and Edit /
+        # Duplicate / Delete keep the card's right edge.
+        actions_row.grid_columnconfigure(1, weight=1)
         # v3-21: the per-command ON/OFF switch, same styling as the master
         # Listening switch; the status label makes a disabled card unmistakable.
         toggle_row = ctk.CTkFrame(card, fg_color="transparent")
@@ -2443,7 +2503,7 @@ class StatusWindow:
         entry["status"] = status
         if self.pending_delete == index and not broken and not last_one:
             confirm_row = ctk.CTkFrame(actions_row, fg_color="transparent")
-            confirm_row.grid(row=0, column=0, columnspan=4, sticky="w")
+            confirm_row.grid(row=0, column=0, columnspan=5, sticky="w")
             entry["confirm"] = ctk.CTkLabel(confirm_row, text="Delete?",
                                             font=ui_theme.font(11),
                                             text_color=ui_theme.MUTED)
@@ -2462,14 +2522,22 @@ class StatusWindow:
                 font=ui_theme.font(11), command=self.cancel_delete_clicked)
             entry["confirm_keep"].grid(row=0, column=2, padx=2)
         else:
+            entry["voice_test_button"] = ctk.CTkButton(
+                actions_row, text=VOICE_TEST_BUTTON, width=100, height=30,
+                image=self._icon_image("mic", ui_theme.ACCENT_TEXT),
+                compound="left", corner_radius=ui_theme.RADIUS_S,
+                fg_color="transparent", hover_color=ui_theme.SURFACE_2,
+                text_color=ui_theme.ACCENT_TEXT, font=ui_theme.font(11),
+                command=lambda i=index: self.voice_test_clicked(i))
+            entry["voice_test_button"].grid(row=0, column=0, sticky="w", padx=2)
             entry["test_button"] = ctk.CTkButton(
-                actions_row, text=TEST_BUTTON, width=54, height=30,
-                image=self._icon_image("check", ui_theme.MUTED),
+                actions_row, text=RUN_ACTION_BUTTON, width=112, height=30,
+                image=self._icon_image("play", ui_theme.MUTED),
                 compound="left", corner_radius=ui_theme.RADIUS_S,
                 fg_color="transparent", hover_color=ui_theme.SURFACE_2,
                 text_color=ui_theme.MUTED, font=ui_theme.font(11),
                 command=lambda i=index: self.test_command_clicked(i))
-            entry["test_button"].grid(row=0, column=0, sticky="w", padx=2)
+            entry["test_button"].grid(row=0, column=1, sticky="w", padx=2)
             entry["edit"] = ctk.CTkButton(
                 actions_row, text=EDIT_BUTTON, width=58, height=30,
                 image=self._icon_image("pencil", ui_theme.MUTED),
@@ -2477,7 +2545,7 @@ class StatusWindow:
                 fg_color="transparent", hover_color=ui_theme.SURFACE_2,
                 text_color=ui_theme.MUTED, font=ui_theme.font(11),
                 command=lambda i=index: self.edit_command_clicked(i))
-            entry["edit"].grid(row=0, column=1, sticky="e", padx=2)
+            entry["edit"].grid(row=0, column=2, sticky="e", padx=2)
             # v3-36 (F39): a variant of this command without retyping it.
             entry["duplicate"] = ctk.CTkButton(
                 actions_row, text=DUPLICATE_BUTTON, width=86, height=30,
@@ -2486,7 +2554,7 @@ class StatusWindow:
                 fg_color="transparent", hover_color=ui_theme.SURFACE_2,
                 text_color=ui_theme.MUTED, font=ui_theme.font(11),
                 command=lambda i=index: self.duplicate_command_clicked(i))
-            entry["duplicate"].grid(row=0, column=2, sticky="e", padx=2)
+            entry["duplicate"].grid(row=0, column=3, sticky="e", padx=2)
             entry["delete"] = ctk.CTkButton(
                 actions_row, text=DELETE_BUTTON, width=70, height=30,
                 image=self._icon_image("trash", ui_theme.MUTED),
@@ -2497,7 +2565,7 @@ class StatusWindow:
                 text_color=ui_theme.MUTED,
                 font=ui_theme.font(11),
                 command=lambda i=index: self.delete_command_clicked(i))
-            entry["delete"].grid(row=0, column=3, sticky="e", padx=2)
+            entry["delete"].grid(row=0, column=4, sticky="e", padx=2)
             for sequence, active in (("<Enter>", True), ("<Leave>", False)):
                 entry["delete"].bind(
                     sequence,
@@ -2506,6 +2574,11 @@ class StatusWindow:
                     add="+")
             entry["test_button"].configure(
                 state="disabled" if broken else "normal")
+            # v3-37 (F8): Test voice stays usable while Listening is off and on
+            # a switched-OFF card (the panel explains both; the button never
+            # opens the microphone itself) -- only a broken file disables it.
+            entry["voice_test_button"].configure(
+                state="disabled" if broken else "normal")
             state = "disabled" if broken or last_one else "normal"
             entry["edit"].configure(state="disabled" if broken else "normal")
             entry["duplicate"].configure(
@@ -2513,13 +2586,77 @@ class StatusWindow:
             entry["delete"].configure(state=state)
             if last_one:
                 entry["delete_reason"] = DELETE_LAST_REASON
+        # v3-37 (F8): the inline voice-test panel (design scene 5 `#vtSlot1`):
+        # "Say ... now", the 5 s line, a 0-100 % gauge with the command's own
+        # threshold as a marker, and the verdict. Hidden until THIS card's test
+        # runs; painted in place from snapshot()["voice_test"], never rebuilt.
+        panel = ctk.CTkFrame(card, fg_color=ui_theme.SURFACE_2,
+                             corner_radius=ui_theme.RADIUS_S)
+        panel.grid(row=6, column=0, columnspan=2, sticky="ew",
+                   padx=(14, 8), pady=(0, 10))
+        vt_head_row = ctk.CTkFrame(panel, fg_color="transparent")
+        vt_head_row.grid(row=0, column=0, sticky="w", padx=12, pady=(10, 0))
+        vt_dot = ctk.CTkFrame(vt_head_row, width=8, height=8, corner_radius=4,
+                              fg_color=ui_theme.BAD)
+        vt_dot.grid(row=0, column=0, padx=(0, 8))
+        vt_dot.grid_propagate(False)
+        vt_head = ctk.CTkLabel(vt_head_row, text="", anchor="w",
+                               justify="left", wraplength=340,
+                               font=ui_theme.font(ui_theme.FONT_SUB, "bold"),
+                               text_color=ui_theme.TEXT)
+        vt_head.grid(row=0, column=1, sticky="w")
+        vt_body = ctk.CTkLabel(panel, text="", anchor="w", justify="left",
+                               wraplength=340,
+                               font=ui_theme.font(ui_theme.FONT_LABEL),
+                               text_color=ui_theme.MUTED)
+        vt_body.grid(row=1, column=0, sticky="w", padx=12, pady=(6, 0))
+        # The gauge: a track, the filled bar and the threshold marker. `place`
+        # keeps the fractions (no pixel math, no rebuild on a new value).
+        vt_gauge = ctk.CTkFrame(panel, fg_color=ui_theme.SURFACE_3, height=10,
+                                corner_radius=5)
+        vt_gauge.grid(row=2, column=0, sticky="ew", padx=12, pady=(12, 6))
+        vt_bar = ctk.CTkFrame(vt_gauge, fg_color=ui_theme.OK, height=10,
+                              corner_radius=5)
+        vt_bar.place(x=0, y=0, relwidth=0.0, relheight=1)
+        vt_marker = ctk.CTkFrame(vt_gauge, fg_color=ui_theme.TEXT, width=2,
+                                 height=10)
+        vt_marker.place(relx=0.9, x=-1, y=0)
+        vt_scale = ctk.CTkFrame(panel, fg_color="transparent")
+        vt_scale.grid(row=3, column=0, sticky="ew", padx=12)
+        vt_scale.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(vt_scale, text=VOICE_TEST_SCALE_LOW, anchor="w",
+                     font=ui_theme.font(11), text_color=ui_theme.MUTED).grid(
+            row=0, column=0, sticky="w")
+        vt_needs = ctk.CTkLabel(vt_scale, text="", anchor="center",
+                                font=ui_theme.font(11),
+                                text_color=ui_theme.MUTED)
+        vt_needs.grid(row=0, column=1)
+        ctk.CTkLabel(vt_scale, text=VOICE_TEST_SCALE_HIGH, anchor="e",
+                     font=ui_theme.font(11), text_color=ui_theme.MUTED).grid(
+            row=0, column=2, sticky="e")
+        vt_verdict = ctk.CTkLabel(panel, text="", anchor="w", justify="left",
+                                  wraplength=340,
+                                  font=ui_theme.font(ui_theme.FONT_LABEL),
+                                  text_color=ui_theme.MUTED)
+        vt_verdict.grid(row=4, column=0, sticky="w", padx=12, pady=(8, 0))
+        vt_link = self._link_button(
+            panel, VOICE_TEST_LOWER,
+            lambda i=index: self._voice_test_link_clicked(i))
+        vt_link.grid(row=5, column=0, sticky="w", padx=12, pady=(4, 10))
+        entry.update({"voice_test": panel, "vt_dot": vt_dot,
+                      "vt_head": vt_head, "vt_body": vt_body,
+                      "vt_gauge": vt_gauge, "vt_bar": vt_bar,
+                      "vt_marker": vt_marker, "vt_needs": vt_needs,
+                      "vt_scale": vt_scale, "vt_verdict": vt_verdict,
+                      "vt_link": vt_link})
+        panel.grid_remove()
         # v3-35 (F26): an action Test's failure is explained under ITS card,
         # never on the tab notice below every card (design scene 7 `#vtSlot1`).
         entry["test_error"] = ctk.CTkLabel(
             card, text="", anchor="w", justify="left", wraplength=300,
             font=ui_theme.font(ui_theme.FONT_LABEL),
             text_color=ui_theme.BAD_TEXT)
-        entry["test_error"].grid(row=6, column=0, columnspan=2, sticky="w",
+        entry["test_error"].grid(row=7, column=0, columnspan=2, sticky="w",
                                  padx=(14, 6), pady=(0, 10))
         entry["test_error"].grid_remove()
         self.editor_rows.append(entry)
@@ -3298,15 +3435,338 @@ class StatusWindow:
             self.action_value_var.set(os.fspath(path))
 
     def test_command_clicked(self, index):
-        """A card's Test button: run the action once, never restart the run."""
+        """A card's Run action: a visible 3 s countdown, then the action once.
+
+        The countdown gives the user time to switch to the game (a game-scoped
+        hotkey goes to whatever window is in front). Esc, a tab change, an
+        editor, a rebuild or close() cancels it and NOTHING is sent. Only one
+        countdown runs at a time; the action itself is the old Test path
+        (`controller.test_command`: its own thread, never Tk).
+        """
         self._assert_main_thread()
         state = self.controller.editor_state()
         if not 0 <= index < len(state["commands"]):
             return
+        self._close_voice_test()
+        self._cancel_run_countdown()
         self.action_test_message = ""
         self.action_test_phrase = None
         self._paint_card_test_error()
+        self._run_countdown = {"index": index, "step": RUN_ACTION_STEPS}
+        self._paint_run_buttons()
+        self._run_countdown_job = self.root.after(self.run_action_step_ms,
+                                                  self._run_countdown_tick)
+
+    def _run_countdown_tick(self):
+        """On `after`: one countdown second, then SEND (v3-37, F8).
+
+        The re-arm sits OUTSIDE the guarded pass (L70): a raise is logged and
+        the countdown still ends, never leaves the button frozen at "3…".
+        """
+        self._assert_main_thread()
+        self._run_countdown_job = None
+        try:
+            pending = self._run_countdown
+            if pending is None:
+                return
+            pending["step"] -= 1
+            if pending["step"] > 0:
+                self._paint_run_buttons()
+            else:
+                self._run_countdown = None
+                self._send_run_action(pending["index"])
+        except Exception:                  # noqa: BLE001 - never a dead button
+            error_log.log_exception("run action countdown")
+        if self._run_countdown is not None and not self._closed:
+            self._run_countdown_job = self.root.after(
+                self.run_action_step_ms, self._run_countdown_tick)
+
+    def _send_run_action(self, index):
+        """The countdown finished: the old Test path, once."""
+        self._assert_main_thread()
+        self._paint_run_buttons()
+        state = self.controller.editor_state()
+        if not 0 <= index < len(state["commands"]):
+            return
         self.controller.test_command(state["commands"][index])
+
+    def _cancel_run_countdown(self, repaint=True):
+        """Drop a running countdown or a "Sent ..." line; nothing is sent."""
+        self._assert_main_thread()
+        had = self._run_countdown is not None or self._run_sent is not None
+        self._run_countdown = None
+        self._run_sent = None
+        for name in ("_run_countdown_job", "_run_sent_job"):
+            job = getattr(self, name)
+            if job is None:
+                continue
+            try:
+                self.root.after_cancel(job)
+            except Exception:              # noqa: BLE001 - the job already ran
+                pass
+            setattr(self, name, None)
+        if had and repaint:
+            self._paint_run_buttons()
+        return had
+
+    def _paint_run_buttons(self):
+        """Every card's Run action: its label, the countdown or "Sent ..."."""
+        self._assert_main_thread()
+        pending = self._run_countdown
+        sent = self._run_sent
+        for entry in self.editor_rows:
+            button = entry.get("test_button")
+            if button is None or not button.winfo_exists():
+                continue
+            index = entry["index"]
+            if pending is not None and pending["index"] == index:
+                text = RUN_ACTION_PRESSING.format(step=pending["step"])
+                colour = ui_theme.ACCENT_TEXT
+            elif sent is not None and sent["index"] == index:
+                text, colour = sent["text"], ui_theme.OK_TEXT
+            else:
+                text, colour = RUN_ACTION_BUTTON, ui_theme.MUTED
+            if button.cget("text") != text:
+                button.configure(text=text)
+            if button.cget("text_color") != colour:
+                button.configure(text_color=colour)
+
+    def _adopt_action_test_sent(self):
+        """A successful Test shows "Sent Alt+C" on its card for ~2 s (F8).
+
+        Read and cleared like `action_test_error`: never part of the rebuild
+        key, so a Sent line does not destroy every card.
+        """
+        self._assert_main_thread()
+        phrase = getattr(self.controller, "action_test_sent", None)
+        if phrase is None:
+            return
+        self.controller.action_test_sent = None
+        for index, command in enumerate(self.controller.editor_state()["commands"]):
+            if command.phrase != phrase:
+                continue
+            if command.action_type == actions.ACTION_HOTKEY:
+                summary = "+".join(widgets.hotkey_label(command.hotkey))
+            else:
+                summary = actions.action_summary(command)
+            self._show_run_sent(index, summary)
+            return
+
+    def _show_run_sent(self, index, summary):
+        """Paint "Sent ..." on one card, then restore the button (v3-37)."""
+        self._assert_main_thread()
+        self._cancel_run_countdown(repaint=False)
+        self._run_sent = {"index": index,
+                          "text": RUN_ACTION_SENT.format(summary=summary)}
+        self._paint_run_buttons()
+        self._run_sent_job = self.root.after(RUN_ACTION_SENT_MS,
+                                             self._end_run_sent)
+
+    def _end_run_sent(self):
+        """The "Sent ..." line goes back to "Run action" (v3-37)."""
+        self._assert_main_thread()
+        self._run_sent_job = None
+        self._run_sent = None
+        self._paint_run_buttons()
+
+    # ---- a card's voice test (v3-37, F8) ----------------------------------
+    def voice_test_clicked(self, index):
+        """A card's Test voice: hold this command's phrase for 5 s (F8).
+
+        The RUNNING listener reports that command's own confidence -- never a
+        second listener, never a second mic stream -- and presses nothing. Only
+        one test runs at a time: a new one ends the old one first.
+        """
+        self._assert_main_thread()
+        state = self.controller.editor_state()
+        if not 0 <= index < len(state["commands"]):
+            return
+        self._cancel_run_countdown()
+        self.action_test_message = ""
+        self.action_test_phrase = None
+        self._paint_card_test_error()
+        self._cancel_voice_pulse()
+        self.controller.begin_voice_test(state["commands"][index])
+        self._paint_voice_tests()
+
+    def _voice_test_link_clicked(self, index):
+        """The panel's link: "Lower the threshold" opens THAT editor, or start."""
+        self._assert_main_thread()
+        session = self.controller.snapshot().get("voice_test")
+        if session is None:
+            return
+        if session.get("phase") == "no-listening":
+            # The pending session stays: the USER's own click starts the run and
+            # `_start_locked` arms the hold on it (the app never opens the mic).
+            self._on_switch()          # the header switch's own path (F9)
+            return
+        self._close_voice_test()
+        self.edit_command_clicked(index)
+        if self.form_open:
+            self.more_open = True
+            self._paint_more_options()
+
+    def _close_voice_test(self):
+        """Close the inline panel and end the controller's session (idempotent).
+
+        A rebuild calls this on every structural change, so it notifies the
+        controller ONLY when a session really is open: an idle repaint must queue
+        nothing (a stray notify makes the next drain run a full _render, which
+        is exactly the level-event cost v3-02 removed).
+        """
+        self._assert_main_thread()
+        self._cancel_voice_pulse()
+        if self.controller.snapshot().get("voice_test") is not None:
+            self.controller.end_voice_test()
+        self._paint_voice_tests()
+
+    def _voice_test_open(self):
+        """Is the controller holding a voice-test session right now?"""
+        return self.controller.snapshot().get("voice_test") is not None
+
+    def _paint_voice_tests(self):
+        """Paint every card's inline voice-test panel from the ONE session.
+
+        Called on BOTH _render_editor paths (the rebuild and the early return,
+        like _render_command_switches): a click changes no structural key, so a
+        rebuild-only paint would show the panel only after an unrelated edit.
+        """
+        self._assert_main_thread()
+        session = self.controller.snapshot().get("voice_test")
+        phrase = session["phrase"] if session else None
+        for entry in self.editor_rows:
+            panel = entry.get("voice_test")
+            if panel is None or not panel.winfo_exists():
+                continue
+            if phrase is None or entry["command"].phrase != phrase:
+                if panel.winfo_manager() == "grid":
+                    panel.grid_remove()
+                continue
+            self._paint_voice_test_panel(entry, session)
+        if session is not None and session.get("phase") == "listening":
+            self._arm_voice_pulse()
+        else:
+            self._cancel_voice_pulse()
+
+    def _paint_voice_test_panel(self, entry, session):
+        """One card's panel: the say line, the gauge, its marker and the verdict."""
+        self._assert_main_thread()
+        panel = entry["voice_test"]
+        if panel.winfo_manager() != "grid":
+            panel.grid()
+        phase = session.get("phase")
+        phrase = session.get("phrase") or ""
+        threshold = float(session.get("threshold") or 0.0)
+        confidence = session.get("confidence")
+        spoken = session.get("spoken") or phrase
+        percent = round((confidence or 0.0) * 100)
+        needs = round(threshold * 100)
+        head = VOICE_TEST_SAY.format(phrase=phrase)
+        head_colour = ui_theme.TEXT
+        body = VOICE_TEST_LISTENING
+        verdict = ""
+        verdict_colour = ui_theme.MUTED
+        link = ""
+        value = 0.0
+        fill = ui_theme.OK
+        dot = phase == "listening"
+        gauge = phase in ("listening", "heard", "timeout")
+        if phase == "heard":
+            head, body = VOICE_TEST_FINISHED, ""
+            if confidence is not None and confidence >= threshold:
+                verdict = VOICE_TEST_HEARD_FIRE.format(spoken=spoken,
+                                                       percent=percent)
+                verdict_colour = ui_theme.OK_TEXT
+            else:
+                verdict = VOICE_TEST_HEARD_BELOW.format(
+                    spoken=spoken, percent=percent, threshold=needs)
+                verdict_colour = ui_theme.BAD_TEXT
+                fill = ui_theme.BAD
+                link = VOICE_TEST_LOWER
+            value = float(confidence or 0.0)
+        elif phase == "timeout":
+            head, body = VOICE_TEST_FINISHED, ""
+            verdict = VOICE_TEST_NOTHING
+        elif phase == "no-listening":
+            head, head_colour, body = VOICE_TEST_TURN_ON, ui_theme.MUTED, ""
+            gauge = False
+            link = START_LISTENING
+        elif phase == "disabled":
+            head, head_colour, body = VOICE_TEST_DISABLED, ui_theme.MUTED, ""
+            gauge = False
+        self._set_label(entry["vt_head"], head, head_colour)
+        self._set_label(entry["vt_body"], body, ui_theme.MUTED)
+        self._set_label(entry["vt_verdict"], verdict, verdict_colour)
+        self._set_label(entry["vt_needs"],
+                        VOICE_TEST_SCALE_NEEDS.format(percent=needs))
+        self._set_label(entry["vt_link"], link, ui_theme.ACCENT_TEXT)
+        self._update_visible(entry["vt_dot"], dot)
+        for name in ("vt_gauge", "vt_scale"):
+            self._update_visible(entry[name], gauge)
+        marker = max(0.0, min(1.0, threshold))
+        bar = max(0.0, min(1.0, value))
+        entry["vt_marker"].place_configure(relx=marker)
+        entry["vt_bar"].place_configure(relwidth=bar)
+        if entry["vt_bar"].cget("fg_color") != fill:
+            entry["vt_bar"].configure(fg_color=fill)
+        if not dot:
+            entry["vt_dot"].configure(fg_color=ui_theme.BAD)
+
+    def _set_label(self, label, text, colour=None):
+        """One panel label: its text, its colour (when given) and its row."""
+        self._assert_main_thread()
+        if label is None or not label.winfo_exists():
+            return
+        if label.cget("text") != text:
+            label.configure(text=text)
+        if colour is not None and label.cget("text_color") != colour:
+            label.configure(text_color=colour)
+        self._update_visible(label, bool(text))
+
+    def _arm_voice_pulse(self):
+        """Keep ONE pulse `after` job while a test is listening (L70)."""
+        self._assert_main_thread()
+        if self._pulse_job is not None or self._closed:
+            return
+        self._pulse_job = self.root.after(VOICE_TEST_PULSE_MS, self._pulse_tick)
+
+    def _cancel_voice_pulse(self):
+        """Drop the pulse job and leave every record dot at its resting colour."""
+        self._assert_main_thread()
+        if self._pulse_job is not None:
+            try:
+                self.root.after_cancel(self._pulse_job)
+            except Exception:                  # noqa: BLE001 - the job already ran
+                pass
+            self._pulse_job = None
+        self._pulse_phase_on = False
+        for entry in self.editor_rows:
+            dot = entry.get("vt_dot")
+            if dot is not None and dot.winfo_exists():
+                dot.configure(fg_color=ui_theme.BAD)
+
+    def _pulse_tick(self):
+        """On `after`: flip the record dot; the re-arm sits OUTSIDE (L70)."""
+        self._assert_main_thread()
+        self._pulse_job = None
+        listening = False
+        try:
+            self._pulse_phase_on = not self._pulse_phase_on
+            session = self.controller.snapshot().get("voice_test")
+            listening = (session is not None
+                         and session.get("phase") == "listening")
+            if listening:
+                colour = (ui_theme.BAD if self._pulse_phase_on
+                          else ui_theme.BAD_TEXT)
+                for entry in self.editor_rows:
+                    dot = entry.get("vt_dot")
+                    if dot is not None and dot.winfo_exists():
+                        dot.configure(fg_color=colour)
+        except Exception:                  # noqa: BLE001 - never a dead chain
+            listening = False
+            error_log.log_exception("voice test pulse")
+        if listening and not self._closed:
+            self._pulse_job = self.root.after(VOICE_TEST_PULSE_MS, self._pulse_tick)
 
     def _adopt_action_test_error(self):
         """Move the controller's Test failure under its card (v3-35, F26).
@@ -3574,6 +4034,11 @@ class StatusWindow:
         self.form_open = True
         self.apply_message = ""
         self.action_test_message = ""
+        # v3-37 (F8): the editor takes the card's place, so the test's panel and
+        # a running countdown close with it (nothing is sent).
+        self._cancel_run_countdown()
+        if self._voice_test_open():
+            self._close_voice_test()
         self.recording = False
         self._unbind_recorder()
         # v3-34 (F4): a first command shows phrase + action only; a stored
@@ -4191,9 +4656,19 @@ class StatusWindow:
         return None
 
     def _on_window_escape(self, event=None):
-        """Esc cancels the open editor (an armed recorder eats it itself)."""
+        """Esc cancels a countdown or a voice test, then the open editor."""
         self._assert_main_thread()
-        if not self._window_key_allowed() or not self.form_open:
+        if not self._window_key_allowed():
+            return None
+        # v3-37 (F8): both act without an open form (a countdown sends nothing
+        # now; a voice test holds no key at all).
+        cancelled = self._cancel_run_countdown()
+        if self._voice_test_open():
+            self._close_voice_test()
+            cancelled = True
+        if cancelled:
+            return "break"
+        if not self.form_open:
             return None
         self.form_cancel_clicked()
         return "break"

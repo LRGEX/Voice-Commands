@@ -35,7 +35,7 @@ STROKE = 1.8                     # the design's stroke-width
 SUPERSAMPLE = 4                  # 4x mask, LANCZOS downscale: clean round caps
 
 NAMES = ("pencil", "trash", "copy", "refresh", "chevron_right",
-         "chevron_down", "check", "close")
+         "chevron_down", "check", "close", "mic", "play")
 
 
 def _arc(cx, cy, radius, start_deg, end_deg, steps=32):
@@ -79,6 +79,14 @@ SHAPES = {
     "check": ([(5, 13), (9, 17), (19, 7)],),
     # "M6 6l12 12M18 6L6 18" -- a banner's dismiss.
     "close": ([(6, 6), (18, 18)], [(18, 6), (6, 18)]),
+    # v3-37 (F8): a card's Test voice -- the mockup's microphone
+    # (design/ui-v3-refine.html:302): the capsule "rect x9 y3 w6 h11 rx3", its
+    # yoke "M5 11a7 7 0 0 0 14 0" and the stem "M12 18v3".
+    "mic": (_arc(12, 6, 3, 180, 360) + [(15, 11)]
+            + _arc(12, 11, 3, 0, 180) + [(9, 6)],
+            _arc(12, 11, 7, 180, 0), [(12, 18), (12, 21)]),
+    # "M7 5l12 7-12 7z" -- the mockup's play triangle, closed.
+    "play": ([(7, 5), (19, 12), (7, 19), (7, 5)],),
 }
 
 _cache = {}
