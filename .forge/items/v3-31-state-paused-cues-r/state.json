@@ -1,0 +1,83 @@
+{
+  "state": "escalated",
+  "tier": 1,
+  "mode": "full",
+  "attempts": {
+    "gate1": 2,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-12T02:37:10.812Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-12T02:37:10.818Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-12T02:37:10.915Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator a5b529cb911f51bd803127eb58afb88abbf85891"
+    },
+    {
+      "ts": "2026-12-12T02:37:10.926Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T02:37:10.929Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 35cbc7bbaceabbfd1fc270f3c7959143852e9b6be5085bd3bc55aacc11ab8efb"
+    },
+    {
+      "ts": "2026-12-12T02:44:08.150Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T02:44:40.759Z",
+      "from": "gate1_pending",
+      "to": "investigating",
+      "why": "gate1 REJECT: TEST-CMD in item.md misses 4 files from the packet's window test radius (`tests/test_actions_ui.py`, `tests/test_pause_hotkey_ui.py`, `tests/test_window_polish.py`, `tests/test_window_switch_ring.py`). [decision 02]"
+    },
+    {
+      "ts": "2026-12-12T02:44:40.840Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator a5b529cb911f51bd803127eb58afb88abbf85891"
+    },
+    {
+      "ts": "2026-12-12T02:44:40.847Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 03-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T02:44:40.848Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 35cbc7bbaceabbfd1fc270f3c7959143852e9b6be5085bd3bc55aacc11ab8efb"
+    },
+    {
+      "ts": "2026-12-12T02:51:49.760Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T02:52:23.772Z",
+      "from": "gate1_pending",
+      "to": "escalated",
+      "why": "gate1 rejected twice (last: TEST-CMD in item.md misses 4 window test files from the packet's test radius (`tests/test_actions_ui.py`, `tests/test_pause_hotkey_ui.py`, `tests/test_window_polish.py`, `tests/test_window_switch_ring.py`).) [decision 04]"
+    }
+  ]
+}
