@@ -244,6 +244,15 @@ class AppController:
         self._action_runner = action_runner
         self.action_test_error = None
         self.action_test_phrase = None   # the card the sentence belongs to
+        # v3-35: the phrase of the action the last Test SENT (success), read and
+        # cleared by the card that shows "Sent ..." for a moment (v3-37).
+        self.action_test_sent = None
+        # v3-37 (F8): the ONE card's voice test, or None. Plain data (a dict),
+        # written under _run_lock like every other state field and copied by
+        # snapshot(): the listener's hold only REPORTS a confidence, so the Tk
+        # thread never waits on the run.
+        self._voice_test = None
+        self._voice_test_token = 0
         # The global pause/resume hotkey (v3-12): its OWN lock, never taken
         # while holding _toggle_lock or _run_lock -- stopping the registration
         # joins the `vcv-hotkey` thread, which reaches this controller through
@@ -481,8 +490,35 @@ class AppController:
             self.reconnecting = False
             self._recoverable_error = False
             self._allow_reconnect = True
+            # v3-37 (F8): a test asked for while Listening was off waits in
+            # `no-listening`; the USER's own click started this run, so only
+            # now is the hold armed on the live listener -- the app never opens
+            # the microphone by itself.
+            self._arm_pending_voice_test_locked(config)
         thread.start()
         return True
+
+    def _arm_pending_voice_test_locked(self, config):
+        """Arm a `no-listening` voice test on THIS run (holds _run_lock).
+
+        A command that is gone or switched off in the settings the run starts
+        with cannot be tested (its phrase is not in the grammar), so the session
+        goes instead of reporting a misleading "Nothing heard".
+        """
+        session = self._voice_test
+        if session is None or session["phase"] != "no-listening":
+            return
+        command = next((candidate for candidate in config.commands
+                        if candidate.phrase == session["phrase"]), None)
+        if command is None or not command.enabled:
+            self._voice_test = None
+            return
+        self._voice_test_token += 1
+        session["token"] = self._voice_test_token
+        session["threshold"] = command.min_confidence
+        session["aliases"] = tuple(command.aliases)
+        session["phase"] = "listening"
+        self._arm_voice_test_locked(session)
 
     def _make_listener(self, config, model):
         """A Listener for one run: the injected factory, or the real one."""
@@ -521,6 +557,8 @@ class AppController:
             self.listening = False
             self.command_count = 0
             self.level = None
+            # v3-37 (F8): the run this test reported through is going away.
+            self._clear_voice_test_locked()
             if self.state != STATE_ERROR:
                 self.state = STATE_PAUSED
                 self.message = None
@@ -1149,6 +1187,9 @@ class AppController:
             # that dies DURING it (settings.save, or the stop/start below) must
             # keep its auto-reconnect, unlike one that was already paused.
             was_listening = self.listening
+            # v3-37: a saved change ends a running voice test (its command may
+            # be gone or re-thresholded), exactly like a tab change or a stop.
+            self._clear_voice_test_locked()
             # A poll already waiting for the microphone was cancelled above too;
             # the user did NOT pause, so the apply must re-arm it (v3-23 audit).
             was_reconnecting = self.reconnecting
@@ -1391,6 +1432,9 @@ class AppController:
             self.listening = False
             self.command_count = 0
             self.level = None
+            # v3-37 (F8): a run that ended on its own can never report the
+            # confidence of a test armed on it.
+            self._clear_voice_test_locked()
             if self.state == STATE_LISTENING:
                 self.state = STATE_PAUSED
                 self.message = ENDED_MESSAGE
@@ -1587,6 +1631,18 @@ class AppController:
             # poll. The run-end may be recorded already (_note_end) or still
             # ahead of us, so BOTH sites arm -- _arm is idempotent.
             with self._run_lock:
+                # v3-37 (F8): a test can no longer hear anything on this run, so
+                # the panel goes back to "Turn on Listening ..." instead of
+                # hanging on "Say ... now" forever.
+                if (self._voice_test is not None
+                        and self._voice_test["phase"] == "listening"):
+                    self._voice_test["phase"] = "no-listening"
+                    # The run may still be attached (a synthetic or in-flight
+                    # error, before its "stopped"): drop the hold too, so no
+                    # stale 5 s hold can report on a run that went to error.
+                    end = getattr(self._listener, "end_voice_test", None)
+                    if end is not None:
+                        end()
                 self._recoverable_error = bool(event.get("recoverable"))
                 if (self._recoverable_error and self._allow_reconnect
                         and not self._closed and not self.listening
@@ -1601,6 +1657,25 @@ class AppController:
                 self.warnings.append(event["message"])
             else:
                 self.warnings.append(f'{phrase}: {event["message"]}')
+        elif kind in ("voice-test", "voice-test-timeout"):
+            # v3-37 (F8): the ONE card's own result. The token keeps a queued
+            # result of a cancelled or older test out of a newer session.
+            with self._run_lock:
+                session = self._voice_test
+                # The phase too, not only the token: a late timeout/result for
+                # a session that already FINISHED (heard/timeout) or that never
+                # listens (no-listening/disabled) must not rewrite the verdict
+                # the user is reading.
+                if (session is None
+                        or event.get("token") != session["token"]
+                        or session.get("phase") != "listening"):
+                    return
+                if kind == "voice-test":
+                    session["phase"] = "heard"
+                    session["spoken"] = event.get("spoken")
+                    session["confidence"] = event.get("confidence")
+                else:
+                    session["phase"] = "timeout"
         # "stopped" changes nothing here: a paused run is already recorded by
         # stop_listener / _note_end, which notify the subscribers themselves
         # (this event arrives before that change is made). "ignored" only adds a
@@ -1675,6 +1750,73 @@ class AppController:
             self.action_test_error = action_test_message(command, exc)
             self.action_test_phrase = command.phrase
             self._notify()
+            return
+        # v3-37 (F8): a SUCCESSFUL Test is confirmed on its card ("Sent Alt+C");
+        # a failure keeps the v3-35 message and never shows a Sent line.
+        self.action_test_sent = command.phrase
+        self._notify()
+
+    # ---- a card's voice test (v3-37, F8) ----------------------------------
+    def begin_voice_test(self, command):
+        """Hold ONE command's phrase for 5 s of the RUNNING listener (F8).
+
+        The listener REPORTS that command's own confidence instead of acting on
+        it (no key, no trigger sound, no cooldown, no history row); every other
+        command behaves exactly as always. Nothing here opens the microphone: a
+        test asked for while Listening is off (or in error) waits in
+        `no-listening` and the user's own Start listening click arms it in
+        `_start_locked`. A switched-OFF command is reported as `disabled` -- its
+        phrase is not in the running grammar, so "Nothing heard" would accuse
+        the microphone.
+        """
+        with self._run_lock:
+            self._clear_voice_test_locked()
+            self._voice_test_token += 1
+            session = {"token": self._voice_test_token,
+                       "phrase": command.phrase,
+                       "aliases": tuple(command.aliases),
+                       "threshold": command.min_confidence,
+                       "phase": "listening", "spoken": None,
+                       "confidence": None}
+            self._voice_test = session
+            if not command.enabled:
+                session["phase"] = "disabled"
+            elif not self.listening or self.state != STATE_LISTENING:
+                session["phase"] = "no-listening"
+            else:
+                self._arm_voice_test_locked(session)
+            copy = dict(session)
+        self._notify()
+        return copy
+
+    def end_voice_test(self):
+        """The panel closed (a new test, a tab change, Esc, an editor, close)."""
+        with self._run_lock:
+            self._clear_voice_test_locked()
+        self._notify()
+
+    def _arm_voice_test_locked(self, session):
+        """Arm the LIVE run's own hold (caller holds _run_lock).
+
+        The seam is resolved with getattr: an injected test listener (or a run
+        already gone) has no hold, which is the `no-listening` panel, never an
+        exception on the Tk thread.
+        """
+        listener = self._listener
+        arm = getattr(listener, "begin_voice_test", None)
+        if arm is None:
+            session["phase"] = "no-listening"
+            return
+        arm((session["phrase"],) + tuple(session["aliases"]),
+            token=session["token"])
+
+    def _clear_voice_test_locked(self):
+        """Drop the session and any hold on the live run (holds _run_lock)."""
+        self._voice_test = None
+        listener = self._listener
+        end = getattr(listener, "end_voice_test", None)
+        if end is not None:
+            end()
 
     def _remember(self, phrase, hotkey, confidence, outcome, action_type="hotkey",
                   action_label="", auto_refire=False):
@@ -1731,6 +1873,10 @@ class AppController:
                     # saved value for the v3-13 settings UI.
                     "pause_hotkey": (self._hotkey.hotkey
                                      if self._hotkey is not None else ""),
+                    # v3-37 (F8): the ONE card's voice test (a COPY: the window
+                    # reads plain data and never the live session dict).
+                    "voice_test": (dict(self._voice_test)
+                                   if self._voice_test is not None else None),
                     "update": self._update_copy()}
 
     def _notify(self):

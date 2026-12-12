@@ -280,11 +280,30 @@ def test_browse_uses_the_injected_seam_and_never_opens_a_dialog(
         app_helpers.close_controller(controller)
 
 
-# ---- the cards and their Test button -------------------------------------
+# ---- the cards and their two actions -------------------------------------
+
+def run_action(window, index=0):
+    """Click a card's Run action and let its countdown finish (no real wait).
+
+    v3-37 (F8): the old Test is "Run action" now and it counts down first. The
+    per-second step is an instance attribute exactly so a test never sleeps 3 s
+    (and the shared root pumps Tk, which is what runs an `after` job).
+    """
+    window.run_action_step_ms = 1
+    window.editor_rows[index]["test_button"].invoke()
+
+    def finished():
+        window.root.update()
+        return window._run_countdown is None
+
+    assert app_helpers.wait_until(finished, timeout=5.0), \
+        "the Run action countdown never finished"
+    return window
+
 
 def test_a_non_hotkey_card_shows_its_action_label_and_a_test_button(
         tmp_path, model, windows):
-    """A media card shows "Play / Pause" instead of empty keycaps, plus Test."""
+    """A media card shows "Play / Pause" instead of empty keycaps, plus Run."""
     path = app_helpers.write_settings(tmp_path / "settings.json", MEDIA_COMMANDS)
     calls = []
 
@@ -303,9 +322,10 @@ def test_a_non_hotkey_card_shows_its_action_label_and_a_test_button(
         assert card["keys"].grid_info() == {}
         assert card["action"].cget("text") == "Play / Pause"
         assert card["test_button"] is not None
-        assert card["test_button"].cget("text") == "Test"
+        assert card["test_button"].cget("text") == "Run action"
+        assert card["voice_test_button"].cget("text") == "Test voice"
 
-        card["test_button"].invoke()
+        run_action(window)
         assert app_helpers.wait_until(lambda: calls == [("media", "play_pause")],
                                       timeout=5.0), calls
         # a Test runs one action: it never restarts the listener
@@ -331,7 +351,7 @@ def test_a_failed_test_names_itself_and_clears_on_the_next_test(
         editor_helpers.open_commands(window)
         editor_helpers.require_cards(window)
         card = window.editor_rows[0]
-        card["test_button"].invoke()
+        run_action(window)
 
         def painted_failure():
             window.drain()
@@ -347,7 +367,7 @@ def test_a_failed_test_names_itself_and_clears_on_the_next_test(
         assert window.editor_notice_label.cget("text") == ""
 
         controller._action_runner = lambda command: None
-        window.editor_rows[0]["test_button"].invoke()
+        run_action(window)
         assert window.editor_rows[0]["test_error"].cget("text") == ""
         assert failures == [True]
     finally:

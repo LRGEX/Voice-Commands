@@ -1,0 +1,137 @@
+{
+  "state": "accepted",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-12T21:19:03.813Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-12T21:19:03.821Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-12T21:19:03.961Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator ba9fe497e9bba2038421aa4076913c317a7e4252"
+    },
+    {
+      "ts": "2026-12-12T21:19:03.973Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T21:19:03.976Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline c09d5feba22d3865154d6dcdfc2f2f26a37f2cd9ea2d015249fc82fd68bc433b"
+    },
+    {
+      "ts": "2026-12-12T21:43:00.666Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T21:43:52.629Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user \"approved\" 2026-12-12, ledger I66 (direction \"Voice test\"; mockup design/ui-v3-refine.html scene 5 \"Test voice\"); README fixes recorded in the ledger HANDOFF (v3-35b review)"
+    },
+    {
+      "ts": "2026-12-12T21:43:52.631Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-12T21:43:52.675Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder ba9fe497e9bba2038421aa4076913c317a7e4252"
+    },
+    {
+      "ts": "2026-12-12T21:43:52.728Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T21:43:52.731Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline c09d5feba22d3865154d6dcdfc2f2f26a37f2cd9ea2d015249fc82fd68bc433b"
+    },
+    {
+      "ts": "2026-12-12T22:04:28.416Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built ba9fe497e9bba2038421aa4076913c317a7e4252..36a996cbd6befbd3ba12b4cfa0cb41cb72ee9f0d (fail-before ok)"
+    },
+    {
+      "ts": "2026-12-12T22:04:28.637Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 36a996cbd6befbd3ba12b4cfa0cb41cb72ee9f0d"
+    },
+    {
+      "ts": "2026-12-12T22:04:28.646Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 05-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T22:04:28.649Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline c09d5feba22d3865154d6dcdfc2f2f26a37f2cd9ea2d015249fc82fd68bc433b"
+    },
+    {
+      "ts": "2026-12-12T22:13:15.869Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 36a996cbd6befbd3ba12b4cfa0cb41cb72ee9f0d"
+    },
+    {
+      "ts": "2026-12-12T22:13:15.877Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 06-auditor (model openrouter-nitro/deepseek/deepseek-v4.1-flash-1017)"
+    },
+    {
+      "ts": "2026-12-12T22:13:15.879Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline c09d5feba22d3865154d6dcdfc2f2f26a37f2cd9ea2d015249fc82fd68bc433b"
+    },
+    {
+      "ts": "2026-12-12T22:42:01.364Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "tests rerun ok (07, 1 command)"
+    },
+    {
+      "ts": "2026-12-12T22:42:01.366Z",
+      "from": "auditing",
+      "to": "gate2_pending",
+      "why": "audit ACCEPT — packet ready for gate2"
+    },
+    {
+      "ts": "2026-12-12T22:42:52.994Z",
+      "from": "gate2_pending",
+      "to": "accepted",
+      "why": "gate2 APPROVE [decision 08]"
+    }
+  ]
+}

@@ -172,9 +172,14 @@ def test_V336_UNDO_REG_delete_undo_and_duplicate(tmp_path, model, windows):
             assert duplicate.cget("image") is not None, "Duplicate has no icon"
             assert duplicate.cget("compound") == "left"
             assert duplicate.cget("state") == "normal"
+        # v3-37 (F8): "Test voice" + "Run action" now lead the row, so the three
+        # admin actions follow them in the same left-to-right design order.
         columns = [int(window.editor_rows[0][name].grid_info()["column"])
                    for name in ("edit", "duplicate", "delete")]
-        assert columns == [1, 2, 3], columns
+        assert columns == [2, 3, 4], columns
+        leading = [int(window.editor_rows[0][name].grid_info()["column"])
+                   for name in ("voice_test_button", "test_button")]
+        assert leading == [0, 1], leading
 
         # ---- F30: the confirm's own apply SAVES first, then the toast shows
         window.delete_command_clicked(1)
