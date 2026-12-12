@@ -8,3 +8,5 @@ __pycache__/
 # build_exe.py output (PyInstaller)
 build/
 dist/
+
+design/refine-before/

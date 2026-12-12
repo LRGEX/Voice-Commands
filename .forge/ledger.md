@@ -94,6 +94,7 @@
 - I63 2026-12-08 user: "gap fixed , release so i can test 1 click update" → release `v2.4.1` (`main` ff to `dev`, tag `v2.4.1` → `release.yml`).
 - I64 2026-12-09 user: "no issues after update" — live `2.4.0` → `2.4.1` one-click self-update verified clean.
 - I65 2026-12-09 user idea, PARKED ("just a pure idea for now … leave it in the backlog"): on user request, a one-shot big model (Opus and/or agy Neon) gives a periodic summary analysis of Forge work — where quality rose / fell per period, from git, GitHub and the item folders — to check that Forge improvements move the right way, instead of a full Forge audit. Architect verdict: worth it, on one condition — a script computes a FIXED metric set (first-pass rate, escalations by cause, time per item, suite time, user-found bugs after a checkpoint) and marks events (model switches, runner updates); the model only explains the table. Belongs to Forge (cross-project) if it is ever unparked.
+- I66 2026-12-12 user: release 2.4.2 HELD; ran the Impeccable skill (v4.13.8, plugin installed but disabled; skill files followed directly). PRODUCT.md written (users = "both equally", scope = REFINE, input = screenshots). Critique 26/40 (Acceptable), 40 findings (0 P0 / 7 P1 / 22 P2 / 11 P3), snapshot `.impeccable/critique/` (local). User answers: cover EVERYTHING (all 40, incl. F4 More options), direction = Test becomes a VOICE test (plus a small Run action with 3 s countdown), nothing off-limits. Mockup `design/ui-v3-refine.html` (before screenshots in `design/refine-before/`, gitignored: real commands + mic). User: keep the V -> bars header animation exactly as implemented. "approved" -> **v3.6 refine locked** (7 items below). Guard in every item: no change to `icons.py`, the mark frames or the morph/bounce code; `tests/test_logo_mark.py` in every TEST-CMD; recognition logic frozen.
 - I20 2026-12-05 user: v2-07 approved as a NEW item (not folded), Test button included, "run fully".
 
 ## Decisions
@@ -202,6 +203,18 @@
 | v3.29b | item | v3-29b-real-vosk-test > v3-29b-real-vosk-test-r | v3.29 | | v3-29 tests on the REAL Vosk model (timing hold only; Architect item error: asked for a pure fake). v3-29b escalated `test cannot fail` (Architect item error: tests-only filed as Tier 0) → re-run Tier 1 + `TEST-ONLY: true`. |
 | v3.30 | item | v3-30-window-loop-resilience | v3.29b | | Window never opened after one drain() exception (installed 2.4.1, 2026-12-12): drain always re-arms, error log, a second start shows the running window. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 
+### v3.6 — Impeccable refine pass (user I66; critique F1–F40, mockup design/ui-v3-refine.html)
+| Step | Type | Items | Depends | Status | Note |
+|---|---|---|---|---|---|
+| v3.31 | item | v3-31-state-paused-cues | v3.30 | | F1, F2, F3, F9, F10, F21, F35, F36: correct tab count + mic name from first paint, paused empty state + Start listening, no green meter when off, name the phrases, saved flash, paused subtitle. Tier 1. |
+| v3.32 | item | v3-32-contrast-tokens | v3.31 | | F6, F7, F19, F20, F37: FAINT raise, *_TEXT tokens, primary fill, selected tab/segment text. Tier 1. |
+| v3.33 | item | v3-33-layout-gaps | v3.32 | | F11–F17, F31–F33, F38, F40: empty notice labels take no space, scrollbar only when needed, version once, pause field, General control column, header count, Clear, path ellipsis, editor buttons right. Tier 1. |
+| v3.34 | item | v3-34-editor-keyboard | v3.33 | | F4, F5, F23: editor More options, focus ring + Tab-reachable recorders, Esc/Enter/Ctrl+N/Ctrl+1-3. Tier 2, `risk: high` (Tk thread). |
+| v3.35 | item | v3-35-copy-help-icons | v3.34 | | F18, F22, F24–F29, F34: drawn icons + labels, low-confidence link, plain copy, sentence case, card-local test errors, help link, switch label, chime copy, refresh tooltip. Tier 1. |
+| v3.36 | item | v3-36-undo-duplicate | v3.35 | | F30, F39: Undo after delete, Duplicate command. Tier 1. |
+| v3.37 | item | v3-37-voice-test | v3.36 | | F8: Test voice (say the phrase, confidence vs threshold, nothing pressed) + Run action with 3 s countdown. Tier 2. |
+| v3.6.CP | checkpoint | | v3.37 | open | USER: refine checked against the mockup; then `forge suite`, setup, release 2.4.2 (or 2.5.0) on the user's "release". |
+
 ## Backlog
 - v3-30 edge: a second start racing the FIRST start before the show event exists (app.py:135) is a silent no-op.
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
@@ -211,7 +224,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. v3-30 test setup installed 2026-12-12 (self-test 0 FAIL; live: 1st start tray only, 2nd start shows the window, 1 process). User tests; release `2.4.2` only on the user's "release". Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
+1. v3.6 refine (I66) in full auto: v3-31 -> v3-37, stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works"). Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).

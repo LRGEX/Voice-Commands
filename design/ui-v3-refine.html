@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Commands — v3.5 refine mockup (Impeccable critique F1–F40)</title>
+<style>
+/* Tokens: ui-v2 values, plus the v3.5 refine tokens (marked NEW). Every value maps 1:1 to ui_theme.py. */
+:root {
+  --backdrop: #0b0d10;
+  --win: #15171c; --surface: #1c1f26; --surface-2: #242832; --surface-3: #2c313c; --border: #2f3440;
+  --text: #e9ebf0; --muted: #9ba2ae;
+  --faint: #8b93a1;          /* NEW F6: was #6b7280 (3.41:1) -> 5.33:1 on surface */
+  --accent: #4c9eff; --accent-2: #3a86e8;
+  --primary: #2f6fd1;        /* NEW F20: button fill, white text 4.87:1 (was 2.75:1) */
+  --primary-h: #2a66c4;
+  --ok: #35c97a; --warn: #f2b13e; --bad: #ef5d5d;
+  --ok-t: #35c97a; --warn-t: #f2b13e; --bad-t: #ef5d5d; --accent-t: #4c9eff; /* NEW F7: text variants */
+  --mark-on: #3ddc84; --mark-off: #8a9099;
+  --radius: 10px; --radius-s: 7px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+:root.light {
+  --backdrop: #dfe3ea; --win: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --surface-3: #e6e9ee;
+  --border: #dde1e7; --text: #1b1e24; --muted: #5d6573;
+  --faint: #646a77;          /* NEW F6: was #8a919c (3.18:1) -> 5.3:1 on surface */
+  --ok-t: #187a43; --warn-t: #8f5c00; --bad-t: #c0392b; --accent-t: #1f6fd6; /* NEW F7: 4.5:1+ on every light surface */
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--backdrop); color: var(--text); font: 13px/1.4 var(--font); display: flex; gap: 28px;
+  align-items: flex-start; justify-content: center; padding: 28px 20px; flex-wrap: wrap; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+/* F5: one visible focus ring on every control */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- window (600 x 825, the app's real size) ---------- */
+.window { width: 600px; height: 825px; background: var(--win); border: 1px solid var(--border); border-radius: 9px;
+  display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.titlebar { height: 34px; display: flex; align-items: center; padding-left: 12px; color: var(--muted); font-size: 12px; gap: 8px; flex: none; }
+.titlebar .sp { flex: 1; }
+.titlebar .wbtn { width: 44px; height: 34px; border: 0; background: none; color: var(--muted); }
+.vmark { width: 16px; height: 16px; border-radius: 4px; background: var(--mark-on); display: grid; place-items: center; }
+.vmark svg { width: 10px; height: 10px; stroke: #10261a; stroke-width: 3; }
+
+.header { padding: 8px 22px 16px; display: flex; align-items: center; gap: 16px; flex: none; }
+.mark { width: 46px; height: 46px; border-radius: 11px; display: grid; place-items: center; background: var(--mark-off); flex: none; position: relative; }
+.mark svg { width: 24px; height: 24px; stroke: #1a1d22; stroke-width: 3.2; }
+.mark.on { background: var(--mark-on); box-shadow: 0 0 0 6px color-mix(in srgb, var(--mark-on) 18%, transparent); }
+.mark .bars { display: none; gap: 3px; align-items: center; height: 22px; }
+.mark.on svg { display: none; } .mark.on .bars { display: flex; }
+.mark .bars i { width: 4px; border-radius: 2px; background: #10261a; animation: bar 1s ease-in-out infinite; }
+.mark .bars i:nth-child(1) { height: 10px; } .mark .bars i:nth-child(2) { height: 20px; animation-delay: .15s; } .mark .bars i:nth-child(3) { height: 14px; animation-delay: .3s; }
+@keyframes bar { 50% { transform: scaleY(.5); } }
+@media (prefers-reduced-motion: reduce) { .mark .bars i { animation: none; } }
+.header .titles { flex: 1; min-width: 0; }
+.header h1 { margin: 0; font-size: 19px; font-weight: 600; }
+.header .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* F28: the master switch carries its label */
+.master { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.switch { position: relative; width: 46px; height: 26px; border-radius: 13px; border: 0; background: #6b7280; flex: none; padding: 0; }
+:root.light .switch { background: #7c8494; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch[aria-checked="true"], :root.light .switch[aria-checked="true"] { background: var(--accent-2); }
+.switch[aria-checked="true"]::after { left: 23px; }
+
+/* tabs. F19: the selected tab gets TEXT colour + weight, not only a 1.4:1 fill */
+.tabs { margin: 0 22px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); border-radius: var(--radius); padding: 3px; flex: none; }
+.tabs button { border: 0; background: none; height: 32px; border-radius: var(--radius-s); color: var(--muted); font-weight: 500; }
+.tabs button[aria-selected="true"] { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.tabs .count { color: var(--faint); font-weight: 400; margin-left: 4px; }
+.kbdhint { font-size: 10.5px; color: var(--faint); margin-left: 6px; font-weight: 400; }
+
+.body { flex: 1; overflow-y: auto; padding: 16px 22px 14px; }
+/* F13: the scrollbar only shows when there is something to scroll (overflow: auto does this natively) */
+.body::-webkit-scrollbar { width: 8px; } .body::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 4px; }
+.panel { display: none; } .panel.on { display: block; }
+
+.card { background: var(--surface); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+.label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+.label .hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); font-size: 12px; }
+.kbd { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); border-bottom-width: 2px; font-size: 12px; font-weight: 600; display: inline-grid; place-items: center; }
+.keys { display: inline-flex; gap: 4px; align-items: center; } .plus { color: var(--faint); font-size: 11px; }
+
+/* F3, F21: the paused empty state says so, names the phrases, offers the fix */
+.empty { color: var(--muted); text-align: center; padding: 14px 0 6px; }
+.empty .say { color: var(--text); font-weight: 500; }
+.empty .emptyact { margin-top: 12px; }
+.last { display: flex; align-items: center; gap: 12px; }
+.last .phrase { font-size: 17px; font-weight: 600; }
+.last .meta { color: var(--muted); font-size: 12px; margin-top: 5px; display: flex; gap: 10px; align-items: center; }
+.last .grow { flex: 1; }
+.big-pct { font-size: 24px; font-weight: 600; color: var(--ok-t); text-align: right; }
+.big-pct small { display: block; font-size: 11px; color: var(--faint); font-weight: 400; }
+
+/* F9: the meter shows NO green when it is off */
+.meter-row { display: flex; align-items: center; gap: 10px; }
+.meter { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.meter > i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 4px; transition: width .08s linear; }
+.meter.off > i { width: 0 !important; }
+.db { width: 52px; text-align: right; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+.rows { display: flex; flex-direction: column; gap: 2px; }
+.row { display: grid; grid-template-columns: 52px 1fr auto auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: var(--radius-s); }
+.row:hover { background: var(--surface-2); }
+.row.link { cursor: pointer; }
+.row .t { color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.row .c { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.chip.fired { color: var(--ok-t); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.chip.cooldown { color: var(--warn-t); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.chip.low { color: var(--bad-t); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+
+/* buttons. F20: primary fill passes with white text */
+.btn { height: 32px; padding: 0 14px; border-radius: var(--radius-s); border: 0; background: var(--primary); color: #fff; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { background: var(--primary-h); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.ghost { background: var(--surface-2); color: var(--text); font-weight: 500; }
+.btn.ghost:hover { background: var(--surface-3); }
+.btn.danger { background: #c0392b; }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.linkbtn { border: 0; background: none; color: var(--accent-t); padding: 0; font-size: 12px; font-weight: 500; }
+.linkbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
+svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* commands. F18: drawn icons + text labels, one weight; F24: plain meta copy */
+.list-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.list-head .h { font-weight: 600; font-size: 15px; }
+.lead { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+.cmd { background: var(--surface); border-radius: var(--radius); padding: 14px 14px 12px 16px; margin-bottom: 10px; border: 1px solid transparent; transition: border-color .4s; }
+.cmd.flash { border-color: var(--accent); }
+.cmd.off .phrase, .cmd.off .meta { color: var(--faint); }
+.cmd .top { display: flex; align-items: center; gap: 10px; }
+.cmd .phrase { flex: 1; font-weight: 600; font-size: 15px; }
+.cmd .phrase q { quotes: "\201C" "\201D"; }
+.cmd .meta { color: var(--muted); font-size: 12px; margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cmd .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); }
+.badge { font-size: 11px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); padding: 1px 7px; border-radius: 9px; }
+.cmd .acts { display: flex; gap: 2px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.act { height: 28px; padding: 0 9px; border-radius: 6px; border: 0; background: none; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; }
+.act:hover { background: var(--surface-2); color: var(--text); }
+.act.voice { color: var(--accent-t); }
+.act.del:hover { color: var(--bad-t); }
+.acts .sp { flex: 1; }
+.offtag { font-size: 11px; color: var(--faint); margin-right: 6px; }
+/* F8 voice test panel */
+.vtest { margin-top: 10px; padding: 12px; border-radius: var(--radius-s); background: var(--surface-2); }
+.vtest .vt-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; }
+.vtest .rec { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.vtest .vt-b { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.gauge { position: relative; height: 10px; border-radius: 5px; background: var(--surface-3); margin: 12px 0 6px; }
+.gauge > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--ok); width: 0; transition: width .5s cubic-bezier(.16,1,.3,1); }
+.gauge > b { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); }
+.gauge-l { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.verdict { margin-top: 8px; font-size: 12.5px; font-weight: 600; }
+.verdict.ok { color: var(--ok-t); } .verdict.bad { color: var(--bad-t); }
+
+/* F30: undo toast */
+.toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--text); color: var(--win); border-radius: 8px; padding: 9px 12px 9px 14px; display: none; align-items: center; gap: 14px; font-size: 12.5px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.toast.on { display: flex; }
+.toast button { border: 0; background: none; color: var(--accent); font-weight: 700; padding: 2px 4px; }
+:root.light .toast button { color: #7db8ff; }
+
+/* editor. F4 More options; F40 right-aligned actions, primary rightmost */
+.editor { background: var(--surface); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.editor h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.field { margin-bottom: 14px; }
+.fl { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 6px; font-weight: 500; }
+.fl b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.input, .select { width: 100%; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--border); background: var(--surface-2); padding: 0 10px; }
+.input:focus, .select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.help { color: var(--faint); font-size: 12px; margin-top: 5px; }
+.okline { color: var(--ok-t); font-size: 12px; margin-top: 5px; }
+.recorder { width: 100%; min-height: 34px; border-radius: var(--radius-s); border: 1px dashed var(--border); background: var(--surface-2); padding: 5px 10px; display: flex; align-items: center; gap: 8px; text-align: left; }
+.recorder:focus-visible { outline: none; border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.rowline { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.more { border: 0; background: none; color: var(--accent-t); font-weight: 600; font-size: 12.5px; padding: 6px 0; display: inline-flex; gap: 6px; align-items: center; }
+.more svg { transition: transform .2s; } .more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.more .sum { color: var(--faint); font-weight: 400; }
+.moreset { display: none; border-top: 1px solid var(--border); margin-top: 8px; padding-top: 14px; } .moreset.on { display: block; }
+.two { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: end; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.stepper { display: inline-flex; align-items: center; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-s); height: 34px; }
+.stepper button { width: 30px; height: 100%; border: 0; background: none; color: var(--muted); font-size: 16px; }
+.stepper input { width: 46px; border: 0; background: none; text-align: center; font-variant-numeric: tabular-nums; }
+.check { display: flex; align-items: center; gap: 8px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; align-items: center; }
+.actions .k { color: var(--faint); font-size: 11px; margin-right: auto; }
+
+/* settings. F11 no empty gaps; F17 one control column; F14 version once */
+.set { display: grid; grid-template-columns: 1fr 150px; gap: 14px; align-items: center; padding: 10px 0; }
+.set + .set { border-top: 1px solid var(--border); }
+.set .t1 { font-weight: 500; } .set .t2 { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.set .ctl { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.seg { display: inline-grid; grid-auto-flow: column; background: var(--surface-2); border-radius: var(--radius-s); padding: 2px; }
+.seg button { border: 0; background: none; height: 26px; padding: 0 10px; border-radius: 5px; color: var(--muted); font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.hk { width: 150px; height: 32px; border-radius: var(--radius-s); border: 1px dashed var(--border); background: var(--surface-2); display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--faint); font-size: 12px; }
+.micline { display: flex; gap: 8px; }
+.iconbtn { width: 34px; height: 34px; border-radius: var(--radius-s); border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); display: grid; place-items: center; flex: none; }
+.kv { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px 10px; align-items: center; font-size: 12.5px; }
+.kv .k { color: var(--muted); } .kv .v { overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dev { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.dev b { color: var(--text); font-weight: 700; letter-spacing: .5px; }
+
+/* before overlay */
+.before { position: absolute; inset: 0; background: var(--win); display: none; overflow-y: auto; }
+.before.on { display: block; } .before img { width: 100%; display: block; }
+.before .cap { position: sticky; top: 0; background: #c0392b; color: #fff; font-size: 12px; font-weight: 600; padding: 6px 12px; }
+
+/* ---------- side panel (not part of the app) ---------- */
+.side { width: 330px; display: flex; flex-direction: column; gap: 14px; }
+.box { background: #12141a; border: 1px solid #262a33; border-radius: 10px; padding: 14px; color: #c9cdd6; }
+:root.light .box { background: #fff; border-color: #d5dae2; color: #333; }
+.box h2 { margin: 0 0 4px; font-size: 13px; } .box p { margin: 0 0 10px; color: #8a919c; font-size: 12px; }
+.box .grid { display: grid; gap: 6px; }
+.box .grid button { text-align: left; border: 1px solid #2c313c; background: transparent; color: inherit; border-radius: 7px; padding: 7px 10px; font-size: 12.5px; }
+:root.light .box .grid button { border-color: #dde1e7; }
+.box .grid button[aria-pressed="true"] { border-color: #4c9eff; background: rgba(76,158,255,.12); }
+.box .grid button small { display: block; color: #8a919c; font-size: 11px; }
+.box label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-top: 6px; }
+.notes { margin: 0; padding-left: 16px; } .notes li { margin-bottom: 6px; font-size: 12px; color: #9aa1ad; }
+:root.light .notes li { color: #555c68; }
+</style>
+</head>
+<body>
+
+<main class="window" aria-label="Voice Commands window (v3.5 refine mockup)">
+  <div class="titlebar">
+    <span class="vmark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5l7 14 7-14"/></svg></span><span>Voice Commands</span><span class="sp"></span>
+    <button class="wbtn" aria-label="Minimize">&#x2013;</button><button class="wbtn" aria-label="Maximize">&#x25A1;</button><button class="wbtn" aria-label="Close (hides to tray)">&#x2715;</button>
+  </div>
+
+  <header class="header">
+    <div class="mark" id="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M5 5l7 14 7-14"/></svg>
+      <span class="bars"><i></i><i></i><i></i></span>
+    </div>
+    <div class="titles">
+      <h1 id="stTitle">Paused</h1>
+      <div class="sub" id="stSub">Paused · 2 commands · HyperX QuadCast S</div>
+    </div>
+    <div class="master"><span id="swLbl">Listening</span>
+      <button class="switch" id="listenSw" role="switch" aria-checked="false" aria-labelledby="swLbl"></button></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" data-tab="activity" aria-selected="true">Activity</button>
+    <button role="tab" data-tab="commands" aria-selected="false">Commands<span class="count">2</span></button>
+    <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+  </nav>
+
+  <div class="body">
+    <!-- ACTIVITY -->
+    <section class="panel on" id="p-activity">
+      <div class="card">
+        <div class="label">Last trigger</div>
+        <div id="lastEmpty" class="empty">
+          <div id="emptyPaused">Paused. Your commands do nothing until you turn on Listening.
+            <div class="emptyact"><button class="btn" id="startBtn">Start listening</button></div></div>
+          <div id="emptyListening" hidden>Say <span class="say">“clip it”</span> or <span class="say">“listen now”</span>. The result shows here.</div>
+        </div>
+        <div id="lastFull" class="last" hidden>
+          <div class="grow"><div class="phrase">“clip it”</div>
+            <div class="meta"><span class="keys"><span class="kbd">Alt</span><span class="plus">+</span><span class="kbd">C</span></span><span>pressed at 21:42:07</span></div></div>
+          <div class="big-pct">96%<small>confidence</small></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Microphone <span class="hint">HyperX QuadCast S</span></div>
+        <div class="meter-row"><div class="meter off" id="m1"><i></i></div><span class="db" id="db1">off</span></div>
+      </div>
+
+      <div class="card">
+        <div class="label">Recent <button class="linkbtn" id="clearBtn" hidden>Clear</button></div>
+        <div class="rows" id="recentRows">
+          <div class="empty" style="padding:8px 0">No triggers yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMMANDS -->
+    <section class="panel" id="p-commands">
+      <div class="list-head"><div class="h">Your commands</div>
+        <button class="btn sm" id="addBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add command<span class="kbdhint" style="color:#cfe2ff">Ctrl+N</span></button></div>
+      <p class="lead">Only these phrases are recognised. Any other speech, in any language, is ignored.</p>
+
+      <div id="editorSlot"></div>
+
+      <div class="cmd" id="cmd1">
+        <div class="top"><div class="phrase"><q>clip it</q></div>
+          <button class="switch" role="switch" aria-checked="true" aria-label="clip it on"></button></div>
+        <div class="meta"><span class="keys"><span class="kbd">Alt</span><span class="plus">+</span><span class="kbd">C</span></span>
+          <span class="dot"></span><span>fires at 90%+</span><span class="dot"></span><span>3 s cooldown</span>
+          <span class="badge">Only in Wow.exe</span></div>
+        <div id="vtSlot1"></div>
+        <div class="acts">
+          <button class="act voice" data-voice="1"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Test voice</button>
+          <button class="act" data-run="1"><svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Run action</button>
+          <span class="sp"></span>
+          <button class="act" data-edit="1"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Edit</button>
+          <button class="act"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Duplicate</button>
+          <button class="act del" data-del="1"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete</button>
+        </div>
+      </div>
+
+      <div class="cmd" id="cmd2">
+        <div class="top"><div class="phrase"><q>listen now</q></div>
+          <button class="switch" role="switch" aria-checked="true" aria-label="listen now on"></button></div>
+        <div class="meta"><span class="keys"><span class="kbd">Ctrl</span><span class="plus">+</span><span class="kbd">F12</span></span>
+          <span class="dot"></span><span>fires at 87%+</span><span class="dot"></span><span>3 s cooldown</span>
+          <span class="badge">Repeats after 3 s silence</span></div>
+        <div id="vtSlot2"></div>
+        <div class="acts">
+          <button class="act voice" data-voice="2"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Test voice</button>
+          <button class="act" data-run="2"><svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Run action</button>
+          <span class="sp"></span>
+          <button class="act" data-edit="2"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Edit</button>
+          <button class="act"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>Duplicate</button>
+          <button class="act del" data-del="2"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="panel" id="p-settings">
+      <div class="card">
+        <div class="label">Microphone</div>
+        <div class="micline"><select class="select"><option>Microphone (HyperX QuadCast S)</option><option>Windows default</option></select>
+          <button class="iconbtn" aria-label="Refresh the microphone list" title="Refresh the microphone list"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button></div>
+        <div class="meter-row" style="margin-top:12px"><div class="meter off" id="m2"><i></i></div><span class="db" id="db2">off</span></div>
+        <div class="help" id="micHelp">Turn on Listening to test the microphone.</div>
+      </div>
+
+      <div class="card">
+        <div class="label">General</div>
+        <div class="set"><div><div class="t1">Start with Windows</div><div class="t2">Runs in the tray after you sign in</div></div>
+          <div class="ctl"><button class="switch" role="switch" aria-checked="true" aria-label="Start with Windows"></button></div></div>
+        <div class="set"><div><div class="t1">Sound on trigger</div><div class="t2">A short chime when a command fires · <button class="linkbtn">Play sample</button></div></div>
+          <div class="ctl"><button class="switch" role="switch" aria-checked="false" aria-label="Sound on trigger"></button></div></div>
+        <div class="set"><div><div class="t1">Appearance</div></div>
+          <div class="ctl"><div class="seg" id="themeSeg"><button aria-pressed="true" data-theme="dark">Dark</button><button aria-pressed="false" data-theme="light">Light</button><button aria-pressed="false">System</button></div></div></div>
+        <div class="set"><div><div class="t1">Pause hotkey</div><div class="t2">Turns Listening on or off from any game · <button class="linkbtn">Type it instead</button></div></div>
+          <div class="ctl"><button class="hk" aria-label="Record the pause hotkey">Click to record</button></div></div>
+      </div>
+
+      <div class="card">
+        <div class="label">Backup</div>
+        <div class="set" style="padding-top:0"><div><div class="t2" style="margin:0">Save your commands and settings to a file, or load them on another PC.</div></div>
+          <div class="ctl"><button class="btn ghost sm">Export…</button><button class="btn ghost sm">Import…</button></div></div>
+      </div>
+
+      <div class="card">
+        <div class="label">Updates</div>
+        <div class="set" style="padding-top:0"><div><div class="t1">You're on the latest version</div><div class="t2">Checked today at 14:02 · checks every 6 hours</div></div>
+          <div class="ctl"><button class="btn ghost sm">Check now</button></div></div>
+      </div>
+
+      <div class="card">
+        <div class="label">About</div>
+        <div class="kv">
+          <span class="k">Version</span><span class="v">2.4.2</span><span></span>
+          <span class="k">Speech model</span><span class="v">Vosk small English, offline</span><span></span>
+          <span class="k">Settings file</span><span class="v" title="C:\Users\…\AppData\Roaming\VoiceCommands\settings.json">C:\Users\…\VoiceCommands\settings.json</span><button class="linkbtn">Show in folder</button>
+          <span class="k">Help</span><span class="v">How it works and FAQ</span><button class="linkbtn">Open on GitHub</button>
+        </div>
+        <div class="dev">Developed by <b>LRGEX</b></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status"><span id="toastMsg">Deleted “clip it”</span><button id="undoBtn">Undo</button></div>
+  <div class="before" id="before"><div class="cap">BEFORE — the current app (v2.4.1 screenshot). Untick "Show before" to see the refine.</div><img id="beforeImg" alt="Current app screenshot"></div>
+</main>
+
+<aside class="side">
+  <div class="box">
+    <h2>v3.5 refine mockup</h2>
+    <p>From the Impeccable critique (26/40, 40 findings). Click inside the window too: everything marked works.</p>
+    <div class="grid" id="scenes">
+      <button data-scene="paused" aria-pressed="true">1 · Paused start<small>F1–F3, F9, F21, F28, F36</small></button>
+      <button data-scene="listening" aria-pressed="false">2 · Listening, after a trigger<small>F7, F22 low-confidence link</small></button>
+      <button data-scene="commands" aria-pressed="false">3 · Commands list<small>F18 icons+labels, F24 copy, F27 one-line help</small></button>
+      <button data-scene="editor" aria-pressed="false">4 · Add command editor<small>F4 More options, F5 focus, F23 keys, F40</small></button>
+      <button data-scene="voice" aria-pressed="false">5 · Test voice<small>F8 (your choice): say it, see confidence vs threshold</small></button>
+      <button data-scene="undo" aria-pressed="false">6 · Delete + Undo<small>F30</small></button>
+      <button data-scene="settings" aria-pressed="false">7 · Settings<small>F6, F10, F11, F14, F17, F33, F34</small></button>
+    </div>
+  </div>
+  <div class="box">
+    <h2>View</h2>
+    <label><input type="checkbox" id="lightChk"> Light theme</label>
+    <label><input type="checkbox" id="beforeChk"> Show before (current app)</label>
+  </div>
+  <div class="box">
+    <h2>What changed</h2>
+    <ul class="notes">
+      <li><b>Correct state.</b> Tab count and mic name are right from the first paint (F1, F2).</li>
+      <li><b>Paused says paused.</b> No "say a command" invite and no green meter while off; one-click Start listening (F3, F9, F10).</li>
+      <li><b>Contrast.</b> Secondary text 5.3:1, light-theme green/amber/red text 4.5:1+, button text 4.9:1 (F6, F7, F20). Selected tab is bold text (F19).</li>
+      <li><b>Less at once.</b> Editor shows phrase + action; the rest sits under More options, open when a value is changed (F4).</li>
+      <li><b>No empty gaps.</b> Notices take space only when they show; Settings is about half as tall (F11, F12).</li>
+      <li><b>Keyboard.</b> Focus ring everywhere, Tab reaches the hotkey recorder, Esc cancels, Enter saves, Ctrl+N adds, Ctrl+1/2/3 switch tabs (F5, F23).</li>
+      <li><b>Test voice.</b> Say the phrase; see the confidence against the command's threshold. Run action keeps the old key test with a 3 s countdown (F8).</li>
+      <li><b>Safety net.</b> Undo after delete, Duplicate, saved-card flash (F30, F35, F39).</li>
+    </ul>
+  </div>
+</aside>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+let listening = false, theme = 'dark', currentTab = 'activity', meterTimer = null;
+
+function setTab(name) {
+  currentTab = name;
+  $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  $$('.panel').forEach(p => p.classList.toggle('on', p.id === 'p-' + name));
+  updateBefore();
+}
+$$('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && ['1','2','3'].includes(e.key)) { e.preventDefault(); setTab(['activity','commands','settings'][+e.key - 1]); }
+  if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); setTab('commands'); openEditor(); }
+  if (e.key === 'Escape') closeEditor();
+});
+
+function setListening(on) {
+  listening = on;
+  $('#listenSw').setAttribute('aria-checked', String(on));
+  $('#mark').classList.toggle('on', on);
+  $('#stTitle').textContent = on ? 'Listening' : 'Paused';
+  $('#stSub').textContent = (on ? 'Listening' : 'Paused') + ' · 2 commands · HyperX QuadCast S';
+  $('#emptyPaused').hidden = on; $('#emptyListening').hidden = !on;
+  $('#micHelp').textContent = on ? 'Speak to test. The bar should move.' : 'Turn on Listening to test the microphone.';
+  ['m1','m2'].forEach(id => $('#' + id).classList.toggle('off', !on));
+  clearInterval(meterTimer);
+  if (on) meterTimer = setInterval(() => {
+    const v = Math.max(4, Math.min(92, 30 + Math.random() * 50 - 20));
+    $$('.meter > i').forEach(i => i.style.width = v + '%');
+    ['db1','db2'].forEach(id => $('#' + id).textContent = (-60 + v * 0.55).toFixed(0) + ' dB');
+  }, 110);
+  else ['db1','db2'].forEach(id => $('#' + id).textContent = 'off');
+}
+$('#listenSw').onclick = () => setListening(!listening);
+$('#startBtn').onclick = () => setListening(true);
+
+function showTrigger() {
+  $('#lastEmpty').hidden = true; $('#lastFull').hidden = false; $('#clearBtn').hidden = false;
+  $('#recentRows').innerHTML = `
+    <div class="row"><span class="t">21:42:07</span><span>“clip it”</span><span class="c">96%</span><span class="chip fired">Pressed Alt+C</span></div>
+    <div class="row"><span class="t">21:40:51</span><span>“clip it”</span><span class="c">94%</span><span class="chip cooldown">Cooldown</span></div>
+    <div class="row link" title="Open “listen now” to adjust its threshold" onclick="setTab('commands');openEditor(2)"><span class="t">21:38:12</span><span>“listen now”</span><span class="c">84%</span><span class="chip low">84% · needs 87%</span></div>`;
+}
+
+function editorHTML(edit) {
+  const p = edit === 2 ? 'listen now' : edit === 1 ? 'clip it' : '';
+  return `<div class="editor" id="editor">
+    <h3>${edit ? 'Edit command' : 'New command'}</h3>
+    <div class="field"><div class="fl">Phrase</div><input class="input" id="phraseIn" value="${p}" placeholder="for example: clip that">
+      <div class="${p ? 'okline' : 'help'}">${p ? 'All words are known to the speech model.' : 'Two or more English words. Only this exact phrase fires.'}</div></div>
+    <div class="field"><div class="fl">Action</div>
+      <div class="two" style="grid-template-columns:150px 1fr"><select class="select"><option>Press a hotkey</option><option>Media key</option><option>Type text</option><option>Launch an app</option><option>Open a URL</option></select>
+      <button class="recorder" tabindex="0">${edit === 2 ? '<span class="kbd">Ctrl</span><span class="plus">+</span><span class="kbd">F12</span>' : '<span class="kbd">Alt</span><span class="plus">+</span><span class="kbd">C</span>'}<span style="margin-left:auto;color:var(--faint);font-size:12px">Click or press Space to record</span></button></div>
+      <div class="rowline"><button class="linkbtn">Type it instead</button></div></div>
+    <button class="more" id="moreBtn" aria-expanded="${edit === 2}" aria-controls="moreSet"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>More options
+      <span class="sum">${edit === 2 ? '' : '· fires at 90%+ · 3 s cooldown · any app'}</span></button>
+    <div class="moreset ${edit === 2 ? 'on' : ''}" id="moreSet">
+      <div class="field two"><div><div class="fl">Fires at <b>${edit === 2 ? 87 : 90}%+ confidence</b></div><input type="range" min="50" max="99" value="${edit === 2 ? 87 : 90}"><div class="help">Higher = fewer false triggers, but quiet speech may be missed.</div></div>
+        <div><div class="fl">Cooldown</div><div class="stepper"><button aria-label="Less">−</button><input value="3 s" aria-label="Cooldown"><button aria-label="More">+</button></div></div></div>
+      <div class="field"><div class="fl">Only in these apps <span style="color:var(--faint)">optional</span></div><input class="input" placeholder="any app" value="${edit === 1 ? 'Wow.exe' : ''}"><div class="rowline"><button class="linkbtn">Pick a running app</button></div></div>
+      <div class="field"><div class="fl">Other ways to say it <span style="color:var(--faint)">optional</span></div><input class="input" placeholder="for example: clip that now, save clip"></div>
+      <div class="field"><label class="check"><input type="checkbox" ${edit === 2 ? 'checked' : ''}> Repeat after silence</label><div class="help">Fires once more after ${edit === 2 ? 3 : 2} s of silence.</div></div>
+    </div>
+    <div class="actions"><span class="k">Esc cancels · Enter saves</span><button class="btn ghost" id="cancelBtn">Cancel</button><button class="btn" id="saveBtn">Save</button></div>
+  </div>`;
+}
+function openEditor(edit) {
+  closeEditor();
+  if (edit) { $('#cmd' + edit).insertAdjacentHTML('beforebegin', editorHTML(edit)); $('#cmd' + edit).hidden = true; }
+  else $('#editorSlot').innerHTML = editorHTML(0);
+  $('#moreBtn').onclick = e => { const b = e.currentTarget, on = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(on)); $('#moreSet').classList.toggle('on', on); };
+  $('#cancelBtn').onclick = closeEditor;
+  $('#saveBtn').onclick = () => { const id = edit; closeEditor(); if (id) { const c = $('#cmd' + id); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1500); } };
+  $('#phraseIn').focus();
+  $('#editor').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') $('#saveBtn').click(); });
+}
+function closeEditor() { const ed = $('#editor'); if (ed) ed.remove(); $$('.cmd').forEach(c => c.hidden = false); }
+$('#addBtn').onclick = () => openEditor(0);
+$$('[data-edit]').forEach(b => b.onclick = () => openEditor(+b.dataset.edit));
+
+function voiceTest(n) {
+  const slot = $('#vtSlot' + n), thr = n === 1 ? 90 : 87, phrase = n === 1 ? 'clip it' : 'listen now';
+  slot.innerHTML = `<div class="vtest"><div class="vt-h"><span class="rec"></span>Say “${phrase}” now</div>
+    <div class="vt-b">Listening for 5 s. Nothing is pressed during a test.</div>
+    <div class="gauge"><i id="g${n}"></i><b style="left:${thr}%"></b></div>
+    <div class="gauge-l"><span>0%</span><span>needs ${thr}%</span><span>100%</span></div>
+    <div class="verdict" id="v${n}"></div></div>`;
+  setTimeout(() => { const got = n === 1 ? 95 : 84; $('#g' + n).style.width = got + '%';
+    $('#g' + n).style.background = got >= thr ? 'var(--ok)' : 'var(--bad)';
+    const v = $('#v' + n); v.className = 'verdict ' + (got >= thr ? 'ok' : 'bad');
+    v.innerHTML = got >= thr ? `Heard “${phrase}” at ${got}%. It would fire.` :
+      `Heard “${phrase}” at ${got}%, below ${thr}%. It would NOT fire. <button class="linkbtn" onclick="openEditor(${n})">Lower the threshold</button>`;
+    $('.vt-h', slot).innerHTML = 'Test finished'; }, 1600);
+}
+$$('[data-voice]').forEach(b => b.onclick = () => voiceTest(+b.dataset.voice));
+$$('[data-run]').forEach(b => b.onclick = () => { let s = 3; const t = b.innerHTML;
+  const tick = () => { if (s === 0) { b.innerHTML = 'Sent ' + (b.dataset.run === '1' ? 'Alt+C' : 'Ctrl+F12'); setTimeout(() => b.innerHTML = t, 1800); return; }
+    b.textContent = 'Pressing in ' + s-- + '…'; setTimeout(tick, 1000); }; tick(); });
+
+let toastT;
+$$('[data-del]').forEach(b => b.onclick = () => { const c = $('#cmd' + b.dataset.del); c.hidden = true;
+  $('#toastMsg').textContent = 'Deleted ' + $('.phrase', c).textContent.replace(/^/, '“').replace(/$/, '”');
+  $('#toast').classList.add('on'); $('#undoBtn').onclick = () => { c.hidden = false; $('#toast').classList.remove('on'); };
+  clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('on'), 8000); });
+
+function setTheme(t) { theme = t; document.documentElement.classList.toggle('light', t === 'light'); $('#lightChk').checked = t === 'light';
+  $$('#themeSeg button[data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === t))); updateBefore(); }
+$('#lightChk').onchange = e => setTheme(e.target.checked ? 'light' : 'dark');
+$$('#themeSeg button[data-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.theme));
+
+function updateBefore() { const on = $('#beforeChk').checked; $('#before').classList.toggle('on', on);
+  if (on) $('#beforeImg').src = `refine-before/${theme}-${currentTab}.png`; }
+$('#beforeChk').onchange = updateBefore;
+
+function scene(name) {
+  $$('#scenes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scene === name)));
+  closeEditor(); $('#toast').classList.remove('on'); $$('[id^=vtSlot]').forEach(s => s.innerHTML = '');
+  $$('.cmd').forEach(c => c.hidden = false);
+  $('#lastEmpty').hidden = false; $('#lastFull').hidden = true; $('#clearBtn').hidden = true;
+  $('#recentRows').innerHTML = '<div class="empty" style="padding:8px 0">No triggers yet.</div>';
+  if (name === 'paused') { setListening(false); setTab('activity'); }
+  if (name === 'listening') { setListening(true); showTrigger(); setTab('activity'); }
+  if (name === 'commands') { setTab('commands'); }
+  if (name === 'editor') { setTab('commands'); openEditor(0); }
+  if (name === 'voice') { setListening(true); setTab('commands'); voiceTest(1); setTimeout(() => voiceTest(2), 300); }
+  if (name === 'undo') { setTab('commands'); $('[data-del="1"]').click(); }
+  if (name === 'settings') { setTab('settings'); }
+}
+$$('#scenes button').forEach(b => b.onclick = () => scene(b.dataset.scene));
+scene('paused');
+</script>
+</body>
+</html>
