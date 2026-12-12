@@ -34,5 +34,8 @@
   },
   "testHygiene": {
     "maxSuiteSec": 560
+  },
+  "watchdog": {
+    "idleSec": 1800
   }
 }
