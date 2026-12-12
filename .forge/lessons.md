@@ -7,10 +7,6 @@
   probe handle. Tests must pass TEST-ONLY lock, quit-event, AppId and Run-value names to anything that could reach the
   user's real app. A delete requirement needs its own positive test; "state unchanged" proves only non-interference.
   (v2-00 auditors)
-- L56 CTk class flags change more than their target: `_deactivate_windows_window_header_manipulation` also skips CTk's
-  constructor withdraw, and `iconbitmap()` is the first call that MAPS a `normal` root: withdraw right after creation and
-  pin the state AT that first mapping call (a post-construction pin is vacuous). Set class flags on `type(root)` (the
-  test fixture swaps `ctk.CTk` for a factory). Restore geometry with `wm_geometry(saved)` (CTk re-scales ×1.25). (v3-01)
 - L63 A new product module must join THREE lists in the same change: `self_test._check_imports`, `tests/test_packaging.py`
   `PRODUCT_MODULES` and `LOCAL_MODULES`. A new `Command` field is emitted by `asdict` and breaks `ONE_COMMAND` exact-JSON pins. (v3-10)
 - L67 Resolve injectable seams in function bodies (not def signatures) so conftest monkeypatch works; Win32 `SendInput`
@@ -38,3 +34,6 @@
 - L75 Segoe UI has no icon glyphs (✎ 🗑 fall back to the colour emoji font): draw icons (PIL -> CTkImage). CTkButton.bind()
   fires once per part (canvas, _text_label, _image_label): hover/tooltips need a pointer-inside check. A new seam reached
   via a NEW constructor kwarg dies fail-before as TypeError, not an assertion: reach it with getattr + require(). (v3-35)
+- L76 Commands tab has TWO surfaces: notice labels repainted in place from state vs `editor_list` rebuilt on render — put
+  transient UI (Undo) on the right one. "Field is focused" is measurable only on a MAPPED toplevel. Pin a copied field
+  with a value that differs from the default (e.g. a disabled command for Duplicate), or a dropped field passes. (v3-36)

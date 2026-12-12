@@ -200,3 +200,9 @@
 - L57 A test that builds its own AppController calls `exit()` in a `finally` (vcv-dispatch outlives the window). An
   instance patch never sees a library's `super().method()`. A skip-restart guard compares against the config the RUNNING
   run started with and clears "pending" on a user pause. Branch on EVERY wm state (normal/iconic/withdrawn/zoomed). (v3-01)
+
+## Retired 2026-12-12 (v3-36 curation)
+- L56 CTk class flags change more than their target: `_deactivate_windows_window_header_manipulation` also skips CTk's
+  constructor withdraw, and `iconbitmap()` is the first call that MAPS a `normal` root: withdraw right after creation and
+  pin the state AT that first mapping call (a post-construction pin is vacuous). Set class flags on `type(root)` (the
+  test fixture swaps `ctk.CTk` for a factory). Restore geometry with `wm_geometry(saved)` (CTk re-scales ×1.25). (v3-01)
