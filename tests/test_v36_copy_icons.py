@@ -82,6 +82,25 @@ def settings_file(tmp_path, commands=None):
         tmp_path / "settings.json", commands or [ONE_COMMAND, SECOND_COMMAND])
 
 
+def run_action(window, index=0):
+    """Click a card's Run action and let its countdown finish (v3-37, F8).
+
+    The old Test is "Run action" now: it counts down 3 s before sending. The
+    step is an instance attribute so a test never sleeps, and the shared root
+    is pumped because that is what runs an `after` job.
+    """
+    window.run_action_step_ms = 1
+    window.editor_rows[index]["test_button"].invoke()
+
+    def finished():
+        window.root.update()
+        return window._run_countdown is None
+
+    assert app_helpers.wait_until(finished, timeout=5.0), \
+        "the Run action countdown never finished"
+    return window
+
+
 def test_V335_REG_copy_icons_help_and_local_test_error(tmp_path, model, windows):
     """REGRESSION: V335_REG - drawn icons with labels, plain copy, help, F26."""
     window_module = app_helpers.tray_module("window")
@@ -111,8 +130,10 @@ def test_V335_REG_copy_icons_help_and_local_test_error(tmp_path, model, windows)
         first, second = window.editor_rows[:2]
         assert first["edit"].cget("text") == "Edit"
         assert first["delete"].cget("text") == "Delete"
-        assert first["test_button"].cget("text") == "Test"
-        for name in ("edit", "delete", "test_button"):
+        assert first["test_button"].cget("text") == "Run action"
+        assert first["voice_test_button"].cget("text") == "Test voice"
+        assert first["voice_test_button"].cget("text_color") == ui_theme.ACCENT_TEXT
+        for name in ("edit", "delete", "test_button", "voice_test_button"):
             assert first[name].cget("image") is not None, name
         assert first["confidence"].cget("text") == "fires at 90%+"
         assert first["cooldown"].cget("text") == "3 s cooldown"
@@ -231,7 +252,7 @@ def test_a_failed_test_shows_under_its_own_card_only(tmp_path, model, windows):
         editor_helpers.open_commands(window)
         editor_helpers.require_cards(window)
         first, second = window.editor_rows[:2]
-        first["test_button"].invoke()
+        run_action(window)
 
         def painted():
             window.drain()
@@ -252,7 +273,7 @@ def test_a_failed_test_shows_under_its_own_card_only(tmp_path, model, windows):
             encoding="utf-8")
         assert failures == [PHRASE]
         # the next Test clears it again
-        window.editor_rows[0]["test_button"].invoke()
+        run_action(window)
         assert window.editor_rows[0]["test_error"].cget("text") == ""
         assert window.editor_rows[0]["test_error"].winfo_manager() == ""
     finally:

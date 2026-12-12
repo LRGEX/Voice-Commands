@@ -22,8 +22,8 @@ keyboard hook and no injection into games.
 ## Update
 
 Open **Settings** and press **Check for updates** in the Updates card. The app also checks once at
-startup and then every 6 hours. It downloads the new setup from GitHub Releases and verifies its
-SHA-256 hash before running it.
+startup and then every 6 hours. It downloads the new setup from GitHub Releases and, when the
+release lists one, verifies its SHA-256 hash before running it.
 
 ## Uninstall
 
@@ -43,7 +43,10 @@ Settings and the error log live in `%APPDATA%\VoiceCommands\`.
    often.
 5. Choose the **Action type** — Hotkey, Media key, Type text, Launch app or Open URL — and fill in
    the value below it.
-6. Press **Test** to run the action once.
+6. Press **Test voice** on the card to say the phrase and see its confidence against the
+   command's own threshold: nothing is pressed, and a result below the threshold offers **Lower
+   the threshold**. **Run action** runs the action once, after a 3 s countdown so you can switch
+   to the game first. Both are on every command card.
 7. Press **Save**.
 8. The new card has its own switch. Turn it off to keep the command without using it; the card
    then shows **Off**.
@@ -105,8 +108,9 @@ the **Help** row whose **Open on GitHub** link opens this page.
 ## Privacy
 
 Nothing leaves your PC except the update check: the app asks GitHub Releases for the latest
-version and, when an update is installed, downloads the setup and verifies its SHA-256 hash. No
-audio is recorded to disk. Commands and settings stay in `%APPDATA%\VoiceCommands\settings.json`.
+version and, when an update is installed, downloads the setup and, when the release lists one,
+verifies its SHA-256 hash. No audio is recorded to disk. Commands and settings stay in
+`%APPDATA%\VoiceCommands\settings.json`.
 
 ## Building from source
 
