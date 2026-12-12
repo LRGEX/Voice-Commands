@@ -149,11 +149,11 @@
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
 | v3.0 | item | v3-00-test-hygiene | v2.1.CP | | durations, fold duplicates (parametrize), remove only with mutation proof, keep REG tests, machine-independent timing budgets (level 1 ms, mic Refresh 100 ms, Tk 100/200 ms), then the Architect removes the release.yml `--deselect`. Tier 1 (Opus gates, I19). |
-| v3.1 | item | v3-01-window-responsiveness | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
+| v3.1 | item | v3-01-window-responsiveness > v3-01-window-responsiveness-r | v3.0 | | measure open / tab switch / control clicks / drain with listening on; fix the slowest. Tier 2, risk: high (Tk thread). |
 | v3.2 | item | v3-02b-slow-tests | v3.1 | | test hygiene: the ~10 slowest tests faster, same proofs (v3-02 parallel tests DROPPED, I30). Tier 1, TEST-ONLY. |
-| v3.3 | item | v3-03-window-polish | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
+| v3.3 | item | v3-03-window-polish > v3-03-window-polish-r | v3.2 | | toggle knob visible vs track AND card (v3-01 gap), no stale copies on fast scrollbar drag, theme switch <= 150 ms or one clean change. Tier 2, risk: high (user I28). |
 | v3.4 | item | v3-04-switch-knob | v3.3 | | track-coloured ring around the knob (border_color follows state), user I34. Tier 1. |
-| v3.5 | item | v3-05-new-logo | v3.4 | | logo E everywhere (tray still), header animation (window only, visible + listening), no footer, About "Developed by" + LRGEX logo shipped in assets/ (I35-I37). Tier 2, risk: high. |
+| v3.5 | item | v3-05-new-logo > v3-05-new-logo-r > v3-05-new-logo-r-r | v3.4 | | logo E everywhere (tray still), header animation (window only, visible + listening), no footer, About "Developed by" + LRGEX logo shipped in assets/ (I35-I37). Tier 2, risk: high. |
 | v3.6 | item | v3-06-logo-v | v3.5 | | static logo = V everywhere (tray green/grey/red, exe/Start-menu/window green); bars only in header animation (I41/I42). Tier 1. |
 | v3.CP | checkpoint | | v3.6 | done | USER: static V logo everywhere, window responsive; release 2.2.0 approved (I45). |
 
@@ -206,7 +206,7 @@
 ### v3.6 — Impeccable refine pass (user I66; critique F1–F40, mockup design/ui-v3-refine.html)
 | Step | Type | Items | Depends | Status | Note |
 |---|---|---|---|---|---|
-| v3.31 | item | v3-31-state-paused-cues | v3.30 | | F1, F2, F3, F9, F10, F21, F35, F36: correct tab count + mic name from first paint, paused empty state + Start listening, no green meter when off, name the phrases, saved flash, paused subtitle. Tier 1. |
+| v3.31 | item | v3-31-state-paused-cues > v3-31-state-paused-cues-r | v3.30 | | v3-31 escalated at Gate 1 (Architect item error: TEST-CMD narrower than the packet radius, 2 rejects) -> re-run with the whole window test radius. F1, F2, F3, F9, F10, F21, F35, F36: correct tab count + mic name from first paint, paused empty state + Start listening, no green meter when off, name the phrases, saved flash, paused subtitle. Tier 1. |
 | v3.32 | item | v3-32-contrast-tokens | v3.31 | | F6, F7, F19, F20, F37: FAINT raise, *_TEXT tokens, primary fill, selected tab/segment text. Tier 1. |
 | v3.33 | item | v3-33-layout-gaps | v3.32 | | F11–F17, F31–F33, F38, F40: empty notice labels take no space, scrollbar only when needed, version once, pause field, General control column, header count, Clear, path ellipsis, editor buttons right. Tier 1. |
 | v3.34 | item | v3-34-editor-keyboard | v3.33 | | F4, F5, F23: editor More options, focus ring + Tab-reachable recorders, Esc/Enter/Ctrl+N/Ctrl+1-3. Tier 2, `risk: high` (Tk thread). |
@@ -288,3 +288,4 @@
 - 2026-12-09 · v3-29b-real-vosk-test · ESCALATED `test cannot fail` (Architect item error: tests-only change filed Tier 0) · 24 min wall · re-run `-r`.
 - 2026-12-09 · v3-29b-real-vosk-test-r · TEST-ONLY, file 5 pass (4.6 s, real Vosk) · 29 min wall · gates agy `gemini-4-neon-medium` · opencode-go · first-pass, 0 audit rounds · the real-model wrapper caught a stored stand-in that the fake passed (L69).
 - 2026-12-12 · v3-30-window-loop-resilience · TEST-CMD 10 files ok · 76 min wall (+17 min first run to waiting_user) · Gate 1 REJECT (Architect item error: TEST-CMD missed 4 radius files + conftest) → ASK_USER (item.md fix) → APPROVE · 1 audit correction (one-shot show watcher) · opencode-go · spot-checked clean.
+- 2026-12-12 · v3-31-state-paused-cues · ESCALATED gate1 rejected twice (Architect item error: TEST-CMD missed 4, then 7 radius files + a test_app.py fixture line in SCOPE) · 23 min · no builder commits · re-run `-r` with the whole window test radius.
