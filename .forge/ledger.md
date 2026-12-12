@@ -200,6 +200,7 @@
 |---|---|---|---|---|---|
 | v3.29 | item | v3-29-model-path-reuse | | | `_request_model` returns an in-flight load for a DIFFERENT model path (backlog, v1-01a); first item on `opencode-go/deepseek-v4.1-flash`. Tier 1. |
 | v3.29b | item | v3-29b-real-vosk-test > v3-29b-real-vosk-test-r | v3.29 | | v3-29 tests on the REAL Vosk model (timing hold only; Architect item error: asked for a pure fake). v3-29b escalated `test cannot fail` (Architect item error: tests-only filed as Tier 0) → re-run Tier 1 + `TEST-ONLY: true`. |
+| v3.30 | item | v3-30-window-loop-resilience | v3.29b | | Window never opened after one drain() exception (installed 2.4.1, 2026-12-12): drain always re-arms, error log, a second start shows the running window. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 
 ## Backlog
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
