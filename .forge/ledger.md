@@ -211,7 +211,8 @@
 | v3.33 | item | v3-33-layout-gaps | v3.32 | | F11–F17, F31–F33, F38, F40: empty notice labels take no space, scrollbar only when needed, version once, pause field, General control column, header count, Clear, path ellipsis, editor buttons right. Tier 1. |
 | v3.34 | item | v3-34-editor-keyboard | v3.33 | | F4, F5, F23: editor More options, focus ring + Tab-reachable recorders, Esc/Enter/Ctrl+N/Ctrl+1-3. Tier 2, `risk: high` (Tk thread). |
 | v3.35 | item | v3-35-copy-help-icons | v3.34 | | F18, F22, F24–F29, F34: drawn icons + labels, low-confidence link, plain copy, sentence case, card-local test errors, help link, switch label, chime copy, refresh tooltip. Tier 1. |
-| v3.36 | item | v3-36-undo-duplicate | v3.35 | | F30, F39: Undo after delete, Duplicate command. Tier 1. |
+| v3.35b | item | v3-35b-readme | v3.35 | | The repo has NO README (v3-35 investigator, measured); the F27 About Help link opens GitHub's #readme. Write README.md: what it does, install/update/uninstall, first command, how recognition works (offline, grammar-only, other languages ignored), commands & actions, settings, pause hotkey, troubleshooting (mic, low confidence, app filter, error.log), privacy. Tier 0, KIND docs. |
+| v3.36 | item | v3-36-undo-duplicate | v3.35b | | F30, F39: Undo after delete, Duplicate command. Tier 1. |
 | v3.37 | item | v3-37-voice-test | v3.36 | | F8: Test voice (say the phrase, confidence vs threshold, nothing pressed) + Run action with 3 s countdown. Tier 2. |
 | v3.6.CP | checkpoint | | v3.37 | open | USER: refine checked against the mockup; then `forge suite`, setup, release 2.4.2 (or 2.5.0) on the user's "release". |
 
@@ -224,7 +225,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. v3.6 refine (I66) in full auto (v3-31..v3-34 accepted 2026-12-12): v3-35 -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works").
+1. v3.6 refine (I66) in full auto (v3-31..v3-35 accepted 2026-12-12): forge suite (full suite due), v3-35b -> v3-37, TEST-CMD = full suite for window.py items (L71), stop only for blockers; then v3.6.CP. Release 2.4.2 HELD by the user (v3-30 test install verified "works").
 2. v3.6 BATCH END (user 2026-12-12): after v3-37 accept, run `forge suite`, then TELL the Forge Architect that DiscordClipVoice runs no item; it pulls `main` into E:/forge-runner (F183 included; the 42 inbox bullets went to dev via PR #202) and reports. Only AFTER that report run A9: `forge testmap build` -> `.forge/testmap-known.json` (v3-13, v3-05: tests/test_commands_editor.py) -> `forge testmap replay`; 0 misses -> `testMap.enabled: true`, else keep off and report the miss to the runner inbox. Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
@@ -295,3 +296,4 @@
 - 2026-12-12 · v3-32-contrast-tokens · full suite TEST-CMD ok · 64 min wall · opencode-go · first-pass, 0 audit rounds · builder corrected 2 Architect hexes that missed AA on SURFACE_2 (BAD_TEXT dark, ACCENT_TEXT light).
 - 2026-12-12 · v3-33-layout-gaps · full suite TEST-CMD ok · 128 min wall · opencode-go · 1 audit correction (pause row 60 px off the control column; config-only pins) · L73.
 - 2026-12-12 · v3-34-editor-keyboard · full suite TEST-CMD ok · 286 min wall (4 builder stalls x 900 s idle on opencode-go = ~60 min) · Tier 2 risk high, 2 auditors · 1 audit correction (new test file missing from MAPPED_ROOT_MODULES) · spot-checked clean · L74.
+- 2026-12-12 · v3-35-copy-help-icons · full suite TEST-CMD ok · 92 min wall · opencode-go · first-pass, 0 audit rounds, 0 stalls · found: the repo has no README -> v3-35b-readme added.

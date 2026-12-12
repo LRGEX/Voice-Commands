@@ -195,3 +195,8 @@
 ## Retired 2026-12-12 (v3-34 curation)
 - L65 Thread every new `Settings` field through `window.py` `_start_apply` `settings.Settings(...)` or window applies reset it.
   `AppController._start_locked` resets `self.errors`, so re-append runtime errors (e.g. hotkey failures) after it. (v3-12)
+
+## Retired 2026-12-12 (v3-35 curation)
+- L57 A test that builds its own AppController calls `exit()` in a `finally` (vcv-dispatch outlives the window). An
+  instance patch never sees a library's `super().method()`. A skip-restart guard compares against the config the RUNNING
+  run started with and clears "pending" on a user pause. Branch on EVERY wm state (normal/iconic/withdrawn/zoomed). (v3-01)
