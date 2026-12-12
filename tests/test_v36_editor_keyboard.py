@@ -8,18 +8,22 @@ F5  no CTk control could take the keyboard focus (every outer frame reports
     could not be reached or armed from the keyboard.
 F23 the window had no accelerators: no Esc, Enter, Ctrl+N, Ctrl+1-3.
 
-Level B: the REAL StatusWindow on this module's mapped 1x1 root (the SAME gate 1
-exception tests/test_commands_recorder.py documents: Tk delivers a KeyPress and
-a FocusIn only to a mapped toplevel, so the module maps its own root far
-off-screen), a REAL AppController with the injected Vosk model and the injected
-listener seams of tests/app_helpers.py, so no microphone, no real key, no
-network. Every assertion reads a PRE-EXISTING observable (a widget's
+Level B: the REAL StatusWindow on the ONE session root tests/conftest.py shares
+(`shared_root`, v3-18: a new module never creates a 19th Tcl interpreter), a
+REAL AppController with the injected Vosk model and the injected listener seams
+of tests/app_helpers.py, so no microphone, no real key, no network. Tk delivers
+a KeyPress and a FocusIn only to a MAPPED toplevel (measured: `focus -force` on
+a withdrawn one leaves `focus` = ''), so this module maps that shared root as a
+1x1 `overrideredirect` window far off-screen for its own duration and puts it
+back (tests/test_commands_recorder.py maps its own root for the same reason).
+Every assertion reads a PRE-EXISTING observable (a widget's
 `cget("takefocus")`/`cget("border_color")`, `grid_info()`, `winfo_ismapped()`,
 `root.bind(...)`, the Tcl focus chain), and the new attributes are reached
 through `getattr`, so the regression test fails on the pre-fix tree as a plain
 assertion (L18), never as a load error.
 """
 
+import dataclasses
 import json
 import tkinter
 
@@ -51,26 +55,63 @@ HIDDEN_LABELS = ("confidence_problem_label", "cooldown_problem_label",
                  "apps_problem_label", "aliases_problem_label")
 
 
+def map_root(root):
+    """Map the shared root off-screen and assert it really took the focus.
+
+    Tk delivers a KeyPress only to the FOCUS window and a FocusIn only to a
+    widget of a MAPPED toplevel; a withdrawn toplevel can never take the focus
+    (measured: `focus -force` on it leaves `focus` = ''). 1x1 far off-screen and
+    `overrideredirect` so the window has no taskbar or Alt-Tab entry.
+    """
+    root.overrideredirect(True)
+    root.geometry("1x1+32000+32000")
+    root.deiconify()
+    root.update()
+    root.focus_force()
+    root.update()
+    if root.focus_get() is None:
+        pytest.fail("the off-screen root could not take the focus, so real "
+                    "Tk key and focus events cannot be delivered")
+    return root
+
+
 @pytest.fixture(scope="module")
-def key_root():
-    """The ONE mapped root of this module (gate 1's documented exception)."""
-    root = app_helpers.tk_root()
+def key_root(shared_root):
+    """The ONE session root, mapped for this module and put back afterwards.
+
+    L68/v3-18: no test module builds its own Tk root (tests/test_suite_hygiene
+    scans for that), so the module borrows `shared_root` and gives back every
+    attribute this module changes at the end (geometry through `wm_geometry`,
+    L56), leaving the withdrawn root the modules after it expect.
+    """
+    saved = (shared_root.wm_geometry(), shared_root.overrideredirect(),
+             shared_root.attributes("-alpha"))
     try:
-        root.overrideredirect(True)
-        root.geometry("1x1+32000+32000")
-        root.deiconify()
-        root.update()
-        yield root
+        yield shared_root
     finally:
         try:
-            for job in root.tk.splitlist(root.tk.call("after", "info")):
-                try:
-                    root.after_cancel(job)
-                except Exception:              # noqa: BLE001 - it already ran
-                    pass
-            root.withdraw()
+            shared_root.withdraw()
         finally:
-            root.destroy()
+            shared_root.overrideredirect(saved[1])
+            shared_root.wm_geometry(saved[0])
+            shared_root.attributes("-alpha", saved[2])
+
+
+@pytest.fixture(scope="module")
+def key_window(key_root, model, tmp_path_factory):
+    """ONE real StatusWindow for the module (L68: no window per test)."""
+    folder = tmp_path_factory.mktemp("v336")
+    path = app_helpers.write_settings(folder / "settings.json", ONE_COMMAND)
+    controller = make_controller(path, model)
+    window = app_helpers.make_window(controller, root=key_root)
+    try:
+        map_root(key_root)              # StatusWindow withdraws its root
+        yield window, key_root, controller, path
+    finally:
+        window._stop_recording()
+        window._stop_pause_recording()
+        app_helpers.discard_window(window, key_root)
+        app_helpers.close_controller(controller)
 
 
 class FakeHotkey:
@@ -124,31 +165,55 @@ def make_controller(path, model):
 
 
 @pytest.fixture
-def window(key_root, tmp_path, model):
-    """A real window on the mapped root, with its own settings file."""
-    path = app_helpers.write_settings(tmp_path / "settings.json", ONE_COMMAND)
-    controller = make_controller(path, model)
-    window = app_helpers.make_window(controller, root=key_root)
+def window(key_window):
+    """The module window, reset to a fresh Commands tab and ONE_COMMAND."""
+    window, root, controller, path = key_window
+    window._stop_recording()
+    window._stop_pause_recording()
+    if window.form_open:
+        window.form_cancel_clicked()
+    if window._visible:
+        window.hide()
+    window.pending_delete = None
+    window.apply_message = ""
+    window.action_test_message = ""
+    window.touched = {}
+    controller.clear_history()
+    reset_commands(controller, window, path)
+    open_commands(window)
+    map_root(root)                     # a previous test may have hidden it
     try:
-        # StatusWindow withdraws its root; this module re-maps it ON PURPOSE.
-        key_root.overrideredirect(True)
-        key_root.geometry("1x1+32000+32000")
-        key_root.deiconify()
-        key_root.update()
-        key_root.focus_force()
-        key_root.update()
-        if key_root.focus_get() is None:
-            pytest.fail("the off-screen root could not take the focus, so real "
-                        "Tk key and focus events cannot be delivered")
-        yield window, key_root, controller, path
+        yield window, root, controller, path
     finally:
         window._stop_recording()
         window._stop_pause_recording()
-        app_helpers.discard_window(window, key_root)
-        app_helpers.close_controller(controller)
 
 
 # ---- helpers -------------------------------------------------------------
+
+def commands_state(commands):
+    """The comparable form of a list of settings.Command rows."""
+    return [dataclasses.asdict(command) for command in commands]
+
+
+def reset_commands(controller, window, path):
+    """Put ONE_COMMAND back, through the real apply path, if a test moved it.
+
+    A fresh window per test used to pay a whole settings load (a listener
+    restart, ~2 s); the module-scoped window pays it only for the two tests
+    that really change the stored commands.
+    """
+    path.write_text(json.dumps({"commands": ONE_COMMAND}), encoding="utf-8")
+    config, errors = settings.load(str(path))
+    assert errors == [], errors
+    if commands_state(controller.editor_state()["commands"]) == \
+            commands_state(config.commands):
+        return
+    ok, message = controller.apply_settings(config)
+    assert ok, message
+    window._editor_key = None
+    window.drain()
+
 
 def open_commands(window):
     """Select the Commands tab the way a real click does."""
@@ -158,12 +223,28 @@ def open_commands(window):
     return window
 
 
+def canvases(widget):
+    """Every Tk canvas under `widget` (a ScrollFrame's viewport)."""
+    if isinstance(widget, tkinter.Canvas):
+        yield widget
+    for child in widget.winfo_children():
+        yield from canvases(child)
+
+
 def open_settings(window):
     """Click the Settings segment the way a real click does."""
     window.tabs.set(window.tabs.cget("values")[SETTINGS_TAB_INDEX],
                     from_button_callback=True)
     window.drain()
-    window.root.update_idletasks()
+    window.root.update()
+    # MEASURED (customtkinter 6.0.0, ctk_scrollable_frame.py:79/252-254): a
+    # canvas re-maps its embedded window item only on its next <Configure>. The
+    # Settings tab starts `grid_remove`d, so its cards stay UNVIEWABLE and Tk
+    # refuses them the focus (tk8.6/focus.tcl:143). A real click gets that
+    # <Configure> from the window manager; a hidden test window does not.
+    for canvas in canvases(window.settings_tab):
+        canvas.event_generate("<Configure>")
+    window.root.update()
     return window
 
 
@@ -483,6 +564,11 @@ def test_V336_the_focus_ring_follows_focus_and_restores_the_baseline(window):
                                                     ring_state(carrier))
 
     check(pairs, "commands")
+    # the Media key selector's carrier (a CTkOptionMenu cannot ring itself)
+    window.action_type_var.set("Media key")
+    root.update_idletasks()
+    check([("media menu", window.media_key_menu._text_label,
+            window.media_key_menu.master)], "media")
     open_settings(window)
     check(settings_pairs, "settings")
     # the switch ring must leave NO border behind (v3-04's ring assertion)
