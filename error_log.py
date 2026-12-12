@@ -12,6 +12,11 @@ reporters of an exception that nothing catches are silent there:
     thread
     (https://docs.python.org/3/library/threading.html#threading.excepthook).
 
+Everything this module needs is in the stdlib: `traceback.format_exception`
+(https://docs.python.org/3/library/traceback.html#traceback.format_exception)
+turns the exception into the text that goes to the file -- formatting works in
+a `--windowed` build, only printing it was lost.
+
 The v3-30 incident: one raising pass in the window's drain loop ended the only
 timer that reads the window's request queue, and the window never opened again;
 the exception itself was unrecoverable. `install()` replaces both reporters and
