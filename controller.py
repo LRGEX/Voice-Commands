@@ -1637,6 +1637,12 @@ class AppController:
                 if (self._voice_test is not None
                         and self._voice_test["phase"] == "listening"):
                     self._voice_test["phase"] = "no-listening"
+                    # The run may still be attached (a synthetic or in-flight
+                    # error, before its "stopped"): drop the hold too, so no
+                    # stale 5 s hold can report on a run that went to error.
+                    end = getattr(self._listener, "end_voice_test", None)
+                    if end is not None:
+                        end()
                 self._recoverable_error = bool(event.get("recoverable"))
                 if (self._recoverable_error and self._allow_reconnect
                         and not self._closed and not self.listening

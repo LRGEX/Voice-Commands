@@ -431,6 +431,41 @@ def test_start_listening_arms_the_pending_test_on_the_new_run(
         app_helpers.close_controller(controller)
 
 
+def test_a_microphone_error_turns_the_panel_back_to_turn_on_listening(
+        tmp_path, model, windows):
+    """A recoverable mic error mid-test closes the panel's promise (EXPECTED 3).
+
+    The run can no longer hear the phrase, so the panel offers Listening again
+    and the run's hold is dropped -- a stale hold would keep reporting on the
+    next session's token.
+    """
+    controller, window = opened_windows(tmp_path, model, windows)
+    try:
+        assert controller.start_listener() is True
+        card = window.editor_rows[0]
+        card["voice_test_button"].invoke()
+        hold = getattr(controller._listener, "_voice_test", None)
+        assert hold is not None, "the running listener holds nothing"
+        assert card["vt_dot"].winfo_manager() == "grid"
+        assert window._pulse_job is not None
+
+        controller.events.put({"type": "error", "recoverable": True,
+                               "message": "microphone unplugged"})
+        pump(window, lambda: card["vt_head"].cget("text")
+             == "Turn on Listening to test your voice.")
+
+        session = controller.snapshot()["voice_test"]
+        assert session is not None and session["phase"] == "no-listening"
+        assert card["vt_link"].cget("text") == "Start listening"
+        assert card["vt_link"].winfo_manager() == "grid"
+        assert card["vt_gauge"].winfo_manager() == ""
+        assert card["vt_dot"].winfo_manager() == ""
+        assert window._pulse_job is None
+        assert getattr(controller._listener, "_voice_test", None) is None
+    finally:
+        app_helpers.close_controller(controller)
+
+
 def test_a_late_result_never_rewrites_a_finished_test(tmp_path, model, windows):
     """A stale timeout/result after "heard" leaves the shown verdict alone."""
     controller, window = opened_windows(tmp_path, model, windows)
