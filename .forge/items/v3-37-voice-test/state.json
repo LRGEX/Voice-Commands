@@ -1,0 +1,155 @@
+{
+  "state": "escalated",
+  "tier": 2,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-12T16:41:44.991Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: code)"
+    },
+    {
+      "ts": "2026-12-12T16:41:44.996Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-12T16:41:45.116Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator abe4490b43bf5ec82f80159398f82f650371fc34"
+    },
+    {
+      "ts": "2026-12-12T16:41:45.126Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T16:41:45.128Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline a84d715ba8dd2f1d72e9bbba0bd6d323f1de1e517f473675ba4639ed7d5f9174"
+    },
+    {
+      "ts": "2026-12-12T16:49:22.521Z",
+      "from": "investigating",
+      "to": "gate1_pending",
+      "why": "investigation complete (packet(s) ready)"
+    },
+    {
+      "ts": "2026-12-12T16:52:33.031Z",
+      "from": "gate1_pending",
+      "to": "gate1_pending",
+      "why": "tier 2 user co-approval not needed: USER-SPEC user \"approved\" 2026-12-12, ledger I66 (direction \"Voice test\"; mockup design/ui-v3-refine.html scene 5 \"Test voice\"); README fixes recorded in the ledger HANDOFF (v3-35b review)"
+    },
+    {
+      "ts": "2026-12-12T16:52:33.032Z",
+      "from": "gate1_pending",
+      "to": "building",
+      "why": "gate1 APPROVE [decision 02]"
+    },
+    {
+      "ts": "2026-12-12T16:52:33.074Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder abe4490b43bf5ec82f80159398f82f650371fc34"
+    },
+    {
+      "ts": "2026-12-12T16:52:33.107Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 03-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T16:52:33.109Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline a84d715ba8dd2f1d72e9bbba0bd6d323f1de1e517f473675ba4639ed7d5f9174"
+    },
+    {
+      "ts": "2026-12-12T17:25:30.006Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-12T16-52-33-479Z_01a26b2b-aa46-71c9-8ba6-632388a6be37.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-12T17:25:30.693Z",
+      "from": "building",
+      "to": "building",
+      "why": "leftovers stashed (forge v3-37-voice-test 03 leftovers; kept as evidence, never applied)"
+    },
+    {
+      "ts": "2026-12-12T17:25:30.774Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 04-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T17:25:30.776Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline a84d715ba8dd2f1d72e9bbba0bd6d323f1de1e517f473675ba4639ed7d5f9174"
+    },
+    {
+      "ts": "2026-12-12T18:09:05.132Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-12T17-25-31-246Z_01a26b49-d7ed-77ca-9bb5-368ab81d5309.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-12T18:09:05.854Z",
+      "from": "building",
+      "to": "building",
+      "why": "leftovers stashed (forge v3-37-voice-test 04 leftovers; kept as evidence, never applied)"
+    },
+    {
+      "ts": "2026-12-12T18:09:05.935Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 05-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T18:09:05.938Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline a84d715ba8dd2f1d72e9bbba0bd6d323f1de1e517f473675ba4639ed7d5f9174"
+    },
+    {
+      "ts": "2026-12-12T18:41:02.757Z",
+      "from": "building",
+      "to": "building",
+      "why": "stall (session log 2026-12-12T18-09-06-387Z_01a26b71-bf52-7013-b758-1ced144a869c.jsonl idle for 900s)"
+    },
+    {
+      "ts": "2026-12-12T18:41:03.356Z",
+      "from": "building",
+      "to": "building",
+      "why": "leftovers stashed (forge v3-37-voice-test 05 leftovers; kept as evidence, never applied)"
+    },
+    {
+      "ts": "2026-12-12T18:41:03.431Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 06-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T18:41:03.433Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline a84d715ba8dd2f1d72e9bbba0bd6d323f1de1e517f473675ba4639ed7d5f9174"
+    },
+    {
+      "ts": "2026-12-12T19:19:41.546Z",
+      "from": "building",
+      "to": "escalated",
+      "why": "builder did not finish after 3 continues (last attempt: stall — session log 2026-12-12T18-41-03-813Z_01a26b8f-0145-7094-8970-1e5816c8347c.jsonl…)"
+    }
+  ]
+}
