@@ -140,9 +140,11 @@ def test_V335_REG_copy_icons_help_and_local_test_error(tmp_path, model, windows)
         # ---- F29 + F27: the Settings copy and the About Help row
         assert window_module.SOUND_SUBTITLE == \
             "A short chime when a command fires"
-        assert window.about_help_label.cget("text") == "How it works and FAQ"
-        assert window.help_button.cget("text") == "Open on GitHub"
-        window.help_button.invoke()
+        about_help = require(window, "about_help_label")
+        assert about_help.cget("text") == "How it works and FAQ"
+        help_button = require(window, "help_button")
+        assert help_button.cget("text") == "Open on GitHub"
+        help_button.invoke()
         assert opened == ["https://github.com/LRGEX/Voice-Commands#readme"]
 
         # ---- F25: every user-facing message constant is sentence case
