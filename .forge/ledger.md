@@ -1,7 +1,7 @@
 # DiscordClipVoice ledger (current state + backlog; forge items live in .forge/items/, one folder per item)
 
 ## Current position
-- 2026-12-09: `v3-29-model-path-reuse` (`07f5251`) + `v3-29b-real-vosk-test-r` (`4eeda92`, its tests on the REAL Vosk model) accepted on `opencode-go/deepseek-v4.1-flash`. `main` = `b542d53` (`v2.4.1`); `dev` has 1 unreleased fix. Gates on `agy` (`gemini-4-neon-medium`).
+- 2026-12-12: `v3-30-window-loop-resilience` accepted (`49b4a98`, spot-checked clean): the window request loop survives an exception, `error.log`, a second start shows the window. `main` = `b542d53` (`v2.4.1`); `dev` has 2 unreleased fixes (`v3-29`, `v3-30`). Runner update partial (A6-A8 done; A9 waits for the forge clone pull, F183). Gates on `agy` (`gemini-4-neon-medium`).
 
 ## Standing rules
 - Branch `dev` = work; `main` = releases only + GitHub default branch (2026-12-06); remote `origin` = https://github.com/LRGEX/Voice-Commands (public since 2026-12-08, I59). `main` only with the user's explicit "release" (not automatically after every batch; if a long set of unreleased features/fixes accumulates, the Architect reminds the user once — I47).
@@ -203,6 +203,7 @@
 | v3.30 | item | v3-30-window-loop-resilience | v3.29b | | Window never opened after one drain() exception (installed 2.4.1, 2026-12-12): drain always re-arms, error log, a second start shows the running window. Tier 1, `risk: high`, `GATE-EFFORT: high`. |
 
 ## Backlog
+- v3-30 edge: a second start racing the FIRST start before the show event exists (app.py:135) is a silent no-op.
 - v3-04 overrides CTkSwitch's private `_draw` to inset the knob (CTk's border_width insets only the track): re-check on any customtkinter upgrade.
 - Window responsiveness "somewhat lacking" (user I17, 2026-12-05): measure Tk main-thread time per drain/repaint/tab switch first. Ask the user what feels slow (open, tab switch, clicks).
 - `listener.reinitialize_audio` uses sounddevice PRIVATE `_terminate`/`_initialize` (no public API); re-check on a sounddevice upgrade.
@@ -210,7 +211,7 @@
 - Uninstall VoiceAttack + Microsoft Speech Platform runtime/en-US recognizer (CLAUDE.md pending tasks 1-2; not forge items, done by hand with the user).
 
 ## Next action
-1. Resting after `v3-29b-real-vosk-test-r` (opencode-go trial: 2 accepts first-pass; 1 escalation = Architect item error). Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
+1. Build the setup from `dev` for the user to test v3-30 (installed app replaced by hand 2026-12-12 after the stuck-window incident); release `2.4.2` only on the user's "release". Awaiting next user request. Test hygiene waits for forge F167 (narrow per-item tests), then "runner update".
 
 ## Metrics
 - 2026-12-04 · v0-01-listener-module-r · 6/6 pass · ~7.5 min wall · gates Opus G1 $0.43 (18 s) + G2 $0.54 (24 s) · escalated first run lost ~1 investigator+builder run (CLAUDE.md).
@@ -273,3 +274,4 @@
 - 2026-12-09 · v3-29-model-path-reuse · narrow TEST-CMD 31 pass (75 s) · 35 min wall (inv 10 min, build 17 min, audit + rerun 7 min) · gates agy `gemini-4-neon-medium` G1 64 s + G2 29 s · roles `opencode-go/deepseek-v4.1-flash` (cost not measured yet) · first-pass, 0 audit rounds, no timeouts/stalls.
 - 2026-12-09 · v3-29b-real-vosk-test · ESCALATED `test cannot fail` (Architect item error: tests-only change filed Tier 0) · 24 min wall · re-run `-r`.
 - 2026-12-09 · v3-29b-real-vosk-test-r · TEST-ONLY, file 5 pass (4.6 s, real Vosk) · 29 min wall · gates agy `gemini-4-neon-medium` · opencode-go · first-pass, 0 audit rounds · the real-model wrapper caught a stored stand-in that the fake passed (L69).
+- 2026-12-12 · v3-30-window-loop-resilience · TEST-CMD 10 files ok · 76 min wall (+17 min first run to waiting_user) · Gate 1 REJECT (Architect item error: TEST-CMD missed 4 radius files + conftest) → ASK_USER (item.md fix) → APPROVE · 1 audit correction (one-shot show watcher) · opencode-go · spot-checked clean.

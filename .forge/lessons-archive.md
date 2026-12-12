@@ -170,3 +170,9 @@
 - L60 CTkSwitch: the knob is always switch_height tall; `border_width` insets only the track — an inset knob needs a `_draw`
   override (private API). aa-circle radii are ints and scale-truncated; test the VISIBLE glyph via `canvas.bbox`. Test 125 %
   as `1.25 / window_dpi_scaling_dict[root]`. (v3-04)
+
+## Retired 2026-12-12 (v3-30 curation)
+- L64 CTk scales `pady`/`padx` at `grid()` time: pin `grid_info()["pady"]` via `widget._apply_widget_scaling(n)` (DPI-safe).
+  Use `grid_remove()` / `grid()` to hide/show inline panels without row renumbering. (v3-11)
+- L66 Cache `(hotkey, mode, armed)` in drain-rendered recorders so keycaps don't churn ~10x/s; tear down armed recorders
+  before `discard_window` on a shared root so `<KeyPress>` bindings don't leak across tests. (v3-14)
