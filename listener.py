@@ -84,6 +84,10 @@ FULL_SCALE = 32768                     # int16 samples: -32768..32767
 # state machine uses: a WAV fixture decodes ~46x faster than real time, so a
 # wall clock would make it untestable, L49).
 LEVEL_SEC = LEVEL_FRAMES / 16000       # 0.1 s per LEVEL_BYTES block
+# v3-37 (F8): a card's "Test voice" window. It is measured in the same level
+# blocks (5 s = 50 x 0.1 s), never on a wall clock: a WAV fixture decodes far
+# faster than real time, so only the audio clock makes the timeout testable.
+VOICE_TEST_BLOCKS = 50
 DEFAULT_SILENCE_DELAY_SEC = 2.0
 MIN_SILENCE_DELAY_SEC = 0.5
 MAX_SILENCE_DELAY_SEC = 10.0
@@ -301,6 +305,12 @@ class Listener:
        retry; a missing model, no enabled command and no known phrase stay
        plain)
       {"type": "stopped"}                (always the last event of a run)
+      {"type": "voice-test", "token": int, "phrase": str, "spoken": str,
+       "confidence": float}   (v3-37: a card's voice test HEARD its
+       phrase/alias; nothing was pressed, no cooldown spent, no history row:
+       the hold only REPORTS, it never acts)
+      {"type": "voice-test-timeout", "token": int}   (its 5 s of audio ended
+       with nothing heard)
 
     commands: the voice commands (settings.Command is this class). None means
     today's single default command.
@@ -345,6 +355,27 @@ class Listener:
         # The real stream's finished_callback event (set by _open_source); None
         # for an injected iterable source or a test that overrides _open_source.
         self._stream_finished = None
+        # v3-37 (F8): the ONE card's voice test, or None. A plain attribute
+        # (no lock): the controller writes it from another thread and the run
+        # reads it in _accept, so the Tk thread never waits for anything.
+        self._voice_test = None
+
+    # ---- a card's voice test (v3-37) -------------------------------------
+    def begin_voice_test(self, phrases, token=None):
+        """Hold ONE command's phrases for VOICE_TEST_BLOCKS level blocks.
+
+        While the hold lasts, `_accept` REPORTS a match (its confidence) instead
+        of running the action, playing the sound, spending the cooldown or
+        writing history, and the hold is cleared at once so normal recognition
+        resumes. Every other command, and every run with no hold, behaves
+        exactly as before (`_voice_test is None`).
+        """
+        self._voice_test = {"phrases": tuple(phrases), "token": token,
+                            "blocks_left": VOICE_TEST_BLOCKS}
+
+    def end_voice_test(self):
+        """Drop the hold (a cancelled test, a tab change, a run ending)."""
+        self._voice_test = None
 
     def run(self):
         """Run the loop until the stop event is set, the source ends, or an error."""
@@ -384,6 +415,10 @@ class Listener:
                                               for command, _ in active]})
                 level_tail = b""
                 chunk_tail = b""
+                # v3-37: the level blocks read in the current iteration. The
+                # hold is decremented AFTER _accept (gate 1 note 2), so a phrase
+                # spoken in the window's last chunk is still seen.
+                hold_blocks = 0
                 # v3-20: ONE pending automatic re-fire, run-local, so a stop or
                 # the end of the audio discards it for free. It is armed only by
                 # a command with refire_on_silence, and it is single-shot.
@@ -419,9 +454,11 @@ class Listener:
                     # to AcceptWaveform below: no second stream, no extra mic
                     # access, and recognition is untouched.
                     level_tail += chunk
+                    hold_blocks = 0
                     while len(level_tail) >= LEVEL_BYTES:
                         block = level_tail[:LEVEL_BYTES]
                         level_tail = level_tail[LEVEL_BYTES:]
+                        hold_blocks += 1
                         rms = input_level(block)
                         self.events.put({"type": "level", "rms": rms})
                         # v3-24: the fixed cutoff is only for an explicit
@@ -475,6 +512,15 @@ class Listener:
                         piece = chunk_tail[:RECOGNIZER_BYTES]
                         chunk_tail = chunk_tail[RECOGNIZER_BYTES:]
                         self._accept(rec, piece, by_phrase, last_fire, refire)
+                    # v3-37: the hold's own clock, on the audio's blocks (never
+                    # a wall clock), and AFTER this iteration's _accept calls.
+                    hold = self._voice_test
+                    if hold is not None and hold_blocks:
+                        hold["blocks_left"] -= hold_blocks
+                        if hold["blocks_left"] <= 0:
+                            self._voice_test = None
+                            self.events.put({"type": "voice-test-timeout",
+                                             "token": hold["token"]})
         except sd.PortAudioError as exc:
             # The microphone failed (open or mid-run). It is RECOVERABLE only
             # when the user did not ask to stop: the controller may retry it.
@@ -517,6 +563,18 @@ class Listener:
         if command is None or not words:
             return
         conf = min(w["conf"] for w in words)
+        # v3-37 (F8): a running card's voice test REPORTS this command's own
+        # confidence and nothing else -- no action, no trigger sound, no
+        # cooldown, no history row. The hold clears on the match, so speech
+        # after it is recognised (and acted on) exactly as always.
+        hold = self._voice_test
+        if hold is not None and result.get("text") in hold["phrases"]:
+            self._voice_test = None
+            self.events.put({"type": "voice-test", "token": hold["token"],
+                             "phrase": command.phrase,
+                             "spoken": result.get("text"),
+                             "confidence": conf})
+            return
         if conf < command.min_confidence:
             self._ignore(command, conf, "low-confidence")
             return
