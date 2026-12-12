@@ -1,0 +1,95 @@
+{
+  "state": "accepted",
+  "tier": 0,
+  "mode": "full",
+  "attempts": {
+    "gate1": 0,
+    "audit": 0
+  },
+  "history": [
+    {
+      "ts": "2026-12-12T13:43:16.629Z",
+      "from": "-",
+      "to": "queued",
+      "why": "init (kind: docs)"
+    },
+    {
+      "ts": "2026-12-12T13:43:16.633Z",
+      "from": "queued",
+      "to": "investigating",
+      "why": "start"
+    },
+    {
+      "ts": "2026-12-12T13:43:16.716Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn-baseline investigator 6e0d30b22661d6f9a5539984091bea3544d0d4d2"
+    },
+    {
+      "ts": "2026-12-12T13:43:16.725Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "spawn 01-investigator (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T13:43:16.727Z",
+      "from": "investigating",
+      "to": "investigating",
+      "why": "ledger-baseline 620562f0ef998e5cbf350d909936baa5683e6323f433ae316e9e2e72528e1095"
+    },
+    {
+      "ts": "2026-12-12T13:46:04.805Z",
+      "from": "investigating",
+      "to": "building",
+      "why": "tier 0: no gates, straight to builder"
+    },
+    {
+      "ts": "2026-12-12T13:46:04.841Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn-baseline builder 6e0d30b22661d6f9a5539984091bea3544d0d4d2"
+    },
+    {
+      "ts": "2026-12-12T13:46:04.878Z",
+      "from": "building",
+      "to": "building",
+      "why": "spawn 02-builder (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T13:46:04.880Z",
+      "from": "building",
+      "to": "building",
+      "why": "ledger-baseline 620562f0ef998e5cbf350d909936baa5683e6323f433ae316e9e2e72528e1095"
+    },
+    {
+      "ts": "2026-12-12T13:48:56.032Z",
+      "from": "building",
+      "to": "auditing",
+      "why": "built 6e0d30b22661d6f9a5539984091bea3544d0d4d2..4920140e683e179e7ebe8d9b6205a8612b923c82 (docs: 1 files, no fail-before)"
+    },
+    {
+      "ts": "2026-12-12T13:48:56.265Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn-baseline auditor 4920140e683e179e7ebe8d9b6205a8612b923c82"
+    },
+    {
+      "ts": "2026-12-12T13:48:56.272Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "spawn 03-auditor (model opencode-go/deepseek-v4.1-flash)"
+    },
+    {
+      "ts": "2026-12-12T13:48:56.274Z",
+      "from": "auditing",
+      "to": "auditing",
+      "why": "ledger-baseline 620562f0ef998e5cbf350d909936baa5683e6323f433ae316e9e2e72528e1095"
+    },
+    {
+      "ts": "2026-12-12T13:54:31.815Z",
+      "from": "auditing",
+      "to": "accepted",
+      "why": "tier 0 audit ACCEPT"
+    }
+  ]
+}
