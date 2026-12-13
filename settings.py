@@ -3,8 +3,8 @@ Voice-command settings for the Discord clip voice trigger.
 
 The commands (phrase -> hotkey), the confidence and cooldown, the microphone and
 the model path live in a JSON file -- %APPDATA%\\VoiceCommands\\settings.json by
-default -- so the app can load and save them. Today's single command is the
-default, built from the constants in listener.py so the numbers exist once.
+default -- so the app can load and save them. A fresh install starts with NO
+commands (v3-38, I67): the user adds the first one in the window.
 
 Every function takes an optional path; the tests pass a tmp_path, so the real
 file is never read or written.
@@ -32,10 +32,9 @@ import global_hotkey
 # Command (one phrase -> one hotkey) and the default command live in
 # listener.py, which recognises them; they are re-exported here, where the
 # settings file is read and written.
-from listener import (COOLDOWN_SEC, DEFAULT_SILENCE_DELAY_SEC, HOTKEY,
-                      MAX_SILENCE_DELAY_SEC, MIC_DEVICE, MIN_CONFIDENCE,
-                      MIN_SILENCE_DELAY_SEC, MODEL_PATH, PHRASE, Command,
-                      command_phrases, default_commands)
+from listener import (DEFAULT_SILENCE_DELAY_SEC, MAX_SILENCE_DELAY_SEC,
+                      MIC_DEVICE, MIN_CONFIDENCE, MIN_SILENCE_DELAY_SEC,
+                      MODEL_PATH, Command, command_phrases)
 
 DEFAULT_VERSION = 1
 # The window's appearance (v2-01). CustomTkinter stores a mode, and
@@ -60,7 +59,8 @@ class Settings:
     """Everything a run needs. `commands` first: a default field may not follow
     a required one (dataclass rule), and a list needs default_factory."""
 
-    commands: list[Command] = dataclasses.field(default_factory=default_commands)
+    # v3-38 (I67): a fresh file has NO command; 0 commands is a normal state.
+    commands: list[Command] = dataclasses.field(default_factory=list)
     version: int = DEFAULT_VERSION
     mic_device: int | str | None = MIC_DEVICE
     model_path: str = MODEL_PATH
@@ -468,10 +468,9 @@ def load(path=None):
         for text in texts:
             first_index[text] = index
         commands.append(command)
-    if not commands:
-        errors.append("commands: no usable command left, using the default")
-        commands = default_commands()
-
+    # v3-38 (I67): an empty list is a VALID settings file (0 commands). Entries
+    # that all failed simply leave 0 commands next to their own errors; the old
+    # silent fallback to a shipped default command is gone.
     settings = Settings(commands=commands,
                         # unknown keys are ignored; version is kept as stored.
                         version=data.get("version", DEFAULT_VERSION),
@@ -541,8 +540,9 @@ def _settings_problem(config):
     if not isinstance(config, Settings):
         return ["the settings must be a Settings object"]
     commands = config.commands
-    if not isinstance(commands, (list, tuple)) or not commands:
-        return ["commands: must be a non-empty list of commands"]
+    # v3-38 (I67): an empty list is valid (0 commands) for save/export/import.
+    if not isinstance(commands, (list, tuple)):
+        return ["commands: must be a list of commands"]
     problems = []
     accepted = []
     for index, command in enumerate(commands):

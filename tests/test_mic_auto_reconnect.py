@@ -1059,7 +1059,13 @@ def test_V323_REG_real_listener_permanent_errors_are_not_recoverable(
     stream is opened: no microphone is touched.
     """
     cases = {
-        "no enabled command": dict(commands=[], model=model),
+        # v3-38 (I67): 0 commands is a normal state; the v3-19 error is a list
+        # with at least one command that is switched off.
+        "no enabled command": dict(
+            commands=[listener_module.Command(
+                phrase="clip it now", hotkey="", min_confidence=0.9,
+                cooldown_sec=1.0, enabled=False)],
+            model=model),
         "bad model_path": dict(commands=None, model=None,
                                model_path=str(tmp_path / "missing_model")),
         "unknown phrase": dict(

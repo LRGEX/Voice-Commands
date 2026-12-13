@@ -75,9 +75,14 @@ def shared_root(shared_root):
     return shared_root
 
 
+def one_command_settings(tmp_path, name="settings.json"):
+    """v3-38 (I67): a settings file starts empty, so create its command here."""
+    return write_settings(tmp_path / name, ONE_COMMAND)
+
+
 @pytest.fixture
 def controller(tmp_path, model):
-    made = app_helpers.make_controller(tmp_path / "settings.json", model)
+    made = app_helpers.make_controller(one_command_settings(tmp_path), model)
     yield made
     app_helpers.close_controller(made)
 
@@ -225,7 +230,8 @@ def make_quiet_controller(settings_path, model):
 def test_the_controller_keeps_only_the_latest_level_and_never_notifies(tmp_path,
                                                                       model):
     """levels are data, not state changes: one value kept, zero subscriber calls."""
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     try:
         assert controller.start_listener() is True
         assert app_helpers.wait_until(lambda: controller.listening)
@@ -250,7 +256,8 @@ def test_the_controller_keeps_only_the_latest_level_and_never_notifies(tmp_path,
 
 def test_an_error_event_clears_the_level(tmp_path, model):
     """A dead stream must not leave the meter showing the last level it had."""
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     try:
         assert controller.start_listener() is True
         assert app_helpers.wait_until(lambda: controller.listening)
@@ -267,7 +274,8 @@ def test_an_error_event_clears_the_level(tmp_path, model):
 
 def test_clear_history_empties_only_the_history(tmp_path, model):
     """The Recent card's Clear: the rows go, the rest of the state stays."""
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     try:
         assert controller.start_listener() is True
         assert app_helpers.wait_until(lambda: controller.listening)
@@ -288,7 +296,8 @@ def test_clear_history_empties_only_the_history(tmp_path, model):
 
 def test_a_level_event_repaints_nothing(tmp_path, model, windows):
     """A level must not run _render (measured 47.6 ms) nor queue a request."""
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     window = windows(controller)
     try:
         assert controller.start_listener() is True
@@ -318,7 +327,8 @@ def test_the_meter_shows_db_and_turns_warn_above_the_threshold(tmp_path, model,
     """-6 dB at half scale, warn above 85 %, "off" while not listening."""
     window_module = app_helpers.tray_module("window")
     ui_theme = app_helpers.tray_module("ui_theme")
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     window = windows(controller)
     try:
         window.drain()
@@ -347,7 +357,8 @@ def test_the_meter_shows_db_and_turns_warn_above_the_threshold(tmp_path, model,
 
 def test_only_a_visible_activity_tab_polls_the_level(tmp_path, model, windows):
     """drain polls the latest level only while the window shows the Activity tab."""
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     window = windows(controller)
     try:
         window.drain()
@@ -402,7 +413,8 @@ def test_the_error_banner_offers_try_again_and_it_restarts(tmp_path, model, wind
 def test_the_microphone_warning_banner_dismisses_and_returns_on_a_restart(
         tmp_path, model, windows):
     """The v1-01b mic fallback becomes a dismissible warn banner."""
-    controller = make_quiet_controller(tmp_path / "settings.json", model)
+    controller = make_quiet_controller(one_command_settings(tmp_path),
+                                       model)
     window = windows(controller)
     try:
         assert controller.start_listener() is True

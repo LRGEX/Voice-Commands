@@ -379,6 +379,12 @@ class Listener:
 
     def run(self):
         """Run the loop until the stop event is set, the source ends, or an error."""
+        if not self.commands:
+            # v3-38 (I67): 0 commands is a normal state, not the "no enabled
+            # command" error: there is nothing to recognise, so the microphone
+            # is never opened (the controller does not even build a Listener).
+            self.events.put({"type": "stopped"})
+            return
         audio = queue.Queue()
         source_done = threading.Event()
         self._stream_finished = None

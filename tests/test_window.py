@@ -46,9 +46,14 @@ TWO_COMMANDS = ONE_COMMAND + [{"phrase": "the weather is nice today",
 write_settings = app_helpers.write_settings
 
 
+def one_command_settings(tmp_path, name="settings.json"):
+    """v3-38 (I67): a settings file starts empty, so create its command here."""
+    return write_settings(tmp_path / name, ONE_COMMAND)
+
+
 @pytest.fixture
 def controller(tmp_path, model):
-    made = app_helpers.make_controller(tmp_path / "settings.json", model)
+    made = app_helpers.make_controller(one_command_settings(tmp_path), model)
     yield made
     app_helpers.close_controller(made)
 
@@ -561,7 +566,8 @@ def test_the_switch_reason_names_another_copy(autostart_test_key, tmp_path, mode
     monkeypatch.setattr(autostart, "frozen", lambda: True)
     other = r"D:\old\VoiceCommands.exe"
     autostart.enable(exe_path=other, key_path=autostart_test_key)
-    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller = app_helpers.make_controller(
+        one_command_settings(tmp_path), model)
     controller.autostart_key_path = autostart_test_key
     controller.autostart_value_name = autostart.RUN_VALUE
     controller.refresh_autostart()
@@ -588,7 +594,8 @@ def test_a_failed_write_shows_why_next_to_the_switch(autostart_test_key, tmp_pat
         raise OSError("access denied")
 
     monkeypatch.setattr(autostart, "enable", refuse)
-    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller = app_helpers.make_controller(
+        one_command_settings(tmp_path), model)
     controller.autostart_key_path = autostart_test_key
     controller.autostart_value_name = autostart.RUN_VALUE
     controller.refresh_autostart()
@@ -703,7 +710,8 @@ def test_a_tray_side_toggle_shows_in_the_window_switch(
     """
     autostart = app_helpers.tray_module("autostart")
     monkeypatch.setattr(autostart, "frozen", lambda: True)
-    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    controller = app_helpers.make_controller(
+        one_command_settings(tmp_path), model)
     controller.autostart_key_path = autostart_test_key
     controller.autostart_value_name = autostart.RUN_VALUE
     controller.refresh_autostart()

@@ -294,7 +294,9 @@ def test_the_migration_line_survives_a_listener_restart(autostart_test_key, tmp_
     autostart = app_helpers.tray_module("autostart")
     monkeypatch.setattr(autostart, "frozen", lambda: True)
     folder, vbs = make_vbs(tmp_path)
-    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    path = app_helpers.write_settings(tmp_path / "settings.json",
+                                      app_helpers.ONE_COMMAND)
+    controller = app_helpers.make_controller(path, model)
     controller.autostart_key_path = autostart_test_key
     controller.autostart_value_name = autostart.RUN_VALUE
     try:

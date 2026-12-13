@@ -17,7 +17,9 @@ IMAGES = tray_module.IMAGES
 
 @pytest.fixture
 def controller(tmp_path, model):
-    made = app_helpers.make_controller(tmp_path / "settings.json", model)
+    path = app_helpers.write_settings(tmp_path / "settings.json",
+                                      app_helpers.ONE_COMMAND)
+    made = app_helpers.make_controller(path, model)
     yield made
     app_helpers.close_controller(made)
 
@@ -153,9 +155,10 @@ def test_title_is_capped_below_the_128_char_tip(tray):
 
 def test_tray_follows_a_listener_that_ends_on_its_own(tmp_path, model):
     """EOF: the icon turns grey and the title matches the controller (no stale icon)."""
+    path = app_helpers.write_settings(tmp_path / "settings.json",
+                                      app_helpers.ONE_COMMAND)
     controller = app_helpers.make_controller(
-        tmp_path / "settings.json", model,
-        chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
+        path, model, chunks=lambda: app_helpers.wav_chunks("phrase.wav"))
     tray = None
     try:
         tray = app_helpers.make_tray(controller)

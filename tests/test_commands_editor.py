@@ -199,13 +199,16 @@ def test_delete_removes_a_command_and_the_last_row_cannot_be_deleted(tmp_path, m
         assert [row["phrase"] for row in controller.commands] == [PHRASE]
         assert controller.command_count == 1
         assert len(window.editor_rows) == 1
-        assert window.editor_rows[0]["delete"].cget("state") == "disabled"
-        assert window.delete_reason_label.cget("text") == window_module.DELETE_LAST_REASON
+        # v3-38 (I67): the last command stays deletable, with no reason line.
+        assert window.editor_rows[0]["delete"].cget("state") == "normal"
+        assert window.delete_reason_label.cget("text") == ""
 
-        # Cancel leaves everything as it was; the click cannot delete the last row
+        # Cancel leaves everything as it was; Delete asks inline for the last row
         editor_helpers.edit_command(window, 0, PHRASE, "alt+c", 0.9, "3")
         window.form_cancel_clicked()
         window.delete_command_clicked(0)
+        assert window.pending_delete == 0
+        window.cancel_delete_clicked()
         assert window.pending_delete is None
         assert [entry["phrase"] for entry in written(path)["commands"]] == [PHRASE]
     finally:
@@ -284,9 +287,10 @@ def test_a_broken_settings_file_is_shown_and_never_saved_over(tmp_path, model, w
         assert str(path) in notice
         assert window_module.SETTINGS_BROKEN in notice
         assert window.add_button.cget("state") == "disabled"
-        assert editor_helpers.states(window) and all(
-            state == ("disabled", "disabled")
-            for state in editor_helpers.states(window)), editor_helpers.states(window)
+        # v3-38 (I67): a broken file has no command cards (its own errors stay)
+        # and the 0-command empty-state card is NOT offered.
+        assert editor_helpers.states(window) == []
+        assert getattr(window, "empty_state_frame", None) is None
 
         window.add_command_clicked()              # a disabled button does nothing
         assert window.form_open is False
@@ -738,6 +742,7 @@ def test_building_the_window_does_not_read_or_create_the_settings_file(tmp_path,
         editor_helpers.open_commands(window)
         assert path.exists()
         assert controller.settings is not None
-        assert [command.phrase for command in controller.settings.commands] == [PHRASE]
+        # v3-38 (I67): the created file has NO command until the user adds one.
+        assert controller.settings.commands == []
     finally:
         app_helpers.close_controller(controller)

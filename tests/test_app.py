@@ -21,7 +21,8 @@ ONE_COMMAND = [{"phrase": PHRASE, "hotkey": "alt+c",
 
 def test_toggle_10_cycles_ITEM04_REG_one_listener_thread(tmp_path, model):
     """REGRESSION: ITEM04_REG - fast on/off never leaves two listener threads."""
-    controller = app_helpers.make_controller(tmp_path / "settings.json", model)
+    path = app_helpers.write_settings(tmp_path / "settings.json", ONE_COMMAND)
+    controller = app_helpers.make_controller(path, model)
     try:
         for cycle in range(10):
             assert controller.toggle() is True

@@ -53,7 +53,7 @@ def load_broken(tmp_path, commands, **overrides):
 
 
 def test_settings_ITEM02_REG_defaults_written_when_missing(tmp_path):
-    """REGRESSION: ITEM02_REG - no file -> listener.py's values, and the file is created."""
+    """REGRESSION: ITEM02_REG - no file -> a file is created with NO commands (v3-38)."""
     path = tmp_path / "VoiceCommands" / "settings.json"
     assert not path.exists()
 
@@ -61,18 +61,12 @@ def test_settings_ITEM02_REG_defaults_written_when_missing(tmp_path):
 
     assert errors == []
     assert config.version == 1
-    assert len(config.commands) == 1
-    command = config.commands[0]
-    assert command.phrase == listener.PHRASE
-    assert command.hotkey == listener.HOTKEY
-    assert command.min_confidence == listener.MIN_CONFIDENCE
-    assert command.cooldown_sec == listener.COOLDOWN_SEC
+    assert config.commands == []
     assert config.mic_device == listener.MIC_DEVICE
     assert config.model_path == listener.MODEL_PATH
     assert path.exists()
     written = json.loads(path.read_text(encoding="utf-8"))
-    assert [entry["phrase"] for entry in written["commands"]] == [listener.PHRASE]
-    assert written["commands"][0]["hotkey"] == listener.HOTKEY
+    assert written["commands"] == []
     assert written["model_path"] == listener.MODEL_PATH
 
 
@@ -108,7 +102,7 @@ def test_unknown_keys_ignored_and_version_kept(tmp_path):
     assert errors == []
     assert config.version == 7
     assert config.commands[0].phrase == "discord clip that"
-    assert config.commands == settings.default_commands()
+    assert [command.hotkey for command in config.commands] == ["alt+c"]
 
 
 @pytest.mark.parametrize("phrase, reason", [
@@ -171,25 +165,24 @@ def test_duplicate_phrase_dropped(tmp_path):
     assert [command.hotkey for command in config.commands] == ["alt+c"]
 
 
-def test_empty_command_list_falls_back_to_default(tmp_path):
-    """An empty list is never a valid result: defaults plus one error."""
+def test_empty_command_list_is_a_valid_zero_command_file(tmp_path):
+    """v3-38 (I67): an empty list is valid: 0 commands, no error at all."""
     config, errors = load_broken(tmp_path, [])
 
-    assert errors == ["commands: no usable command left, using the default"]
-    assert config.commands == settings.default_commands()
+    assert errors == []
+    assert config.commands == []
 
 
-def test_all_commands_dropped_falls_back_to_default(tmp_path):
-    """Two broken entries: one line each, then the fallback line."""
+def test_all_commands_dropped_leaves_zero_commands_with_their_errors(tmp_path):
+    """v3-38 (I67): broken entries keep their own errors; no silent default."""
     config, errors = load_broken(tmp_path, [command_dict(phrase="one"),
                                             command_dict(min_confidence=9)])
 
     assert errors == [
         "commands[0]: phrase must be at least two words",
         "commands[1]: min_confidence must be a number between 0 and 1",
-        "commands: no usable command left, using the default",
     ]
-    assert config.commands == settings.default_commands()
+    assert config.commands == []
 
 
 def test_broken_json_defaults_and_file_unchanged(tmp_path):
@@ -227,9 +220,8 @@ def test_non_object_entry_is_dropped(tmp_path):
     """A command that is not a JSON object is dropped like any invalid entry."""
     config, errors = load_broken(tmp_path, [7])
 
-    assert errors == ["commands[0]: must be a JSON object",
-                      "commands: no usable command left, using the default"]
-    assert config.commands == settings.default_commands()
+    assert errors == ["commands[0]: must be a JSON object"]
+    assert config.commands == []
 
 
 def test_wrong_type_mic_device_and_model_path_use_defaults(tmp_path):
@@ -242,7 +234,7 @@ def test_wrong_type_mic_device_and_model_path_use_defaults(tmp_path):
                       "model_path must be a non-empty string, using the default"]
     assert config.mic_device is listener.MIC_DEVICE
     assert config.model_path == listener.MODEL_PATH
-    assert config.commands == settings.default_commands()
+    assert [command.phrase for command in config.commands] == ["discord clip that"]
 
 
 def test_atomic_save_failure_keeps_old_file(tmp_path, monkeypatch):

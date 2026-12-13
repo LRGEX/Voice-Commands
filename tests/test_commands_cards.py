@@ -132,24 +132,24 @@ def test_an_unknown_word_gets_the_warn_outline_and_the_skip_line(tmp_path, model
         app_helpers.close_controller(controller)
 
 
-def test_the_last_command_cannot_be_deleted_and_the_reason_is_shown(tmp_path,
-                                                                    model,
-                                                                    windows):
-    """One command left: Delete is disabled and the tab says why."""
-    window_module = app_helpers.tray_module("window")
+def test_the_last_command_can_be_deleted_and_no_reason_is_shown(tmp_path,
+                                                                 model,
+                                                                 windows):
+    """v3-38 (I67): one command left, Delete stays enabled and asks inline."""
     path = write_settings(tmp_path / "one.json", ONE_COMMAND)
     controller = app_helpers.make_controller(path, model)
     window = windows(controller)
     try:
         editor_helpers.open_commands(window)
         editor_helpers.require_cards(window)
-        assert window.editor_rows[0]["delete"].cget("state") == "disabled"
-        assert window.delete_reason_label.cget("text") == \
-            window_module.DELETE_LAST_REASON
+        assert window.editor_rows[0]["delete"].cget("state") == "normal"
+        assert window.delete_reason_label.cget("text") == ""
 
-        window.delete_command_clicked(0)          # a disabled control does nothing
+        window.delete_command_clicked(0)          # allowed: it is the last one
+        assert window.pending_delete == 0
+        assert written(path)["commands"] == ONE_COMMAND   # nothing saved yet
+        window.cancel_delete_clicked()
         assert window.pending_delete is None
-        assert written(path)["commands"] == ONE_COMMAND
     finally:
         app_helpers.close_controller(controller)
 
@@ -190,7 +190,9 @@ def test_delete_asks_inline_keep_restores_and_delete_removes(tmp_path, model,
 
         assert [entry["phrase"] for entry in written(path)["commands"]] == [PHRASE]
         assert len(window.editor_rows) == 1
-        assert window.editor_rows[0]["delete"].cget("state") == "disabled"
+        # v3-38 (I67): the last command stays deletable.
+        assert window.editor_rows[0]["delete"].cget("state") == "normal"
+        assert window.delete_reason_label.cget("text") == ""
         # ONE listener thread all along (L18): the apply restarted, not doubled
         assert len(app_helpers.listener_threads()) == 1
         assert controller.command_count == 1

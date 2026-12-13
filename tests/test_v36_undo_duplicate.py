@@ -343,9 +343,13 @@ def test_a_broken_settings_file_disables_duplicate(tmp_path, model, windows):
     folder = tmp_path / "broken"
     folder.mkdir()
     path = folder / "settings.json"
+    # v3-38 (I67): the first command is valid (one card survives); the second
+    # collides, so the file keeps an error and every card stays disabled.
     path.write_text(json.dumps({"commands": [
-        {"phrase": FIRST, "hotkey": "alt+c"},
-        {"phrase": FIRST, "hotkey": "ctrl+f1"},     # a phrase collision
+        {"phrase": FIRST, "hotkey": "alt+c",
+         "min_confidence": 0.9, "cooldown_sec": 3},
+        {"phrase": FIRST, "hotkey": "ctrl+f1",
+         "min_confidence": 0.9, "cooldown_sec": 3},     # a phrase collision
     ]}), encoding="utf-8")
     controller = app_helpers.make_controller(path, model)
     window = windows(controller)
