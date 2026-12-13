@@ -217,7 +217,7 @@
 | v3.35 | item | v3-35-copy-help-icons | v3.34 | | F18, F22, F24–F29, F34: drawn icons + labels, low-confidence link, plain copy, sentence case, card-local test errors, help link, switch label, chime copy, refresh tooltip. Tier 1. |
 | v3.35b | item | v3-35b-readme | v3.35 | | The repo has NO README (v3-35 investigator, measured); the F27 About Help link opens GitHub's #readme. Write README.md: what it does, install/update/uninstall, first command, how recognition works (offline, grammar-only, other languages ignored), commands & actions, settings, pause hotkey, troubleshooting (mic, low confidence, app filter, error.log), privacy. Tier 0, KIND docs. |
 | v3.36 | item | v3-36-undo-duplicate | v3.35b | | F30, F39: Undo after delete, Duplicate command. Tier 1. |
-| v3.37 | item | v3-37-voice-test > v3-37-voice-test-r | v3.36 | | F8: Test voice (say the phrase, confidence vs threshold, nothing pressed) + Run action with 3 s countdown. Tier 2. |
+| v3.37 | item | v3-37-voice-test > v3-37-voice-test-r > v3-37-voice-test-r-r | v3.36 | | F8: Test voice (say the phrase, confidence vs threshold, nothing pressed) + Run action with 3 s countdown. Tier 2. |
 | v3.38 | item | v3-38-no-default-commands | v3.37 | | I67: fresh install = 0 commands, guided empty state (Commands opens, Add command, Listening disabled "Add a command first", tray grey, no error), last command deletable (Undo restores), README: "discord clip that" is an example. Existing settings keep their commands. Tier 2. |
 | v3.6.CP | checkpoint | | v3.38 | open | USER: refine checked against the mockup; then `forge suite`, setup, release 2.4.2 (or 2.5.0) on the user's "release". |
 
