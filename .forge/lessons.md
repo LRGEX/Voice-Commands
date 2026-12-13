@@ -9,8 +9,6 @@
   (v2-00 auditors)
 - L63 A new product module must join THREE lists in the same change: `self_test._check_imports`, `tests/test_packaging.py`
   `PRODUCT_MODULES` and `LOCAL_MODULES`. A new `Command` field is emitted by `asdict` and breaks `ONE_COMMAND` exact-JSON pins. (v3-10)
-- L68 Prevent UI test-time bloat (I55): new UI tests use `shared_root` + `close_controller()`, test pure logic without Tk
-  where possible, and reuse a module-scoped `StatusWindow` (resetting state) instead of building a fresh `StatusWindow()` per test (~0.87 s each). (v3-18)
 - L69 Model tests use the REAL Vosk model (~0.5 s/load) behind a recording wrapper; control only timing (`SlowModel` style).
   Pin a stored model by identity to the wrapper's per-call result (a tagged fake missed a stored stand-in, v3-29b-r). Paths:
   `model_locator.model_path`; a 2nd path for one model = absolute + `os.sep`. (v3-29, v3-29b-r)
@@ -38,3 +36,6 @@
 - L77 The full suite is ~20 min serial (1148-1186 s, 2026-12-12) and prints nothing: watchdog.idleSec must stay above it
   (1800 since A4). Listener-timed features run on the AUDIO clock (level blocks), testable with WAV fixtures; WAV fixtures
   decode at confidence 1.0 on a small grammar. A test hold is armed by the user action only, never by auto-reconnect. (v3-37)
+- L78 0 commands is valid (v3-38): NEVER build a KaldiRecognizer with grammar "[]" — it SEGFAULTS the process (exit 139);
+  the controller starts no listener with 0 commands. Tests must create their own commands (no shipped default). Do not
+  use `not state["commands"]` as "settings not loaded" (use the version/loaded flag). Keep L68 shared-root rules. (v3-38)
